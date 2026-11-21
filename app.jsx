@@ -851,7 +851,7 @@ var TRAD_EXTRA_PHOTOS = [
   ["fotosTv","Sala — TV encendida"],
   ["fotosVasos","Comedor — vasos disponibles"],
   ["fotosPlatos","Comedor — platos disponibles"],
-  ["fotosInsumos","Detalles — insumos de cortesía"],
+  ["fotosInsumos","Sala — insumos de cortesía"],
   ["fotoUniforme","Foto con uniforme"],
 ];
 var PROF_EXTRA_PHOTOS = [
@@ -869,7 +869,8 @@ var FORM_QUESTIONS = {
 };
 /* Las fotos opcionales no nacen obligatorias: eso cambiaría el % mínimo de golpe. */
 var FORM_Q_OPT = {};
-TRAD_EXTRA_PHOTOS.concat(PROF_EXTRA_PHOTOS).forEach(function(p){ if(p[0]!=="fotoUniforme") FORM_Q_OPT[p[0]]=true; });
+/* Insumos de cortesía: obligatoria por pedido de Juan (21-nov-2026); el admin la puede volver opcional. */
+TRAD_EXTRA_PHOTOS.concat(PROF_EXTRA_PHOTOS).forEach(function(p){ if(p[0]!=="fotoUniforme"&&p[0]!=="fotosInsumos") FORM_Q_OPT[p[0]]=true; });
 /* Default por foto: obligatoria, permite subir y también cámara (no solo cámara). */
 var FORM_Q_DEFAULT = {req:true, cam:false, upl:true};
 function formQCfg(formId, key){
@@ -5447,7 +5448,8 @@ function LimpiezaTradForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
   var okHab    = Array.from({length:cuartos}).every(function(_,i){return !!form.fotosHabitaciones[i];});
   var okBanos  = Array.from({length:banos}).every(function(_,i){var b=form.fotosBanos[i]||{};return !!(b.ducha&&b.inodoro);});
   var okCocina = !!(form.fotosCocinaGeneral&&form.fotosMicroondas&&form.fotosCafetera&&form.fotosEcofiltro&&form.fotosLavatrastos&&form.fotosRefrigerador&&form.fotosInsumosLimpieza);
-  var okSala   = !!(form.fotosSalaGeneral&&form.fotosComedorGeneral);
+  var reqInsumos = formQCfg("Limpieza tradicional","fotosInsumos").req;
+  var okSala   = !!(form.fotosSalaGeneral&&form.fotosComedorGeneral&&(!reqInsumos||form.fotosInsumos));
   var okDetalles = !!(form.fotosPrimeraImpresion&&form.fotosPisoComun&&form.fotosTrapeadores&&form.fotosTarjetas&&form.fotosCloset);
   var invPend  = form.inventario.filter(function(it){
     if(!it.countAlways) return false;
@@ -5461,6 +5463,7 @@ function LimpiezaTradForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
     if(rq("hab_general")) Array.from({length:cuartos}).forEach(function(_,i){if(!form.fotosHabitaciones[i])m.push("Cuarto "+(i+1));});
     Array.from({length:banos}).forEach(function(_,i){var b=form.fotosBanos[i]||{};if(rq("bano_ducha")&&!b.ducha)m.push("Baño "+(i+1)+" — ducha");if(rq("bano_inodoro")&&!b.inodoro)m.push("Baño "+(i+1)+" — inodoro");});
     TRAD_SINGLE_PHOTOS.forEach(function(p){ if(rq(p[0])&&!form[p[0]]) m.push(p[1]); });
+    if(reqInsumos&&!form.fotosInsumos) m.push("Sala — insumos de cortesía");
     return m;
   }
 
@@ -5480,7 +5483,7 @@ function LimpiezaTradForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
       if(tReq("bano_inodoro")&&!b.inodoro) out.push({id:"banoI"+i,label:"Baño "+(i+1)+" — inodoro",
         node:<SinglePhotoUp foto={(form.fotosBanos[i]||{}).inodoro||null} accent="#3B6691" cameraOnly={tCam("bano_inodoro")} onAdd={function(f){compress(f).then(function(d){updB("inodoro",d);});}} onDel={function(){updB("inodoro",null);}}/>});
     });
-    TRAD_SINGLE_PHOTOS.forEach(function(p){
+    TRAD_SINGLE_PHOTOS.concat(reqInsumos?[["fotosInsumos","Sala — insumos de cortesía"]]:[]).forEach(function(p){
       if(tReq(p[0])&&!form[p[0]]) out.push({id:p[0],label:p[1],
         node:<SinglePhotoUp foto={form[p[0]]||null} accent={C.earth} cameraOnly={tCam(p[0])} onAdd={function(f){compress(f).then(function(d){sf(p[0],d);});}} onDel={function(){sf(p[0],null);}}/>});
     });
@@ -5763,7 +5766,7 @@ function LimpiezaTradForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
             {!refAck.sala
               ? <ReferenciaGate titulo="la sala y el comedor" propObj={propObj} refKey="sala" onContinue={function(){setRefAck(function(p){return Object.assign({},p,{sala:true});});}}/>
               : <>
-              {!okSala&&<PhotoReqWarn msg="La foto general de la sala y la del comedor son obligatorias para continuar."/>}
+              {!okSala&&<PhotoReqWarn msg={reqInsumos?"La foto general de la sala, la del comedor y la de insumos de cortesía son obligatorias para continuar.":"La foto general de la sala y la del comedor son obligatorias para continuar."}/>}
               <div style={{display:"flex",flexDirection:"column",gap:16}}>
                 {[
                   ["fotosSalaGeneral","Foto general de la sala (sala completa y ángulo abierto)",true],
@@ -5772,7 +5775,7 @@ function LimpiezaTradForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
                   ["fotosTv","TV encendida",false],
                   ["fotosVasos","Vasos disponibles en la propiedad",false],
                   ["fotosPlatos","Platos disponibles en la propiedad",false],
-                  ["fotosInsumos","Insumos de cortesía (café, azúcar, jabón, papel, etc.)",false],
+                  ["fotosInsumos","Insumos de cortesía (café, azúcar, jabón, papel, etc.)",reqInsumos],
                 ].map(function(item){
                   var key=item[0]; var lbl=item[1]; var req=item[2];
                   return (
