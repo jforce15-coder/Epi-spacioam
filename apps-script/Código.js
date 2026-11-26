@@ -40,6 +40,7 @@ function route(e) {
     else if (p.action === "listaDashboard") r = listaDashboard_();
     else if (p.action === "getHeavy")       r = getHeavy_();
     else if (p.action === "saveConfig")     r = saveConfig(p.key, p.value, { borrar: p.borrar });
+    else if (p.action === "guardarPagos")   r = pggGuardar_(p.lista, { borrar: p.borrar, quitarSoporte: p.quitarSoporte });   // historial de pagos sin pisar (pagosguardar.js)
     else if (p.action === "uploadFile")     r = uploadFile(p.b64, p.name, p.mime, p.subfolder);
     else if (p.action === "syncHospitable") r = syncHospitable(p.days || 14);
     else if (p.action === "syncReservas")    r = syncReservas(p.days || 21);
@@ -706,6 +707,7 @@ function getConfig(opts) {
   opts = opts || {};
   try { if (!PropertiesService.getScriptProperties().getProperty('ADELANTOS_RESTAURADOS_20261101')) adelantosRestaurar_(false); } catch (e) { console.error('restaurar adelantos: ' + e); }   // una sola vez (adelantos_restaurar.js)
   try { if (!PropertiesService.getScriptProperties().getProperty('EPI_REVERTIR_LOTE_20261108')) revertirLote20261108_(false); } catch (e) { console.error('revertir lote 8-nov: ' + e); }   // una sola vez (revertir_lote_20261108.js)
+  try { if (!PropertiesService.getScriptProperties().getProperty('EPI_PAGOS_RESTAURADOS_20261126')) pggRestaurar26_(false); } catch (e) { console.error('restaurar pagos 26-nov: ' + e); }   // una sola vez (pagosguardar.js)
   var slim = !!opts.slim;
   /* «cfg2»: el caché de antes guardaba la lista con contraseñas; con otra llave nunca se vuelve a servir. */
   var ck = "cfg2:" + (slim ? "S" : "F");
@@ -767,6 +769,10 @@ function getHeavy_() {
 }
 
 function saveConfig(key, value, opts) {
+  /* El historial de pagos se guarda entero con guardarPagos (pagosguardar.js), que no pisa lo que guardó otra pantalla.
+     Una pantalla con la versión vieja del app que todavía mande «pagos», «pagos_2»… o «pagos_n» no toca nada. */
+  if (/^pagos(_\d+)?$/.test(String(key)) || String(key) === "pagos_n")
+    throw new Error("Epi se actualizó: recarga la página para guardar el historial de pagos. No se tocó nada.");
   /* Adelantos y comprobantes de pago: dinero de las personas. Se guardan con candado
      (uno a la vez), revisión de lo que se pierde y copia de lo anterior. */
   if (CFG_RX_HIST_.test(String(key))) {
