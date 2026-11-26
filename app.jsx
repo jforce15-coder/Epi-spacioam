@@ -2070,7 +2070,12 @@ function App() {
      servidor no deja que desaparezca un adelanto sin pagar. */
   async function svAdelantos(v, opts){ setAdelantos(v); return adv_persist(v, opts); }
   /* Comprobantes de pago — historial consultable por admin y técnico. */
-  async function svPagos(v, opts){ setPagos(v); return pg_persist(v, opts); }
+  async function svPagos(v, opts){
+    setPagos(v);
+    var r=await pg_persist(v, opts);
+    if(r&&r.cambios&&r.lista) setPagos(r.lista);   // lo que otra pantalla guardó, folios corregidos, soportes
+    return r;
+  }
   /* Preferencias de notificaciones — qué perfiles reciben cada tipo de correo. */
   async function svNotifPrefs(v){ setNotifPrefs(v); NOTIF_PREFS=v; saveConfigItem("notifprefs", v); }
 
@@ -2145,11 +2150,11 @@ function App() {
             try{ localStorage.setItem("sam_pagos", JSON.stringify(pgLocal)); }catch(_){}
             PG_SEEN_MAX=Math.max(pgSheet.length, pgLocal.length);
           }
-          var seen={}; pgSheet.forEach(function(p){ if(p&&(p.folio||p.id)!=null) seen[String(p.folio||p.id)]=true; });
-          var missing=pgLocal.filter(function(p){ return p&&(p.folio||p.id)!=null && !seen[String(p.folio||p.id)]; });
+          var seen={}; pgSheet.forEach(function(p){ var k=pgClave(p); if(k) seen[k]=true; });
+          var missing=pgLocal.filter(function(p){ var k=pgClave(p); return k && !seen[k]; });
           if(missing.length){
             pgFinal=pgSheet.concat(missing).sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0);});
-            try{ pg_persist(pgFinal); }catch(_){}
+            try{ Promise.resolve(pg_persist(pgFinal)).then(function(r){ if(r&&r.cambios&&r.lista) setPagos(r.lista); }); }catch(_){}
           }
         }catch(_){}
       }
@@ -3128,9 +3133,14 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
   }
   /* Registra un comprobante nuevo en el historial y lo abre. */
   function pushComprobante(pago){
-    if(onSvPagos) onSvPagos([pago].concat(pagos||[]));
-    notifyComprobante(pago);
     setPagoDetail(pago);
+    /* El correo sale con el folio que quedó guardado (si el folio ya lo tenía otro comprobante, el servidor da el siguiente). */
+    Promise.resolve(onSvPagos?onSvPagos([pago].concat(pagos||[])):null).then(function(r){
+      var f=r&&r.folios&&r.folios[String(pago.id)];
+      var fin=(f&&f!==pago.folio)?Object.assign({},pago,{folio:f}):pago;
+      if(fin!==pago) setPagoDetail(function(d){ return d&&d.id===pago.id?fin:d; });
+      notifyComprobante(fin);
+    });
   }
   /* Pago en LOTE: marca todos como pagados y genera UN COMPROBANTE POR TÉCNICO.
      Antes salía uno solo con todas las personas adentro, y ese papel no se puede
@@ -3189,7 +3199,12 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
       hist=[pago].concat(hist);
       return pago;
     });
-    if(onSvPagos) onSvPagos(hist);
+    setPagoDetail(nuevos[0]);
+    Promise.resolve(onSvPagos?onSvPagos(hist):null).then(function(res){
+    /* Con el folio que quedó guardado (si el folio ya lo tenía otro comprobante, el servidor da el siguiente). */
+    var _ff=(res&&res.folios)||{};
+    nuevos=nuevos.map(function(p){ var f=_ff[String(p.id)]; return (f&&f!==p.folio)?Object.assign({},p,{folio:f}):p; });
+    setPagoDetail(function(d){ return d&&d.id===nuevos[0].id?nuevos[0]:d; });
     /* Queda en la Bitácora: quién, cuándo, folios y total. */
     try{
       var _fol=nuevos.map(function(p){ return p.folio; });
@@ -3198,7 +3213,7 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
         usuario:"app · "+adminName, extra:{folios:_fol, trabajos:updated.length, bruto:_b, descuento:_d, neto:_b-_d, desde:desde, hasta:hasta}}).catch(function(){});
     }catch(_){}
     nuevos.forEach(notifyComprobante);
-    setPagoDetail(nuevos[0]);
+    });
   }
 
   function markPaid(idOrRep,p) {
@@ -18971,6 +18986,18 @@ var PG_ANULADOS_FOLIOS=[];
 function pgSinAnulados(list){
   return (list||[]).filter(function(p){ return !(p&&p.id!=null&&PG_ANULADOS[String(p.id)]); });
 }
+/* La llave de un comprobante: planilla por persona y período; los demás por id (el folio se puede repetir si dos
+   pantallas pagan a la vez: el 26-nov-2026 dos comprobantes con el mismo folio se escondían uno al otro). Igual que
+   pggClave_ en apps-script/pagosguardar.js. */
+function pgClave(p){
+  if(!p||typeof p!=="object") return "";
+  if(p.nomKey) return "nom:"+p.nomKey;
+  if(p.id!=null&&p.id!=="") return "id:"+p.id;
+  return p.folio?"f:"+p.folio:"";
+}
+/* Los ids que este app sabe que están guardados: con «permitirBorrar», lo que falta de aquí se pide quitar. */
+var PG_IDS={};
+function pgRecordarIds(list){ PG_IDS={}; (list||[]).forEach(function(p){ if(p&&p.id!=null) PG_IDS[String(p.id)]=1; }); }
 /* El historial de pagos se guarda como JSON en la config del Sheet. Una sola celda de Google
    Sheets tope ~50,000 caracteres; con el historial creciendo, un solo campo "pagos" se llena
    y los pagos nuevos dejaban de guardarse en silencio (se veían en el dispositivo que los creó
@@ -19022,12 +19049,13 @@ function pg_merge(cfg){
   var seen={}, ded=[];
   out.forEach(function(p){
     if(!p) return;
-    var k=String(p.folio||p.id||("x"+ded.length));
+    var k=pgClave(p)||("x"+ded.length);
     if(seen[k]) return; seen[k]=1; ded.push(p);
   });
   ded=pgSinAnulados(ded);
   ded.sort(function(a,b){ return (b.createdAt||0)-(a.createdAt||0); });
   PG_SEEN_MAX=Math.max(PG_SEEN_MAX, ded.length);
+  pgRecordarIds(ded);
   return ded.length?ded:base;
 }
 /* Guardar el historial. opts.permitirBorrar sirve para las bajas de verdad
@@ -19045,19 +19073,36 @@ function pg_persist(list, opts){
   }
   PG_SEEN_MAX=Math.max(PG_SEEN_MAX,n);
   try{ localStorage.setItem("sam_pagos", JSON.stringify(list)); }catch(e){}
-  if(!IS_CLAUDE_SANDBOX){
-    try{
-      /* Nunca mandamos el base64 del soporte a la config (desborda la celda del Sheet).
-         En la nube el soporte vive en Drive como URL; local guarda el base64 completo. */
-      var lean=pg_lean(list);
-      var shards=pg_shard(lean);
-      shards.forEach(function(sh,i){ apiCall("saveConfig",{key:i===0?"pagos":"pagos_"+(i+1),value:sh}); });
-      /* Vacía campos sobrantes por si el historial se acortó, y guarda el contador. */
-      for(var k=shards.length;k<shards.length+4;k++){ apiCall("saveConfig",{key:"pagos_"+(k+1),value:[]}); }
-      apiCall("saveConfig",{key:"pagos_n",value:shards.length});
-    }catch(e){}
-  }
-  return true;
+  if(IS_CLAUDE_SANDBOX) return {ok:true, lista:list, cambios:false, folios:{}};
+  /* Una sola llamada: el servidor une esta lista con la del Sheet con su candado (pagosguardar.js). Lo que otra
+     pantalla guardó y esta no tiene se conserva; un folio repetido recibe el siguiente libre. Nunca mandamos el
+     base64 del soporte (desborda la celda): en la nube el soporte vive en Drive como URL. */
+  var borrar=[];
+  if(permitido){ var ahora={}; list.forEach(function(p){ if(p&&p.id!=null) ahora[String(p.id)]=1; }); borrar=Object.keys(PG_IDS).filter(function(id){ return !ahora[id]; }); }
+  var quitarSoporte=(opts&&opts.quitarSoporte)||[];
+  return apiCall("guardarPagos",{lista:pg_lean(list), borrar:borrar, quitarSoporte:quitarSoporte},{timeout:60000}).then(function(r){
+    r=r||{};
+    var ren={}, sop={}, folios={};
+    (r.renumerados||[]).forEach(function(x){ if(x&&x.id!=null){ ren[String(x.id)]=x.a; } });
+    (r.soportes||[]).forEach(function(x){ if(x&&x.id!=null) sop[String(x.id)]=x.soporte; });
+    var cambios=!!((r.recuperados||[]).length||Object.keys(ren).length||Object.keys(sop).length);
+    var fin=list.map(function(p){
+      if(!p||p.id==null) return p;
+      var k=String(p.id), q=p;
+      if(ren[k]) q=Object.assign({},q,{folio:ren[k],folioRepetido:p.folio});
+      if(sop[k]&&!q.soporte) q=Object.assign({},q,{soporte:sop[k]});
+      return q;
+    }).concat(pgSinAnulados(r.recuperados||[])).sort(function(a,b){ return (b.createdAt||0)-(a.createdAt||0); });
+    fin.forEach(function(p){ if(p&&p.id!=null) folios[String(p.id)]=p.folio; });
+    PG_SEEN_MAX=Math.max(PG_SEEN_MAX,fin.length);
+    pgRecordarIds(fin);
+    if(cambios){ try{ localStorage.setItem("sam_pagos", JSON.stringify(fin)); }catch(e){} }
+    return {ok:true, lista:fin, cambios:cambios, folios:folios};
+  }).catch(function(e){
+    /* No llegó al Sheet: queda la copia de este navegador y vuelve sola al abrir Epi otra vez. */
+    try{ apiCall("logEvento",{tipo:"error",detalle:"No se pudo guardar el historial de pagos: "+((e&&e.message)||"sin conexión")+" · queda la copia de este navegador",usuario:"app"}).catch(function(){}); }catch(_){}
+    return {ok:true, lista:list, cambios:false, folios:{}, remoto:false, error:(e&&e.message)||"sin conexión"};
+  });
 }
 function pgMoney(n){ return epiMoney(n); }
 /* Igual que pgMoney pero sin el símbolo (para etiquetas que ya lo llevan). */
@@ -19765,11 +19810,11 @@ function RecuperarPagos({pagos, onSvPagos}){
       var delSheet=pg_merge(cfg)||[];
       var local=pgSinAnulados(pg_load()||[]);
       var actual=(pagos||[]).slice();
-      var seen={}; actual.forEach(function(p){ if(p) seen[String(p.folio||p.id)]=1; });
+      var seen={}; actual.forEach(function(p){ var k=pgClave(p); if(k) seen[k]=1; });
       var extra=[];
       delSheet.concat(local).forEach(function(p){
         if(!p) return;
-        var k=String(p.folio||p.id); if(!k||seen[k]) return;
+        var k=pgClave(p); if(!k||seen[k]) return;
         seen[k]=1; extra.push(p);
       });
       if(!extra.length){ setMsg("No hay comprobantes fuera del historial: lo que se ve es todo lo que quedó guardado."); setBusy(false); return; }
@@ -19970,10 +20015,10 @@ function RestaurarPagos({pagos, onSvPagos}){
     if(!arrays.length){ setPrev(null); setMsg("No encontré ningún comprobante en ese texto. Pega el contenido de las celdas «pagos», «pagos_2», «pagos_3»… tal como aparece en la versión anterior del Sheet."); return; }
     var encontrados=[];
     arrays.forEach(function(a){ a.forEach(function(p){ if(p&&(p.folio||p.tecnicos)) encontrados.push(p); }); });
-    var seen={}; (pagos||[]).forEach(function(p){ if(p) seen[String(p.folio||p.id)]=1; });
+    var seen={}; (pagos||[]).forEach(function(p){ var k=pgClave(p); if(k) seen[k]=1; });
     var nuevos=[], dupInterno={};
     encontrados.forEach(function(p){
-      var k=String(p.folio||p.id); if(!k||seen[k]||dupInterno[k]) return;
+      var k=pgClave(p); if(!k||seen[k]||dupInterno[k]) return;
       dupInterno[k]=1; nuevos.push(p);
     });
     var fechas=nuevos.map(function(p){ return String(p.fechaPago||"").slice(0,10); }).filter(Boolean).sort();
@@ -20325,7 +20370,8 @@ function PagoComprobanteModal({pago, company, isAdmin, focusEmail, onClose, onSv
     setSoporte(sop);
     setOkMsg(!!sop);
     var next=(pagos||[]).map(function(p){return p.id===pago.id?Object.assign({},p,{soporte:sop}):p;});
-    if(onSvPagos) onSvPagos(next);
+    /* Quitar el soporte se pide a propósito: sin eso el servidor conserva el que ya está guardado. */
+    if(onSvPagos) onSvPagos(next, sop?null:{quitarSoporte:[pago.id]});
   }
   function onAddSoporte(file){
     var r=new FileReader();
