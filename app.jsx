@@ -4857,7 +4857,7 @@ function StandardRepForm({cat,setCat,vendors,props,company,onSubmit,defaultVendo
       <div style={{display:"flex",flexDirection:"column",gap:14}}>
         <Card title="Tipo de trabajo">
           <div style={{display:"flex",flexWrap:"wrap",gap:8}}>
-            {allowedCats.map(function(c){var b=BADGE[c]||BADGE["Mantenimiento"];var s=cat===c;return <button key={c} onClick={function(){setCat(c);}} style={{padding:"7px 14px",borderRadius:"var(--sa-pill)",cursor:"pointer",border:"1.5px solid "+(s?b.tx:C.gray),background:s?b.bg:"#fff",color:s?b.tx:C.earth,fontSize:12.5,fontWeight:600,transition:"all .18s"}}>{c}</button>;})}
+            {allowedCats.map(function(c){var b=BADGE[c]||BADGE["Mantenimiento"];var s=cat===c;return <button key={c} onClick={function(){setCat(c);}} aria-pressed={s} style={{padding:"10px 16px",minHeight:44,borderRadius:"var(--sa-pill)",cursor:"pointer",border:"1.5px solid "+(s?b.tx:C.gray),background:s?b.bg:"#fff",color:s?b.tx:C.earth,fontSize:12.5,fontWeight:600,transition:"all .18s"}}>{c}</button>;})}
           </div>
           {!cat&&<div style={{marginTop:11,display:"flex",alignItems:"center",gap:8,fontSize:11.5,color:C.earth,lineHeight:1.6}}>
             <span style={{width:6,height:6,borderRadius:"50%",background:C.peach,flexShrink:0}}/>
@@ -9095,7 +9095,7 @@ function VendorJobsView({reps, tot, cob, pnd, adelantos, pendingCorrections, onN
             <PillFilter value={fStatus} allValue="Todos" searchable={false} options={["Todos","✓ Pagado","● Pendiente"]} onChange={function(v){setFStatus(v);setShowAll(false);}}/>
           </div>
         </div>
-        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10,alignItems:"flex-end"}}>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,alignItems:"flex-end"}}>
           <div>
             <span style={LBL}>Período rápido</span>
             <select onChange={function(e){applyPreset(e.target.value);e.target.value="";}} style={IS} defaultValue="">
@@ -10588,7 +10588,7 @@ function TipsPlayer({items, mobile, forced, onClose}){
       <div style={{width:"100%",maxWidth:mobile?"none":440,background:C.surface,borderRadius:mobile?"28px 28px 0 0":28,padding:"22px 22px 20px",boxShadow:"var(--sa-shadow-lg)",maxHeight:"94vh",overflowY:"auto"}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
           <span style={{fontSize:9.5,fontWeight:700,color:C.earth,letterSpacing:".2em",textTransform:"uppercase",display:"flex",alignItems:"center",gap:7}}><span style={{width:7,height:7,borderRadius:"50%",background:C.peach}}/>{forced?"Novedades":"Cómo se hace"}</span>
-          <button onClick={function(){ if(forced) markTipsSeen(); onClose(); }} style={{width:32,height:32,borderRadius:"50%",border:"none",background:C.beige,color:C.earth,fontSize:16,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",lineHeight:1}}>✕</button>
+          <button onClick={function(){ if(forced) markTipsSeen(); onClose(); }} aria-label="Cerrar" style={{width:44,height:44,borderRadius:"50%",border:"none",background:C.beige,color:C.earth,fontSize:16,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",lineHeight:1}}>✕</button>
         </div>
         <div style={{marginTop:14}}><TipVisual id={t.id} mobile={mobile}/></div>
         <div style={{fontFamily:"'Valky','Cormorant Garamond',serif",fontSize:24,color:C.black,marginTop:16,lineHeight:1.2}}>{t.title}</div>
@@ -10975,6 +10975,8 @@ function UserMenu({userName, userEmail, userAvatar, isAdmin, canAccount, onAccou
     </div>
   );
 }
+/* Nombre corto de cada sección en la barra inferior del teléfono: «Mis trabajos» se cortaba en «MIS». */
+var NAV_CORTO = {"Mis trabajos":"Trabajos","Nuevo reporte":"Reporte","Dashboard operativo":"Operativo"};
 function ResponsiveHeader({tab, setTab, notis, navItems, onLogout, onConfig, configActive, role, sheetsOk, adminLabel, feedbackVendor, onSaveFeedback, wifiProps, wifiVendor, userName, userEmail, userAvatar, isAdmin, canAccount, onAccount, onSetup}) {
   var sc = useScreen();
   /* Menú compartido de Spacio AM (hub.spacioam.com/js/sa-nav.js): la primera sección va al botón central
@@ -11109,7 +11111,7 @@ function ResponsiveHeader({tab, setTab, notis, navItems, onLogout, onConfig, con
               <Icon name={ic} size={20} stroke={on?C.black:NAV_MUTED}/>
               {navBadge(it[3], -3, 5)}
             </span>
-            <span style={{fontSize:9,fontWeight:on?700:500,letterSpacing:".08em",color:on?C.black:NAV_MUTED,textTransform:"uppercase",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{l.split(" ")[0]}</span>
+            <span style={{fontSize:9,fontWeight:on?700:500,letterSpacing:".04em",color:on?C.black:NAV_MUTED,textTransform:"uppercase",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{NAV_CORTO[l]||l.split(" ")[0]}</span>
           </button>
         ); }
         function bar(children){ return <nav aria-label="Secciones" style={{position:"fixed",bottom:0,left:0,right:0,zIndex:50,background:"rgba(250,250,250,.94)",backdropFilter:"blur(20px) saturate(120%)",WebkitBackdropFilter:"blur(20px) saturate(120%)",borderTop:"1px solid "+C.line,display:"flex",alignItems:"center",gap:2,height:64,boxSizing:"content-box",padding:"0 6px",paddingBottom:"env(safe-area-inset-bottom)"}}>{children}</nav>; }
