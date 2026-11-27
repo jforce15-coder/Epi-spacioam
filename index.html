@@ -114,20 +114,51 @@
     document.head.appendChild(s);
   }
   function step(key,check){ return function(next){ loadSeq(CDN[key],0,check,next,next); }; }
+  /* Nada en fila (hub ds/velocidad.md, regla 7; 27-nov-2026): las piezas del arranque se piden TODAS desde el primer
+     momento (preload) y la cadena de abajo las ejecuta en orden ya bajadas; antes cada una esperaba a la anterior. */
+  function precargar(url){
+    var l=document.createElement("link"); l.rel="preload"; l.as="script"; l.href=url;
+    if(/^https?:/.test(url)) l.crossOrigin="anonymous";
+    document.head.appendChild(l);
+  }
+  [CDN.react[0],CDN.reactDom[0],DS,"sa-auth-client.js?v=20261118","sched-engine.js?v=20260927zonas"].forEach(precargar);
+  /* La versión del app compilado también se pide de una vez, y su código empieza a bajar en paralelo. */
+  var versionApp=fetch("app.build.v?t="+Date.now(),{cache:"no-store"}).then(function(r){ if(!r.ok) throw 0; return r.text(); }).then(function(v){
+    v=String(v||"").trim(); if(!/^[0-9a-f]{6,}$/.test(v)) throw 0;
+    precargar("app.build.js?v="+v); return v;
+  });
+  versionApp.catch(function(){});
+  /* Gráficas (Recharts), imagen (html2canvas) y PDF (jsPDF) no hacen falta para la primera pantalla: se bajan cuando
+     una pantalla las pide (EpiLibs.cargar) o, si nadie las pidió, unos segundos después de abrir, ya con el app
+     arriba (así el service worker las guarda para usarlas sin señal, como antes). */
+  var libsP={};
+  var LIBS={
+    recharts:{antes:["propTypes",function(){return !!window.PropTypes;}],check:function(){return !!window.Recharts;},valor:function(){return window.Recharts;}},
+    html2canvas:{check:function(){return !!window.html2canvas;},valor:function(){return window.html2canvas;}},
+    jspdf:{check:function(){return !!(window.jspdf||window.jsPDF);},valor:function(){return (window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;}}
+  };
+  window.EpiLibs={cargar:function(key){
+    var L=LIBS[key]; if(!L) return Promise.resolve(null);
+    if(L.check()) return Promise.resolve(L.valor());
+    if(libsP[key]) return libsP[key];
+    libsP[key]=new Promise(function(ok){
+      var fin=function(){ var v=L.check()?L.valor():null; if(!v) delete libsP[key]; ok(v); };
+      var cargarla=function(){ loadSeq(CDN[key],0,L.check,fin,fin); };
+      if(L.antes && !L.antes[1]()) loadSeq(CDN[L.antes[0]],0,L.antes[1],cargarla,cargarla); else cargarla();
+    });
+    return libsP[key];
+  }};
   function plain(url){ return function(next){ loadSeq([url],0,null,next,next); }; }
   function run(steps,done){ (function go(i){ if(i>=steps.length){ done(); return; } steps[i](function(){ go(i+1); }); })(0); }
   function fatal(msg){ if(window.__showErr) window.__showErr(msg); }
   run([
     step("react",function(){return !!window.React;}),
     step("reactDom",function(){return !!window.ReactDOM;}),
-    step("propTypes",function(){return !!window.PropTypes;}),
-    step("recharts",function(){return !!window.Recharts;}),
     plain(DS),
     plain("sa-auth-client.js?v=20261118"),
     plain("sched-engine.js?v=20260927zonas")
   ],function(){
     if(!window.React||!window.ReactDOM){ fatal("No cargaron las librer\u00edas (React)."); return; }
-    if(typeof window.Recharts==="undefined"){ var n=function(){return null;}; window.Recharts=new Proxy({},{get:function(){return n;}}); }
     /* Respaldo: compilar app.jsx en el teléfono con Babel (como antes). Solo si falta la versión ya compilada. */
     function compilarEnTelefono(){
       loadSeq(CDN.babel,0,function(){return !!window.Babel;},function(){
@@ -141,13 +172,19 @@
     }
     /* Normal: app.build.js ya viene compilado desde GitHub (compilar-app.yml). Abre mucho más rápido:
        sin descargar Babel ni compilar 1.8 MB en el teléfono. */
-    fetch("app.build.v?t="+Date.now(),{cache:"no-store"}).then(function(r){ if(!r.ok) throw 0; return r.text(); }).then(function(v){
-      v=String(v||"").trim(); if(!/^[0-9a-f]{6,}$/.test(v)) throw 0;
-      loadSeq(["app.build.js?v="+v],0,null,null,compilarEnTelefono);
+    versionApp.then(function(v){
+      /* Con el app ya cargado, Recharts baja mientras se esperan los datos: así la primera gráfica ya está lista. */
+      loadSeq(["app.build.js?v="+v],0,null,function(){ window.EpiLibs.cargar("recharts"); },compilarEnTelefono);
     }).catch(compilarEnTelefono);
-    loadSeq(CDN.html2canvas,0,function(){return !!window.html2canvas;},null,null);
-    loadSeq(CDN.jspdf,0,function(){return !!(window.jspdf||window.jsPDF);},null,null);
   });
+  /* Ya con el app en pantalla, las librerías de gráficas, imagen y PDF se bajan en silencio. */
+  (function(){
+    var t0=Date.now(), iv=setInterval(function(){
+      var r=document.getElementById("root");
+      if(r&&r.childNodes.length){ clearInterval(iv); setTimeout(function(){ ["recharts","html2canvas","jspdf"].forEach(function(k){ window.EpiLibs.cargar(k); }); }, 3000); }
+      else if(Date.now()-t0>60000) clearInterval(iv);
+    },300);
+  })();
   if("serviceWorker" in navigator){ window.addEventListener("load",function(){ navigator.serviceWorker.register("sw.js").catch(function(){}); }); }
 })();
 </script>

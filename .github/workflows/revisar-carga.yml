@@ -1,0 +1,26 @@
+# Epi abre liviano (27-nov-2026): Recharts, html2canvas y jsPDF ya no se bajan antes de la primera pantalla.
+# .github/carga-perezosa.js falla si vuelven al arranque o si alguien los usa sin pedirlos a EpiLibs.
+
+name: Revisar carga
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "app.jsx"
+      - ".github/carga-perezosa.js"
+      - ".github/workflows/revisar-carga.yml"
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Epi arranca sin gráficas, imagen ni PDF
+        run: node .github/carga-perezosa.js .
