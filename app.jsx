@@ -1,6 +1,21 @@
 /* app.jsx se compila solo a app.build.js dentro de cada PR (robot Compilar app). No edites app.build.js a mano. */
 const {useState,useEffect,useRef,Component}=React;
-const {BarChart,Bar,XAxis,YAxis,Tooltip,ResponsiveContainer,LineChart,Line,CartesianGrid,ComposedChart,Cell}=(window.Recharts||{});
+/* Gráficas (27-nov-2026): Recharts ya no se baja al abrir. Cada gráfica va dentro de <ConGraficas alto={…}>{function(){…}}</ConGraficas>:
+   la pide a EpiLibs (index.html) la primera vez y, mientras baja, guarda su lugar con el mismo alto. Lo revisa .github/carga-perezosa.js. */
+let BarChart,Bar,XAxis,YAxis,Tooltip,ResponsiveContainer,LineChart,Line,CartesianGrid,ComposedChart,Cell;
+function rechartsAsignar(){ var R=window.Recharts; if(!R) return false; BarChart=R.BarChart;Bar=R.Bar;XAxis=R.XAxis;YAxis=R.YAxis;Tooltip=R.Tooltip;ResponsiveContainer=R.ResponsiveContainer;LineChart=R.LineChart;Line=R.Line;CartesianGrid=R.CartesianGrid;ComposedChart=R.ComposedChart;Cell=R.Cell; return true; }
+rechartsAsignar();
+function ConGraficas({alto, children}){
+  var st=useState(function(){ return !!ResponsiveContainer || rechartsAsignar(); }), listo=st[0], setListo=st[1];
+  useEffect(function(){
+    if(listo) return;
+    var vivo=true;
+    var p=(window.EpiLibs&&window.EpiLibs.cargar)?window.EpiLibs.cargar("recharts"):Promise.resolve(null);
+    p.then(function(){ if(vivo&&rechartsAsignar()) setListo(true); });
+    return function(){ vivo=false; };
+  },[listo]);
+  return listo ? children() : <div style={{height:alto}} aria-hidden="true"/>;
+}
 
 /* ─── Preferencias globales: idioma (es/en) + moneda (GTQ/USD) ──────────────
    El app nació solo en español y solo en quetzales. Este store agrega ambas
@@ -4542,29 +4557,33 @@ function ExecDash({reps,vendors,reviews,rvCasos,props,reservas,schedules,onSvSch
         <div style={{background:"#fff",borderRadius:14,padding:"18px",border:"1px solid "+C.line}}>
           <div style={{fontSize:10.5,fontWeight:700,color:C.earth,letterSpacing:".14em",textTransform:"uppercase",marginBottom:14}}>Trabajos por tipo</div>
           {byCat.length>0 ? (
-            <ResponsiveContainer width="100%" height={180}>
-              <BarChart data={byCat} margin={{top:0,right:0,left:-20,bottom:0}}>
-                <CartesianGrid strokeDasharray="3 3" stroke={C.gray}/>
-                <XAxis dataKey="name" tick={{fontSize:11,fill:C.earth}} axisLine={false} tickLine={false}/>
-                <YAxis tick={{fontSize:10,fill:C.earth}} axisLine={false} tickLine={false} allowDecimals={false}/>
-                <Tooltip contentStyle={{borderRadius:8,fontSize:12}}/>
-                <Bar dataKey="count" fill={C.sand} radius={[4,4,0,0]}/>
-              </BarChart>
-            </ResponsiveContainer>
+            <ConGraficas alto={180}>{function(){ return (
+              <ResponsiveContainer width="100%" height={180}>
+                <BarChart data={byCat} margin={{top:0,right:0,left:-20,bottom:0}}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={C.gray}/>
+                  <XAxis dataKey="name" tick={{fontSize:11,fill:C.earth}} axisLine={false} tickLine={false}/>
+                  <YAxis tick={{fontSize:10,fill:C.earth}} axisLine={false} tickLine={false} allowDecimals={false}/>
+                  <Tooltip contentStyle={{borderRadius:8,fontSize:12}}/>
+                  <Bar dataKey="count" fill={C.sand} radius={[4,4,0,0]}/>
+                </BarChart>
+              </ResponsiveContainer>
+            ); }}</ConGraficas>
           ) : <EmptyChart/>}
         </div>
         <div style={{background:"#fff",borderRadius:14,padding:"18px",border:"1px solid "+C.line}}>
           <div style={{fontSize:10.5,fontWeight:700,color:C.earth,letterSpacing:".14em",textTransform:"uppercase",marginBottom:14}}>Trabajos en el tiempo</div>
           {tData.length>1 ? (
-            <ResponsiveContainer width="100%" height={180}>
-              <LineChart data={tData} margin={{top:0,right:10,left:-20,bottom:0}}>
-                <CartesianGrid strokeDasharray="3 3" stroke={C.gray}/>
-                <XAxis dataKey="label" tick={{fontSize:10,fill:C.earth}} axisLine={false} tickLine={false}/>
-                <YAxis tick={{fontSize:10,fill:C.earth}} axisLine={false} tickLine={false} allowDecimals={false}/>
-                <Tooltip contentStyle={{borderRadius:8,fontSize:12}}/>
-                <Line type="monotone" dataKey="count" stroke={C.peach} strokeWidth={2.5} dot={{r:4,fill:C.peach}} name="Trabajos"/>
-              </LineChart>
-            </ResponsiveContainer>
+            <ConGraficas alto={180}>{function(){ return (
+              <ResponsiveContainer width="100%" height={180}>
+                <LineChart data={tData} margin={{top:0,right:10,left:-20,bottom:0}}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={C.gray}/>
+                  <XAxis dataKey="label" tick={{fontSize:10,fill:C.earth}} axisLine={false} tickLine={false}/>
+                  <YAxis tick={{fontSize:10,fill:C.earth}} axisLine={false} tickLine={false} allowDecimals={false}/>
+                  <Tooltip contentStyle={{borderRadius:8,fontSize:12}}/>
+                  <Line type="monotone" dataKey="count" stroke={C.peach} strokeWidth={2.5} dot={{r:4,fill:C.peach}} name="Trabajos"/>
+                </LineChart>
+              </ResponsiveContainer>
+            ); }}</ConGraficas>
           ) : <EmptyChart/>}
         </div>
       </div>
@@ -20295,6 +20314,7 @@ function pgComprobanteCardHTML(pago, company, focusEmail){
     +"</div>";
 }
 async function pgRenderCanvas(pago, company, focusEmail){
+  if(window.EpiLibs) await window.EpiLibs.cargar("html2canvas");   // se baja la primera vez (index.html)
   if(!window.html2canvas) throw new Error("No cargó la librería de imagen. Recarga la página e intenta de nuevo.");
   var host=document.createElement("div");
   host.style.cssText="position:fixed;left:-10000px;top:0;z-index:-1;background:#fff";
@@ -20333,7 +20353,8 @@ function pgShareOrDownload(blob, filename, title){
 function shareComprobante(pago, company, focusEmail, mode, setBusy){
   if(setBusy) setBusy(mode);
   var title="Comprobante de pago "+(pago.folio||"");
-  pgRenderCanvas(pago, company, focusEmail).then(function(canvas){
+  Promise.all([pgRenderCanvas(pago, company, focusEmail), mode==="pdf"&&window.EpiLibs ? window.EpiLibs.cargar("jspdf") : null]).then(function(rs){
+    var canvas=rs[0];
     var base=pgFileBase(pago, focusEmail);
     if(mode==="pdf"){
       var jsPDFctor=(window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;
@@ -23187,22 +23208,24 @@ function ParetoChart({rows, unidad, colorTop, onPick, sel}){
   var pd = paretoData(rows), data = pd.data, corte = pd.corte;
   return (
     <div>
-      <ResponsiveContainer width="100%" height={230}>
-        <ComposedChart data={data} margin={{top:8,right:10,left:-18,bottom:0}}>
-          <CartesianGrid strokeDasharray="3 3" stroke={C.gray} vertical={false}/>
-          <XAxis dataKey="rank" tick={{fontSize:11,fill:C.earth}} axisLine={false} tickLine={false} interval={0} height={22}/>
-          <YAxis yAxisId="l" tick={{fontSize:10,fill:C.earth}} axisLine={false} tickLine={false}/>
-          <YAxis yAxisId="r" orientation="right" domain={[0,100]} tick={{fontSize:10,fill:C.taupe}} axisLine={false} tickLine={false} width={34} tickFormatter={function(v){return v+"%";}}/>
-          <Tooltip contentStyle={{borderRadius:8,fontSize:12,border:"1px solid "+C.gray}}
-            formatter={function(v,k){ return k==="pct" ? [v+"%","Acumulado"] : [v+" "+unidad,"Cantidad"]; }}
-            labelFormatter={function(l,p){ return (p&&p[0]&&p[0].payload.name)||l; }}/>
-          <Bar yAxisId="l" dataKey="v" radius={[4,4,0,0]} cursor={onPick?"pointer":"default"}
-            onClick={onPick?function(d){ onPick((d&&(d.name||(d.payload&&d.payload.name)))||""); }:undefined}>
-            {data.map(function(d,i){ return <Cell key={i} fill={sel&&sel===d.name?C.black:((corte<0||i<=corte)?(colorTop||C.peach):C.earth)}/>; })}
-          </Bar>
-          <Line yAxisId="r" type="monotone" dataKey="pct" stroke={C.black} strokeWidth={1.5} dot={{r:2.5,fill:C.black}}/>
-        </ComposedChart>
-      </ResponsiveContainer>
+      <ConGraficas alto={230}>{function(){ return (
+        <ResponsiveContainer width="100%" height={230}>
+          <ComposedChart data={data} margin={{top:8,right:10,left:-18,bottom:0}}>
+            <CartesianGrid strokeDasharray="3 3" stroke={C.gray} vertical={false}/>
+            <XAxis dataKey="rank" tick={{fontSize:11,fill:C.earth}} axisLine={false} tickLine={false} interval={0} height={22}/>
+            <YAxis yAxisId="l" tick={{fontSize:10,fill:C.earth}} axisLine={false} tickLine={false}/>
+            <YAxis yAxisId="r" orientation="right" domain={[0,100]} tick={{fontSize:10,fill:C.taupe}} axisLine={false} tickLine={false} width={34} tickFormatter={function(v){return v+"%";}}/>
+            <Tooltip contentStyle={{borderRadius:8,fontSize:12,border:"1px solid "+C.gray}}
+              formatter={function(v,k){ return k==="pct" ? [v+"%","Acumulado"] : [v+" "+unidad,"Cantidad"]; }}
+              labelFormatter={function(l,p){ return (p&&p[0]&&p[0].payload.name)||l; }}/>
+            <Bar yAxisId="l" dataKey="v" radius={[4,4,0,0]} cursor={onPick?"pointer":"default"}
+              onClick={onPick?function(d){ onPick((d&&(d.name||(d.payload&&d.payload.name)))||""); }:undefined}>
+              {data.map(function(d,i){ return <Cell key={i} fill={sel&&sel===d.name?C.black:((corte<0||i<=corte)?(colorTop||C.peach):C.earth)}/>; })}
+            </Bar>
+            <Line yAxisId="r" type="monotone" dataKey="pct" stroke={C.black} strokeWidth={1.5} dot={{r:2.5,fill:C.black}}/>
+          </ComposedChart>
+        </ResponsiveContainer>
+      ); }}</ConGraficas>
       <div style={{fontSize:11.5,color:C.taupe,lineHeight:1.6,marginTop:6,textWrap:"pretty"}}>
         {onPick&&<span style={{color:C.earth,fontWeight:600}}>Toca una barra para trabajar esa propiedad. </span>}
         {corte===0
@@ -23751,15 +23774,17 @@ function TechCompare8w({reps, vendors, reviews, rvCasos}) {
               {sorted.map(function(r){return <option key={r.g.value} value={r.g.value}>{r.g.label}</option>;})}
             </select>
           </div>
-          <ResponsiveContainer width="100%" height={190}>
-            <BarChart data={weekSeries} margin={{top:4,right:8,left:-16,bottom:0}}>
-              <CartesianGrid strokeDasharray="3 3" stroke={C.gray} vertical={false}/>
-              <XAxis dataKey="label" tick={{fontSize:10,fill:C.earth}} axisLine={false} tickLine={false}/>
-              <YAxis tick={{fontSize:10,fill:C.earth}} axisLine={false} tickLine={false} domain={metric==="rating"?[3,5]:[0,"auto"]} allowDecimals={metric==="rating"}/>
-              <Tooltip contentStyle={{borderRadius:8,fontSize:12,border:"1px solid "+C.gray}} formatter={function(v){return [mDef.fmt(v),mDef.label];}} labelFormatter={function(l){return "Semana del "+l;}}/>
-              <Bar dataKey="v" fill={focusColor} radius={[4,4,0,0]}/>
-            </BarChart>
-          </ResponsiveContainer>
+          <ConGraficas alto={190}>{function(){ return (
+            <ResponsiveContainer width="100%" height={190}>
+              <BarChart data={weekSeries} margin={{top:4,right:8,left:-16,bottom:0}}>
+                <CartesianGrid strokeDasharray="3 3" stroke={C.gray} vertical={false}/>
+                <XAxis dataKey="label" tick={{fontSize:10,fill:C.earth}} axisLine={false} tickLine={false}/>
+                <YAxis tick={{fontSize:10,fill:C.earth}} axisLine={false} tickLine={false} domain={metric==="rating"?[3,5]:[0,"auto"]} allowDecimals={metric==="rating"}/>
+                <Tooltip contentStyle={{borderRadius:8,fontSize:12,border:"1px solid "+C.gray}} formatter={function(v){return [mDef.fmt(v),mDef.label];}} labelFormatter={function(l){return "Semana del "+l;}}/>
+                <Bar dataKey="v" fill={focusColor} radius={[4,4,0,0]}/>
+              </BarChart>
+            </ResponsiveContainer>
+          ); }}</ConGraficas>
           <div style={{fontSize:12,color:C.taupe,lineHeight:1.6,marginTop:8}}>{focus==="__all"?"Promedio de todo el equipo por semana.":"Solo "+(focusRow?focusRow.g.label:"")+". Cambia el técnico en el menú para comparar su curva."} Las semanas van de lunes a domingo.</div>
         </div>
         {/* Tabla comparativa, minimizada */}
