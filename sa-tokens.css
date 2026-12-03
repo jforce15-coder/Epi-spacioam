@@ -46,3 +46,9 @@
 }
 /* Fade-in corto para menús y popovers (menú de usuario, filtros píldora). */
 @keyframes sa-fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* Área de toque de 44 px sin cambiar el dibujo (design system: --tap-min y .sa-toque, P-2026-11-05-05).
+   El botón se ve igual; un ::after invisible agranda donde atina el dedo. */
+:root{--tap-min:44px}
+.sa-toque{position:relative}
+.sa-toque::after{content:"";position:absolute;top:min(0px,calc(50% - var(--tap-min)/2));bottom:min(0px,calc(50% - var(--tap-min)/2));left:min(0px,calc(50% - var(--tap-min)/2));right:min(0px,calc(50% - var(--tap-min)/2))}

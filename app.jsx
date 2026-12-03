@@ -13657,8 +13657,8 @@ function DiaDoblePanel({schedules, reps, vendors, onUpsert, hoy, onAviso, onLog}
 
               {repsDia.length>0&&(
                 <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>
-                  <button onClick={todos} style={CHIP}>Marcar todo</button>
-                  <button onClick={ninguno} style={CHIP}>Quitar todo</button>
+                  <button onClick={todos} className="sa-toque" style={CHIP}>Marcar todo</button>
+                  <button onClick={ninguno} className="sa-toque" style={CHIP}>Quitar todo</button>
                 </div>
               )}
 
