@@ -7827,7 +7827,7 @@ function WifiBtn({props, isMobile, vendorEmail}){
   var sz=isMobile?36:40;
   return (
     <>
-      <button onClick={function(){setOpen(true);}} title="Wi-Fi de las propiedades" aria-label="Wi-Fi"
+      <button className="toque44" onClick={function(){setOpen(true);}} title="Wi-Fi de las propiedades" aria-label="Wi-Fi"
         style={{display:"grid",placeItems:"center",width:sz,height:sz,minWidth:sz,boxSizing:"border-box",background:C.surfaceWarm,border:"1px solid "+C.line,borderRadius:"50%",color:C.earth,cursor:"pointer",padding:0,flexShrink:0}}>
         <Icon name="wifi" size={17} stroke={C.earth}/>
       </button>
@@ -10021,7 +10021,7 @@ function HeaderFeedback({vendor, onSaveFeedback, isMobile}) {
     : {position:"relative"};
   return (
     <div style={wrap}>
-      <button ref={btnRef} onClick={function(){setOpen(function(o){return !o;});setSent(false);}} aria-label="Enviar un comentario" style={{display:"flex",alignItems:"center",gap:7,padding:"7px 13px",borderRadius:"var(--sa-pill)",background:open?C.black:C.surfaceWarm,border:"1px solid "+(open?C.black:C.line),color:open?"#fff":C.earth,fontSize:11.5,fontWeight:600,cursor:"pointer",whiteSpace:"nowrap",letterSpacing:".02em"}}>
+      <button ref={btnRef} className="toque44" onClick={function(){setOpen(function(o){return !o;});setSent(false);}} aria-label="Enviar un comentario" style={{display:"flex",alignItems:"center",gap:7,padding:"7px 13px",borderRadius:"var(--sa-pill)",background:open?C.black:C.surfaceWarm,border:"1px solid "+(open?C.black:C.line),color:open?"#fff":C.earth,fontSize:11.5,fontWeight:600,cursor:"pointer",whiteSpace:"nowrap",letterSpacing:".02em"}}>
         <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
         Comentario
       </button>
@@ -10973,8 +10973,8 @@ function UserMenu({userName, userEmail, userAvatar, isAdmin, canAccount, onAccou
   }
   return (
     <div ref={ref} style={{position:"relative",flexShrink:0}}>
-      <button onClick={function(){setOpen(function(o){return !o;});}} aria-label="Cuenta" title={userName||"Cuenta"} style={{width:sz,height:sz,minWidth:sz,boxSizing:"border-box",borderRadius:"50%",overflow:"hidden",border:"1px solid "+C.line,background:C.beige,cursor:"pointer",padding:0,display:"grid",placeItems:"center",color:C.black,fontFamily:"Montserrat,sans-serif",fontSize:12,fontWeight:600,letterSpacing:".04em",lineHeight:1}}>
-        {userAvatar?<img src={userAvatar} alt="" style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>:(initials||<Icon name="user" size={19} stroke={C.earth}/>)}
+      <button className="toque44" onClick={function(){setOpen(function(o){return !o;});}} aria-label="Cuenta" title={userName||"Cuenta"} style={{width:sz,height:sz,minWidth:sz,boxSizing:"border-box",borderRadius:"50%",border:"1px solid "+C.line,background:C.beige,cursor:"pointer",padding:0,display:"grid",placeItems:"center",color:C.black,fontFamily:"Montserrat,sans-serif",fontSize:12,fontWeight:600,letterSpacing:".04em",lineHeight:1}}>
+        {userAvatar?<img src={userAvatar} alt="" style={{width:"100%",height:"100%",objectFit:"cover",display:"block",borderRadius:"50%"}}/>:(initials||<Icon name="user" size={19} stroke={C.earth}/>)}
       </button>
       {open&&(
         <div className="sa-desde" style={{position:"absolute",top:"calc(100% + 8px)",right:0,zIndex:9500,minWidth:248,background:"#fff",border:"1px solid "+C.line,borderRadius:16,boxShadow:"var(--sa-shadow-md)",overflow:"hidden","--origen":"calc(100% - 19px) -27px"}}>{/* sale de donde tocaste (ds/movimiento.md, regla 3): crece desde la foto */}
@@ -11130,7 +11130,7 @@ function ResponsiveHeader({tab, setTab, notis, navItems, onLogout, onConfig, con
               <Icon name={ic} size={20} stroke={on?C.black:NAV_MUTED}/>
               {navBadge(it[3], -3, 5)}
             </span>
-            <span style={{fontSize:9,fontWeight:on?700:500,letterSpacing:".04em",color:on?C.black:NAV_MUTED,textTransform:"uppercase",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{NAV_CORTO[l]||l.split(" ")[0]}</span>
+            <span style={{fontSize:9,fontWeight:on?700:500,letterSpacing:on?".01em":".04em",color:on?C.black:NAV_MUTED,textTransform:"uppercase",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{NAV_CORTO[l]||l.split(" ")[0]}</span>
           </button>
         ); }
         function bar(children){ return <nav aria-label="Secciones" style={{position:"fixed",bottom:0,left:0,right:0,zIndex:50,background:"rgba(250,250,250,.94)",backdropFilter:"blur(20px) saturate(120%)",WebkitBackdropFilter:"blur(20px) saturate(120%)",borderTop:"1px solid "+C.line,display:"flex",alignItems:"center",gap:2,height:64,boxSizing:"content-box",padding:"0 6px",paddingBottom:"env(safe-area-inset-bottom)"}}>{children}</nav>; }
@@ -21745,7 +21745,7 @@ function StatsSummary({heroLabel, heroValue, heroGreen, enCursoCount, enCursoMon
               <span style={{fontSize:9.5,color:C.earth}}>{enCursoCount} trab. · aún no pagable</span>
             </div>
           )}
-          <button onClick={function(){setOpen(function(p){return !p;});}} style={{display:"flex",alignItems:"center",gap:6,background:open?C.black:"#fff",color:open?"#fff":C.black,border:"1.5px solid "+(open?C.black:C.gray),borderRadius:"var(--sa-pill)",padding:"8px 14px",fontSize:11,fontWeight:600,cursor:"pointer",transition:"all .2s",whiteSpace:"nowrap"}}>
+          <button className="toque44" onClick={function(){setOpen(function(p){return !p;});}} style={{display:"flex",alignItems:"center",gap:6,background:open?C.black:"#fff",color:open?"#fff":C.black,border:"1.5px solid "+(open?C.black:C.gray),borderRadius:"var(--sa-pill)",padding:"8px 14px",fontSize:11,fontWeight:600,cursor:"pointer",transition:"all .2s",whiteSpace:"nowrap"}}>
             Desglose <Icon name="chevronDown" size={13} stroke={open?"#fff":C.black} style={{transform:open?"rotate(180deg)":"none",transition:"transform .2s"}}/>
           </button>
         </div>
@@ -22900,7 +22900,7 @@ function MyRatingMini({reviews, allReps, vendor, rvCasos, rvIA, onGoCalidad}) {
         </div>
       )}
 
-      <button onClick={onGoCalidad} style={{alignSelf:"flex-start",background:"none",border:"none",padding:0,fontSize:11.5,fontWeight:700,color:C.black,cursor:"pointer",textDecoration:"underline"}}>Ver el detalle en Calidad →</button>
+      <button className="toque44" onClick={onGoCalidad} style={{alignSelf:"flex-start",background:"none",border:"none",padding:0,fontSize:11.5,fontWeight:700,color:C.black,cursor:"pointer",textDecoration:"underline"}}>Ver el detalle en Calidad →</button>
     </div>
   );
 }
