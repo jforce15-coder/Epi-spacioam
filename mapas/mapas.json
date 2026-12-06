@@ -2188,6 +2188,541 @@
      "tipo": "fondo"
     }
    ]
+  },
+  {
+   "id": "ref-jarvis-chase",
+   "version": "2026-12-06.1",
+   "titulo": "El Jarvis de Chase AI (referencia)",
+   "esfera": "Referencias",
+   "resumen": "Cómo funciona el «Claude OS» de Chase AI, tal como lo dibuja en su video del 3-dic-2026: dos puertas, un cerebro, una memoria compartida. Lo tenemos aquí para comparar con Alma.",
+   "carriles": [
+    {
+     "id": "puertas",
+     "nombre": "Puertas"
+    },
+    {
+     "id": "voz",
+     "nombre": "Voz"
+    },
+    {
+     "id": "puente",
+     "nombre": "Cerebro"
+    },
+    {
+     "id": "router",
+     "nombre": "Router Jev"
+    },
+    {
+     "id": "niveles",
+     "nombre": "Niveles"
+    },
+    {
+     "id": "boveda",
+     "nombre": "Memoria"
+    }
+   ],
+   "nodos": [
+    {
+     "id": "obsidian",
+     "carril": "puertas",
+     "orden": 1,
+     "etiqueta": "Plugin de Obsidian",
+     "tipo": "entrada",
+     "detalle": "Orbe, tablero y terminal dentro de su bóveda.",
+     "donde": ""
+    },
+    {
+     "id": "hud",
+     "carril": "puertas",
+     "orden": 2,
+     "etiqueta": "Jarvis HUD (web)",
+     "tipo": "entrada",
+     "detalle": "Mismos botones y misma voz en el navegador. Botones de skills para que cualquiera del equipo los use.",
+     "donde": ""
+    },
+    {
+     "id": "motor",
+     "carril": "puertas",
+     "orden": 3,
+     "etiqueta": "Claude Code ⇄ Codex",
+     "tipo": "herramienta",
+     "detalle": "Cambia de motor con un clic.",
+     "donde": ""
+    },
+    {
+     "id": "live",
+     "carril": "voz",
+     "orden": 1,
+     "etiqueta": "OpenAI Live",
+     "tipo": "externo",
+     "detalle": "Voz en vivo que también orquesta: 5 ¢ por minuto hablando, 2 ¢ en espera.",
+     "donde": ""
+    },
+    {
+     "id": "local",
+     "carril": "voz",
+     "orden": 2,
+     "etiqueta": "Whisper + Kokoro",
+     "tipo": "herramienta",
+     "detalle": "Modo local: Whisper son los oídos, Kokoro la voz, todo en su computadora.",
+     "donde": ""
+    },
+    {
+     "id": "bridge",
+     "carril": "puente",
+     "orden": 1,
+     "etiqueta": "El puente",
+     "tipo": "proceso",
+     "detalle": "Un solo cerebro para las dos puertas: recibe cada pedido.",
+     "donde": ""
+    },
+    {
+     "id": "jev",
+     "carril": "router",
+     "orden": 1,
+     "etiqueta": "Jev",
+     "tipo": "decision",
+     "detalle": "Decide cuánta potencia necesita cada pedido, para que sea lo más barato y rápido posible.",
+     "donde": ""
+    },
+    {
+     "id": "t1",
+     "carril": "niveles",
+     "orden": 1,
+     "etiqueta": "Nivel 1: datos guardados",
+     "tipo": "proceso",
+     "detalle": "Sin IA, instantáneo: lo que una automatización ya dejó listo (el brief de la mañana).",
+     "donde": ""
+    },
+    {
+     "id": "t2",
+     "carril": "niveles",
+     "orden": 2,
+     "etiqueta": "Nivel 2: modelo chico",
+     "tipo": "cerebro",
+     "detalle": "Haiku o Luna para respuestas rápidas.",
+     "donde": ""
+    },
+    {
+     "id": "t3",
+     "carril": "niveles",
+     "orden": 3,
+     "etiqueta": "Nivel 3: trabajo real",
+     "tipo": "cerebro",
+     "detalle": "Abre Claude Code o Codex sin pantalla, o corre una skill en segundo plano.",
+     "donde": ""
+    },
+    {
+     "id": "conect",
+     "carril": "niveles",
+     "orden": 4,
+     "etiqueta": "Gmail, Calendar, Drive, YouTube",
+     "tipo": "externo",
+     "detalle": "Conectores que usa el nivel 3.",
+     "donde": ""
+    },
+    {
+     "id": "vault",
+     "carril": "boveda",
+     "orden": 1,
+     "etiqueta": "La bóveda",
+     "tipo": "memoria",
+     "detalle": "Archivos markdown: notas del día, reportes, investigación, conversaciones y el recibo de cada pedido. Con index.md en cada carpeta como mapa.",
+     "donde": ""
+    },
+    {
+     "id": "skills",
+     "carril": "boveda",
+     "orden": 2,
+     "etiqueta": "Skill backbone",
+     "tipo": "dato",
+     "detalle": "Dominio → tarea → skill → automatización. Lo que ves en el tablero sale de skills.",
+     "donde": ""
+    }
+   ],
+   "flechas": [
+    {
+     "de": "obsidian",
+     "a": "bridge",
+     "etiqueta": "tu pedido",
+     "tipo": "flujo"
+    },
+    {
+     "de": "hud",
+     "a": "bridge",
+     "etiqueta": "tu pedido",
+     "tipo": "flujo"
+    },
+    {
+     "de": "live",
+     "a": "bridge",
+     "etiqueta": "oye y habla",
+     "tipo": "flujo"
+    },
+    {
+     "de": "local",
+     "a": "bridge",
+     "etiqueta": "oye y habla",
+     "tipo": "flujo"
+    },
+    {
+     "de": "bridge",
+     "a": "jev",
+     "etiqueta": "manda",
+     "tipo": "flujo"
+    },
+    {
+     "de": "jev",
+     "a": "t1",
+     "etiqueta": "si ya está",
+     "tipo": "flujo"
+    },
+    {
+     "de": "jev",
+     "a": "t2",
+     "etiqueta": "si es rápido",
+     "tipo": "flujo"
+    },
+    {
+     "de": "jev",
+     "a": "t3",
+     "etiqueta": "si es trabajo",
+     "tipo": "flujo"
+    },
+    {
+     "de": "t3",
+     "a": "conect",
+     "etiqueta": "usa",
+     "tipo": "flujo"
+    },
+    {
+     "de": "bridge",
+     "a": "vault",
+     "etiqueta": "lee y registra",
+     "tipo": "flujo"
+    },
+    {
+     "de": "t3",
+     "a": "vault",
+     "etiqueta": "guarda reportes",
+     "tipo": "flujo"
+    },
+    {
+     "de": "skills",
+     "a": "t1",
+     "etiqueta": "deja listo",
+     "tipo": "fondo"
+    },
+    {
+     "de": "motor",
+     "a": "t3",
+     "etiqueta": "corre en",
+     "tipo": "flujo"
+    }
+   ]
+  },
+  {
+   "id": "skill-backbone",
+   "version": "2026-12-06.1",
+   "titulo": "El Skill backbone de Spacio AM",
+   "esfera": "Spacio AM",
+   "resumen": "Adaptado de Chase AI: cada área tiene tareas que se repiten; las que se repiten se vuelven skills; las skills confiables se automatizan. Si envía, gasta o publica, se queda con tu sí.",
+   "carriles": [
+    {
+     "id": "area",
+     "nombre": "Área"
+    },
+    {
+     "id": "tarea",
+     "nombre": "Tarea que se repite"
+    },
+    {
+     "id": "skill",
+     "nombre": "Skill"
+    },
+    {
+     "id": "auto",
+     "nombre": "Cuándo corre"
+    }
+   ],
+   "nodos": [
+    {
+     "id": "a-huesp",
+     "carril": "area",
+     "orden": 1,
+     "etiqueta": "Huéspedes",
+     "tipo": "persona",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "a-limp",
+     "carril": "area",
+     "orden": 2,
+     "etiqueta": "Limpieza",
+     "tipo": "persona",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "a-pagos",
+     "carril": "area",
+     "orden": 3,
+     "etiqueta": "Pagos",
+     "tipo": "persona",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "a-prop",
+     "carril": "area",
+     "orden": 4,
+     "etiqueta": "Propiedades",
+     "tipo": "persona",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "a-dir",
+     "carril": "area",
+     "orden": 5,
+     "etiqueta": "Dirección",
+     "tipo": "persona",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "t-huesp",
+     "carril": "tarea",
+     "orden": 1,
+     "etiqueta": "Contestar mensajes",
+     "tipo": "proceso",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "t-limp",
+     "carril": "tarea",
+     "orden": 2,
+     "etiqueta": "Armar la ruta",
+     "tipo": "proceso",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "t-pagos",
+     "carril": "tarea",
+     "orden": 3,
+     "etiqueta": "Pagar la semana",
+     "tipo": "proceso",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "t-prop",
+     "carril": "tarea",
+     "orden": 4,
+     "etiqueta": "Fotos del depa",
+     "tipo": "proceso",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "t-dir",
+     "carril": "tarea",
+     "orden": 5,
+     "etiqueta": "Saber cómo vamos",
+     "tipo": "proceso",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "s-huesp",
+     "carril": "skill",
+     "orden": 1,
+     "etiqueta": "Respuesta a huésped",
+     "tipo": "herramienta",
+     "detalle": "Clasifica, redacta y verifica.",
+     "donde": "Hub Código.js:2148-2323"
+    },
+    {
+     "id": "s-limp",
+     "carril": "skill",
+     "orden": 2,
+     "etiqueta": "Programar y red de salidas",
+     "tipo": "herramienta",
+     "detalle": "Motor de programación y red de seguridad.",
+     "donde": "sched-engine.js, redsalidas.js"
+    },
+    {
+     "id": "s-pagos",
+     "carril": "skill",
+     "orden": 3,
+     "etiqueta": "Pago en lote",
+     "tipo": "herramienta",
+     "detalle": "Comprobantes con descuentos de adelantos.",
+     "donde": "app.jsx markPaidBatch"
+    },
+    {
+     "id": "s-prop",
+     "carril": "skill",
+     "orden": 4,
+     "etiqueta": "Fotos profesionales",
+     "tipo": "herramienta",
+     "detalle": "Skill spacio-am-photos con Higgsfield.",
+     "donde": "skill spacio-am-photos"
+    },
+    {
+     "id": "s-dir",
+     "carril": "skill",
+     "orden": 5,
+     "etiqueta": "Brief de la mañana",
+     "tipo": "herramienta",
+     "detalle": "Agenda, salidas, pendientes, números de ayer: listo antes de que preguntes.",
+     "donde": "",
+     "propuesto": true
+    },
+    {
+     "id": "r-huesp",
+     "carril": "auto",
+     "orden": 1,
+     "etiqueta": "Cada mensaje",
+     "tipo": "proceso",
+     "detalle": "Automático; escala si duda.",
+     "donde": ""
+    },
+    {
+     "id": "r-limp",
+     "carril": "auto",
+     "orden": 2,
+     "etiqueta": "18:00, 06:00, 07:00",
+     "tipo": "proceso",
+     "detalle": "Crons de Epi.",
+     "donde": ""
+    },
+    {
+     "id": "r-pagos",
+     "carril": "auto",
+     "orden": 3,
+     "etiqueta": "Manual con tu sí",
+     "tipo": "persona",
+     "detalle": "Gasta dinero: se queda manual a propósito.",
+     "donde": ""
+    },
+    {
+     "id": "r-prop",
+     "carril": "auto",
+     "orden": 4,
+     "etiqueta": "Manual",
+     "tipo": "persona",
+     "detalle": "Cuando hay fotos nuevas.",
+     "donde": ""
+    },
+    {
+     "id": "r-dir",
+     "carril": "auto",
+     "orden": 5,
+     "etiqueta": "Diario 7:00",
+     "tipo": "proceso",
+     "detalle": "Corre solo y deja el resultado listo para que Alma conteste al instante.",
+     "donde": "",
+     "propuesto": true
+    }
+   ],
+   "flechas": [
+    {
+     "de": "a-huesp",
+     "a": "t-huesp",
+     "etiqueta": "",
+     "tipo": "flujo"
+    },
+    {
+     "de": "a-limp",
+     "a": "t-limp",
+     "etiqueta": "",
+     "tipo": "flujo"
+    },
+    {
+     "de": "a-pagos",
+     "a": "t-pagos",
+     "etiqueta": "",
+     "tipo": "flujo"
+    },
+    {
+     "de": "a-prop",
+     "a": "t-prop",
+     "etiqueta": "",
+     "tipo": "flujo"
+    },
+    {
+     "de": "a-dir",
+     "a": "t-dir",
+     "etiqueta": "",
+     "tipo": "flujo"
+    },
+    {
+     "de": "t-huesp",
+     "a": "s-huesp",
+     "etiqueta": "",
+     "tipo": "flujo"
+    },
+    {
+     "de": "t-limp",
+     "a": "s-limp",
+     "etiqueta": "",
+     "tipo": "flujo"
+    },
+    {
+     "de": "t-pagos",
+     "a": "s-pagos",
+     "etiqueta": "",
+     "tipo": "flujo"
+    },
+    {
+     "de": "t-prop",
+     "a": "s-prop",
+     "etiqueta": "",
+     "tipo": "flujo"
+    },
+    {
+     "de": "t-dir",
+     "a": "s-dir",
+     "etiqueta": "",
+     "tipo": "flujo",
+     "propuesto": true
+    },
+    {
+     "de": "s-huesp",
+     "a": "r-huesp",
+     "etiqueta": "",
+     "tipo": "flujo"
+    },
+    {
+     "de": "s-limp",
+     "a": "r-limp",
+     "etiqueta": "",
+     "tipo": "flujo"
+    },
+    {
+     "de": "s-pagos",
+     "a": "r-pagos",
+     "etiqueta": "",
+     "tipo": "flujo"
+    },
+    {
+     "de": "s-prop",
+     "a": "r-prop",
+     "etiqueta": "",
+     "tipo": "flujo"
+    },
+    {
+     "de": "s-dir",
+     "a": "r-dir",
+     "etiqueta": "",
+     "tipo": "flujo",
+     "propuesto": true
+    }
+   ]
   }
  ]
 }
