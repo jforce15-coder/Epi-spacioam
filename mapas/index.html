@@ -77,16 +77,57 @@ main{padding:0 max(16px,env(safe-area-inset-right,0px)) 160px max(16px,env(safe-
 .vacio{padding:40px 0;color:var(--mu)}
 
 /* Vista de un mapa */
-.barraver{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:16px 0 10px}
-.barraver p{margin:0;color:var(--mu);max-width:72ch;font-size:15px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px;background:var(--card)}
 .seg button{height:38px;border:0;background:none;border-radius:999px;padding:0 14px;font-size:14px;font-weight:600;color:var(--mu);white-space:nowrap}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-.lienzo{position:relative;border:1px solid var(--line);border-radius:22px;background:var(--card);overflow:auto;-webkit-overflow-scrolling:touch}
-.lienzo svg{display:block;margin:0 auto;color:var(--ink)}
+/* El mapa ocupa toda la pantalla: se mueve con el dedo, se pellizca para acercar */
+html.en-mapa,html.en-mapa body{overflow:hidden;overscroll-behavior:none}
+#vista{position:fixed;left:0;right:0;bottom:0;top:var(--cabH,66px);padding:0;margin:0;max-width:none;z-index:1}
+.lienzo{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;
+  background-color:var(--bg);background-image:radial-gradient(circle,color-mix(in srgb,var(--mu) 28%,transparent) 1px,transparent 1.4px);background-size:24px 24px}
+.lienzo.arrastra{cursor:grabbing}
+.mundo{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+.mundo.suave{transition:transform .34s var(--ease)}
+.mundo svg{display:block;color:var(--ink);overflow:visible}
 .lienzo.trabaja svg{opacity:.55;transition:opacity .3s}
-.leyenda{display:flex;flex-wrap:wrap;gap:6px 16px;padding:12px 4px 0;font-size:13px;color:var(--mu)}
+.arriba{position:absolute;z-index:5;top:10px;left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));display:flex;gap:8px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;pointer-events:none}
+.arriba>*{pointer-events:auto}
+.info{display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:min(680px,100%);background:color-mix(in srgb,var(--card) 90%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:16px;padding:6px 6px 6px 14px}
+.info p{margin:0;flex:1 1 220px;font-size:14px;color:var(--mu);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.info p.abierto{-webkit-line-clamp:unset}
+.ctrl{display:flex;align-items:center;gap:2px;background:color-mix(in srgb,var(--card) 90%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:999px;padding:3px;margin-left:auto}
+.ctrl button{width:40px;height:40px;border:0;border-radius:50%;background:none;display:grid;place-items:center}
+.ctrl button:hover{background:var(--soft)}
+.ctrl button[disabled]{opacity:.3;cursor:default;background:none}
+.ctrl button[aria-expanded=true],.ctrl button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.ctrl svg,.nota svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ctrl .pos{font:600 12px var(--txt);color:var(--mu);min-width:38px;text-align:center;font-variant-numeric:tabular-nums}
+.ctrl .sep{width:1px;height:22px;background:var(--line);margin:0 3px}
+.leyenda{position:absolute;z-index:6;top:64px;right:max(10px,env(safe-area-inset-right,0px));width:min(340px,calc(100vw - 20px));display:flex;flex-wrap:wrap;gap:8px 14px;padding:14px 16px;font-size:13px;color:var(--mu);background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 20px 50px -24px rgba(40,30,25,.45);animation:sube .2s var(--ease)}
+.leyenda small{flex-basis:100%;font-size:13px;line-height:1.45;color:var(--ink);border-top:1px solid var(--line);padding-top:10px}
 .leyenda i{display:inline-block;width:14px;height:14px;border-radius:4px;border:1.5px solid var(--line);background:var(--card);vertical-align:-2px;margin-right:6px}
+.leyenda .n i{width:18px;height:18px;border-radius:50%;border:0;background:var(--peach);color:#2B1B14;font:700 10px/18px var(--txt);font-style:normal;text-align:center;vertical-align:-4px}
+.pista{position:absolute;z-index:4;left:50%;transform:translateX(-50%);bottom:calc(var(--pieH,120px) + 6px);background:var(--ink);color:var(--bg);font-size:13px;padding:8px 16px;border-radius:999px;max-width:86vw;text-align:center;line-height:1.35;animation:sube .3s var(--ease);pointer-events:none}
+.presion{position:fixed;z-index:44;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;border:3px solid var(--peach);background:color-mix(in srgb,var(--peach) 18%,transparent);pointer-events:none;animation:aprieta .5s linear both}
+.presion.fija{animation:none;width:22px;height:22px;margin:-11px 0 0 -11px;background:var(--peach);border-color:var(--card)}
+@keyframes aprieta{from{transform:scale(.3);opacity:.2}to{transform:scale(1);opacity:1}}
+.nota{position:fixed;z-index:45;width:min(340px,calc(100vw - 24px));background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 24px 60px -20px rgba(40,30,25,.45);padding:12px;display:grid;gap:8px;animation:sube .2s var(--ease)}
+.nota-cab{display:flex;align-items:center;gap:8px}
+.nota-cab span{flex:1;font-size:13px;font-weight:600;color:var(--mu)}
+.nota-cab .cerrar{width:36px;height:36px;border-radius:50%;border:0;background:var(--soft)}
+.nota textarea{width:100%;resize:none;border:1px solid var(--line);border-radius:14px;background:var(--bg);padding:10px 12px;font:16px/1.45 var(--txt);color:var(--ink)}
+.nota textarea:focus{outline:2px solid var(--ink);outline-offset:0}
+.nota-acc{display:flex;gap:8px;justify-content:flex-end}
+.nota-acc .btn{display:inline-flex;align-items:center;gap:6px}
+.nota.oye #notaMic{background:#C8553D;border-color:#C8553D;color:#fff}
+.pin{cursor:pointer}
+.pin circle{fill:var(--peach);stroke:var(--card);stroke-width:2.5}
+.pin text{font:700 11px var(--txt);fill:#2B1B14}
+.pin.entra{animation:entra .5s cubic-bezier(.3,1.4,.5,1) both;transform-box:fill-box;transform-origin:center}
+html.inmersivo .cab,html.inmersivo .pie,html.inmersivo .info{display:none!important}
+html.inmersivo #vista{top:0}
+html.inmersivo .pista{bottom:20px}
+@media(max-width:600px){.info p{-webkit-line-clamp:1}.arriba{flex-direction:column-reverse;align-items:stretch}.ctrl{margin:0 auto}.info{max-width:none}}
 .leyenda .c i{background:var(--tint);border-color:var(--peach)}
 .leyenda .m i{background:var(--soft)}
 .leyenda .x i{border-style:dashed;border-color:var(--mu)}
@@ -141,6 +182,8 @@ main{padding:0 max(16px,env(safe-area-inset-right,0px)) 160px max(16px,env(safe-
 
 /* Abajo: borrador, barra de voz y comentarios, Implementar */
 .pie{position:fixed;z-index:35;left:0;right:0;bottom:0;padding:8px max(12px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));background:linear-gradient(transparent,var(--bg) 26%)}
+html.en-mapa .pie{background:none;pointer-events:none}
+html.en-mapa .pie-in>*{pointer-events:auto}
 .pie-in{max-width:860px;margin:0 auto;display:grid;gap:8px}
 .borr{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:8px 8px 8px 14px;display:grid;gap:6px}
 .borr-cab{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -160,7 +203,7 @@ main{padding:0 max(16px,env(safe-area-inset-right,0px)) 160px max(16px,env(safe-
 .dice{font-size:13px;color:var(--mu);min-height:1.3em;padding:0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dice b{color:var(--ink)}
 .toast{position:fixed;z-index:60;left:50%;top:84px;transform:translateX(-50%);max-width:min(560px,92vw);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:14px;font-size:14px;line-height:1.4;box-shadow:0 14px 40px -14px rgba(0,0,0,.4);animation:sube .25s var(--ease)}
-@media(max-width:600px){.cab h1{font-size:24px}.barraver{padding-top:12px}.intro{padding-top:18px}}
+@media(max-width:600px){.cab h1{font-size:24px}.intro{padding-top:18px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -184,20 +227,43 @@ main{padding:0 max(16px,env(safe-area-inset-right,0px)) 160px max(16px,env(safe-
 </main>
 
 <main id="vista" hidden>
-  <div class="barraver">
-    <p id="resumen"></p>
-    <div class="seg" id="seg" hidden role="group" aria-label="Qué versión ver">
-      <button data-ver="hoy" aria-pressed="false">Hoy</button>
-      <button data-ver="prop" aria-pressed="true">Con ajustes</button>
+  <div class="lienzo" id="lienzo" aria-label="Mapa: arrastra para moverte, pellizca para acercar, mantén presionado para anotar"><div class="mundo" id="mundo"></div></div>
+  <div class="arriba">
+    <div class="info" id="info">
+      <p id="resumen" title="Toca para ver completo"></p>
+      <div class="seg" id="seg" hidden role="group" aria-label="Qué versión ver">
+        <button data-ver="hoy" aria-pressed="false">Hoy</button>
+        <button data-ver="prop" aria-pressed="true">Con ajustes</button>
+      </div>
+    </div>
+    <div class="ctrl" role="toolbar" aria-label="Moverse por el mapa">
+      <button id="ant" aria-label="Mapa anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <span id="pos" class="pos"></span>
+      <button id="sig" aria-label="Mapa siguiente"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      <i class="sep"></i>
+      <button id="zmenos" aria-label="Alejar"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+      <button id="ztodo" aria-label="Ver todo el proceso"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <button id="zmas" aria-label="Acercar"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+      <i class="sep"></i>
+      <button id="leyBtn" aria-label="Qué significa cada cosa" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01"/></svg></button>
+      <button id="pantalla" aria-label="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
     </div>
   </div>
-  <figure style="margin:0">
-    <div class="lienzo" id="lienzo"></div>
-    <figcaption class="leyenda">
-      <span><i></i>Paso</span><span class="c"><i></i>Cerebro (modelo de IA)</span><span class="m"><i></i>Memoria o datos</span>
-      <span class="x"><i></i>Servicio de afuera</span><span class="p"><i></i>Propuesto, aún no existe</span><span class="f"><i></i>En segundo plano</span>
-    </figcaption>
-  </figure>
+  <div class="leyenda" id="leyenda" hidden>
+    <span><i></i>Paso</span><span class="c"><i></i>Cerebro (modelo de IA)</span><span class="m"><i></i>Memoria o datos</span>
+    <span class="x"><i></i>Servicio de afuera</span><span class="p"><i></i>Propuesto, aún no existe</span><span class="f"><i></i>En segundo plano</span><span class="n"><i>1</i>Tu nota en esa zona</span>
+    <small>Arrastra con un dedo para moverte, pellizca para acercar, toca dos veces para hacer zoom ahí y mantén presionado para dejar una nota de texto o de voz en ese lugar.</small>
+  </div>
+  <div class="pista" id="pista" hidden>Mantén presionado en cualquier parte para dejar una nota ahí</div>
+  <div class="presion" id="presion" hidden></div>
+  <form class="nota" id="nota" hidden autocomplete="off" aria-label="Nota en esta zona del mapa">
+    <div class="nota-cab"><span id="notaDonde"></span><button type="button" class="cerrar" id="notaX" aria-label="Cerrar">✕</button></div>
+    <textarea id="notaTxt" rows="3" maxlength="1500" placeholder="¿Qué quieres cambiar aquí?" aria-label="Tu nota"></textarea>
+    <div class="nota-acc">
+      <button type="button" class="btn" id="notaMic" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span>Dictar</span></button>
+      <button type="submit" class="btn pri" id="notaOk">Anotar aquí</button>
+    </div>
+  </form>
 </main>
 
 <aside class="panel" id="panel" hidden aria-live="polite"></aside>
@@ -352,7 +418,7 @@ function dibuja(m, ancho, opt) {
   const W = L.W + (L.v ? canalLado * 12 + 10 : 0), H = L.H + TOP + (L.v ? 4 : canalAbajo * 15 + 18);
   if (TOP) L.bandas.forEach(b => b.y += TOP);
   const s = [];
-  s.push(`<svg viewBox="0 0 ${W} ${H}" ${mini ? 'preserveAspectRatio="xMidYMid meet"' : `style="width:${L.v ? '100%' : Math.round(Math.min(W * 1.15, Math.max(ancho - 2, W * .72))) + 'px'};height:auto"`} role="img" aria-label="${esc(m.titulo)}: ${m.nodos.length} pasos en ${m.carriles.length} etapas">`);
+  s.push(`<svg viewBox="0 0 ${W} ${H}" ${mini ? 'preserveAspectRatio="xMidYMid meet"' : `width="${W}" height="${H}"`} role="img" aria-label="${esc(m.titulo)}: ${m.nodos.length} pasos en ${m.carriles.length} etapas">`);
   s.push('<defs><marker id="pu' + (mini ? 'm' : '') + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="flecha" d="M0,1 L10,5 L0,9z"/></marker><marker id="pp' + (mini ? 'm' : '') + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="flecha-p" d="M0,1 L10,5 L0,9z"/></marker></defs>');
   L.bandas.forEach(b => { s.push(`<rect class="carril-f" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${mini ? 10 : 16}"/>`); if (!mini) s.push(`<text class="carril-t" x="${b.x + (L.v ? 12 : b.w / 2)}" y="${b.y + (L.v ? 20 : 26)}" text-anchor="${L.v ? 'start' : 'middle'}">${esc(b.nombre)}</text>`); });
   const tenue = sel && !mini;
@@ -376,17 +442,24 @@ function dibuja(m, ancho, opt) {
     if (n.propuesto) s.push(`<text class="tag" x="${p.x + p.w - 10}" y="${p.y + 14}" text-anchor="end">PROPUESTO</text>`);
     s.push('</g>');
   });
+  if (!mini) {
+    /* Notas: un punto numerado donde pusiste el dedo, pegado al paso más cercano para que lo siga si el mapa se rehace */
+    (opt.notas || []).forEach(t => { const p = P[t.zona.nodo]; if (!p) return; const x = p.x + t.zona.dx, y = p.y + t.zona.dy;
+      s.push(`<g class="pin${t.nueva ? ' entra' : ''}" data-nota="${t.i}" role="button" tabindex="0" aria-label="Nota ${t.n}: ${esc(t.texto)}"><circle cx="${x}" cy="${y}" r="12"/><text x="${x}" y="${y + 4}" text-anchor="middle">${t.n}</text></g>`); });
+    dibuja.ult = { P, W, H, v: L.v };
+  }
   s.push('</svg>');
   return s.join('');
 }
 
 /* ── Biblioteca ── */
 function estadoDe(id) { const b = BOR[id]; if (!b || !b.ajustes || !b.ajustes.length) return null; return b.estado === 'enviado' ? { c: 'env', t: 'Enviado · por implementar' } : { c: 'bor', t: b.ajustes.length + (b.ajustes.length === 1 ? ' ajuste en borrador' : ' ajustes en borrador') }; }
+function listaVis(ms) { ms = ms || todos(); const q = $('#busca').value.trim().toLowerCase(); return ms.filter(m => (esfera === 'Todas' || m.esfera === esfera) && (!q || (m.titulo + ' ' + m.resumen + ' ' + m.nodos.map(n => n.etiqueta).join(' ')).toLowerCase().includes(q))); }
 function pintaLib() {
-  const ms = todos(), q = $('#busca').value.trim().toLowerCase();
+  const ms = todos();
   const es = ['Todas', ...new Set(ms.map(m => m.esfera))];
   $('#esferas').innerHTML = es.map(e => `<button class="chip" data-esfera="${esc(e)}" aria-pressed="${e === esfera}">${esc(e)}</button>`).join('');
-  const vis = ms.filter(m => (esfera === 'Todas' || m.esfera === esfera) && (!q || (m.titulo + ' ' + m.resumen + ' ' + m.nodos.map(n => n.etiqueta).join(' ')).toLowerCase().includes(q)));
+  const vis = listaVis(ms);
   $('#grid').innerHTML = vis.length ? vis.map(m => { const e = estadoDe(m.id), b = BOR[m.id], mm = (b && b.mapa) || m; return `<button class="tarj" data-abre="${esc(m.id)}"><span class="mini">${dibuja(mm, 1200, { mini: true })}</span><span class="cuerpo"><h3>${esc(mm.titulo)}</h3><p>${esc(mm.resumen)}</p><span class="meta"><span>${esc(mm.esfera)}</span><span>${mm.nodos.length} pasos</span>${b && b.nuevo ? '<span class="bor">Mapa nuevo, propuesto</span>' : ''}${e ? `<span class="${e.c}">${esc(e.t)}</span>` : ''}</span></span></button>`; }).join('') : '<p class="vacio">No hay mapas con eso. Pídele a Alma uno nuevo abajo.</p>';
 }
 
@@ -401,8 +474,14 @@ function pintaVista(anima) {
   $('#seg').querySelectorAll('button').forEach(x => { x.setAttribute('aria-pressed', x.dataset.ver === ver); if (x.dataset.ver === 'prop') x.textContent = 'Con ajustes (' + (hay ? b.ajustes.length : 0) + ')'; });
   const e = estadoDe(id), pe = $('#estado'); pe.hidden = !e; if (e) { pe.className = 'pill ' + e.c; pe.textContent = e.t; }
   const quitados = hay && ver === 'prop' && base ? diff(base, b.mapa).menos : [];
-  const lz = $('#lienzo'); lz.innerHTML = dibuja(m, lz.clientWidth || 900, { quitados });
-  if (!anima) { recien.clear(); movidos.clear(); }
+  const lz = $('#lienzo'), notas = notasDe(id);
+  $('#mundo').innerHTML = dibuja(m, lz.clientWidth || 900, { quitados, notas, natural: true });
+  const u = dibuja.ult, dim = u.W + 'x' + u.H + (u.v ? 'v' : 'h');
+  if (T.mapa !== id) { T.mapa = id; T.movido = false; } T.dim = dim;
+  if (!T.movido) encuadra(false); else pon();
+  const nav = listaVis().some(x => x.id === id) ? listaVis() : todos(), i = nav.findIndex(x => x.id === id);
+  $('#pos').textContent = (i + 1) + ' / ' + nav.length; $('#ant').disabled = i <= 0; $('#sig').disabled = i < 0 || i >= nav.length - 1;
+  if (!anima) { recien.clear(); movidos.clear(); notaNueva = null; }
   pintaBorr(); pintaPanel();
 }
 function pintaBorr() {
@@ -413,7 +492,7 @@ function pintaBorr() {
   $('#borrE').textContent = b.estado === 'enviado' ? 'Enviado a Claude el ' + hora(b.enviado) + '. Si ajustas más, se vuelve a enviar.' : 'Borrador guardado. Toca Implementar cuando esté listo.';
   $('#implementar').textContent = b.estado === 'enviado' ? 'Reenviar' : 'Implementar';
   $('#deshacer').disabled = !(HIST[vista] && HIST[vista].length);
-  $('#lista').innerHTML = b.ajustes.map(a => `<li>${esc(a.texto)}<small>${esc(a.resumen || '')} · ${esc(hora(a.cuando))}${a.via === 'voz' ? ' · por voz' : ''}</small></li>`).join('');
+  $('#lista').innerHTML = b.ajustes.map(a => `<li>${esc(a.texto)}<small>${a.zona ? 'Nota en «' + esc(a.zona.etiqueta) + '» · ' : ''}${esc(a.resumen || '')} · ${esc(hora(a.cuando))}${a.via === 'voz' ? ' · por voz' : ''}</small></li>`).join('');
 }
 function pintaPanel() {
   const pn = $('#panel'); if (!vista || !sel) { pn.hidden = true; return; }
@@ -432,9 +511,10 @@ function ruta() {
   const ok = id && (mapaBase(id) || (BOR[id] && BOR[id].mapa));
   vista = ok ? id : null; sel = null;
   $('#lib').hidden = !!vista; $('#vista').hidden = !vista; $('#volver').hidden = !vista;
+  document.documentElement.classList.toggle('en-mapa', !!vista); if (!vista) sinInmersivo(); cierraNota(); $('#leyenda').hidden = true; $('#leyBtn').setAttribute('aria-expanded', 'false'); T.mapa = null;
   $('#campo').placeholder = vista ? 'Dile a Alma qué cambiar en este mapa…' : 'Pídele a Alma un mapa nuevo…';
   try { $('#campo').value = (vista ? lsGet('campo:' + vista) : lsGet('campo:lib')) || ''; } catch (e) {}
-  if (vista) pintaVista(); else { $('#titulo').textContent = 'Mapas'; $('#subtitulo').textContent = 'Cómo funciona cada cosa de Spacio AM'; $('#estado').hidden = true; $('#borr').hidden = true; $('#panel').hidden = true; pintaLib(); }
+  if (vista) { pintaVista(); pista(); } else { $('#titulo').textContent = 'Mapas'; $('#subtitulo').textContent = 'Cómo funciona cada cosa de Spacio AM'; $('#estado').hidden = true; $('#borr').hidden = true; $('#panel').hidden = true; pintaLib(); }
   boton(); window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', ruta);
@@ -479,32 +559,35 @@ async function pregunta(texto) {
   return sacaJSON(r.text || '');
 }
 
-async function ajustar(texto, via) {
+async function ajustar(texto, via, zona) {
   texto = texto.trim(); if (!texto || ocupado) return;
   if (!vista) return nuevoMapa(texto, via);
   const id = vista, base = mapaBase(id), b = BOR[id], antes = (b && b.mapa) || base;
-  if (!C.sample) { anota(id, texto, via, null, 'Anotado. Ábrelo en Claude para que el mapa se rehaga solo.'); return; }
+  if (!C.sample) { anota(id, texto, via, null, 'Anotado. Ábrelo en Claude para que el mapa se rehaga solo.', null, zona); return true; }
   ocupado = true; alma('piensa'); $('#lienzo').classList.add('trabaja'); dice('<b>Alma</b> está pensando cómo queda…'); boton();
   try {
     const previos = b && b.ajustes ? b.ajustes.map((a, i) => (i + 1) + '. ' + a.texto).join('\n') : 'ninguno';
-    const j = await pregunta('Eres Alma, la asistente de Spacio AM. Editas mapas de procesos: cómo funciona cada sistema, a dónde va la información y qué hace con ella. Juan te pide un cambio en español (puede venir dictado, con errores).\nDevuelve SOLO un objeto JSON, sin texto antes ni después:\n{"cambio": true o false, "resumen": "una frase corta en primera persona de lo que cambiaste, o la respuesta si fue una pregunta", "mapa": {el mapa completo}}\n' + ESQUEMA + '\n- Si Juan solo pregunta algo y no pide cambios, "cambio": false, responde en "resumen" y devuelve el mapa igual.\n\nAjustes anteriores de este borrador:\n' + previos + '\n\nMapa actual:\n' + JSON.stringify(antes) + '\n\nPedido de Juan: «' + texto + '»');
-    if (j.cambio === false) { aviso(String(j.resumen || 'Listo.').slice(0, 400), 8000); dice(''); limpiaCampo(); alma('listo'); return; }
+    const j = await pregunta('Eres Alma, la asistente de Spacio AM. Editas mapas de procesos: cómo funciona cada sistema, a dónde va la información y qué hace con ella. Juan te pide un cambio en español (puede venir dictado, con errores).\nDevuelve SOLO un objeto JSON, sin texto antes ni después:\n{"cambio": true o false, "resumen": "una frase corta en primera persona de lo que cambiaste, o la respuesta si fue una pregunta", "mapa": {el mapa completo}}\n' + ESQUEMA + '\n- Si Juan solo pregunta algo y no pide cambios, "cambio": false, responde en "resumen" y devuelve el mapa igual.\n\nAjustes anteriores de este borrador:\n' + previos + '\n\nMapa actual:\n' + JSON.stringify(antes) + '\n\n' + (zona ? 'Juan dejó el dedo sobre el mapa en la zona de «' + zona.etiqueta + '» (paso con id "' + zona.nodo + '"' + (zona.cerca.length ? '; cerca de: ' + zona.cerca.join(', ') : '') + '). Su nota para esa zona: «' + texto + '»' : 'Pedido de Juan: «' + texto + '»'));
+    if (j.cambio === false) { if (zona) anota(id, texto, via, null, String(j.resumen || 'Anotado en esa zona.').slice(0, 300), null, zona); else { aviso(String(j.resumen || 'Listo.').slice(0, 400), 8000); dice(''); limpiaCampo(); } alma('listo'); return true; }
     const nuevo = sana(j.mapa, antes);
     const d = diff(antes, nuevo); recien = new Set(d.mas.map(n => n.id)); movidos = new Set(d.cambia.map(n => n.id));
-    anota(id, texto, via, nuevo, String(j.resumen || 'Listo, el mapa cambió.').slice(0, 300), antes);
-    limpiaCampo(); alma('listo');
+    anota(id, texto, via, nuevo, String(j.resumen || 'Listo, el mapa cambió.').slice(0, 300), antes, zona);
+    if (!zona) limpiaCampo(); alma('listo'); return true;
   } catch (e) {
     const c = e && e.code;
-    if (c === 'not_granted') { C.sample = null; anota(id, texto, via, null, 'Anotado. Sin permiso para preguntarle a Claude desde aquí, el mapa no se rehízo.'); limpiaCampo(); }
+    if (c === 'not_granted') { C.sample = null; anota(id, texto, via, null, 'Anotado. Sin permiso para preguntarle a Claude desde aquí, el mapa no se rehízo.', null, zona); if (!zona) limpiaCampo(); return true; }
+    else if (zona) { anota(id, texto, via, null, c === 'rate_limited' ? 'Anotada. Claude estaba ocupado: el mapa se rehará con tu siguiente ajuste o al implementar.' : 'Anotada. No pude rehacer el mapa ahora; la nota queda en el borrador.', null, zona); return true; }
     else aviso(c === 'rate_limited' ? 'Muchos seguidos. Espera un momento y vuelve a enviarlo; tu texto sigue en el campo.' : 'No pude rehacer el mapa. Tu comentario sigue en el campo: inténtalo otra vez.', 6000);
     alma(null); dice('');
   } finally { ocupado = false; $('#lienzo').classList.remove('trabaja'); boton(); }
 }
-function anota(id, texto, via, nuevo, resumen, antes) {
+function anota(id, texto, via, nuevo, resumen, antes, zona) {
   const b = BOR[id] || { ajustes: [], estado: 'borrador', baseVersion: (mapaBase(id) || {}).version || '' };
-  if (nuevo) { (HIST[id] = HIST[id] || []).push({ mapa: antes, n: b.ajustes.length }); if (HIST[id].length > 15) HIST[id].shift(); b.mapa = nuevo; }
-  else if (!b.mapa) b.mapa = mapaBase(id);
-  b.ajustes = [...(b.ajustes || []), { texto: texto.slice(0, 1500), via, cuando: ahora(), resumen }];
+  if (!b.mapa) b.mapa = mapaBase(id);
+  (HIST[id] = HIST[id] || []).push({ mapa: antes || b.mapa, n: (b.ajustes || []).length }); if (HIST[id].length > 15) HIST[id].shift();
+  if (nuevo) b.mapa = nuevo;
+  const a = { texto: texto.slice(0, 1500), via, cuando: ahora(), resumen }; if (zona) { a.zona = { nodo: zona.nodo, etiqueta: zona.etiqueta, dx: zona.dx, dy: zona.dy }; notaNueva = b.ajustes ? b.ajustes.length : 0; }
+  b.ajustes = [...(b.ajustes || []), a];
   b.estado = 'borrador'; b.cuando = ahora(); BOR[id] = b; ver = 'prop';
   guarda(id); pintaVista(true); aviso(resumen); dice('');
 }
@@ -526,7 +609,7 @@ function limpiaCampo() { $('#campo').value = ''; lsSet('campo:' + (vista || 'lib
 function mensaje(id) {
   const b = BOR[id], base = mapaBase(id) || vacio(id), m = b.mapa, d = diff(base, m), L = [];
   L.push((b.nuevo ? 'Mapa nuevo para implementar: «' : 'Implementar los ajustes del mapa «') + m.titulo + '» (id ' + id + (base.version ? ', versión ' + base.version : '') + ').');
-  L.push('', 'Lo que pidió Juan, en orden:'); b.ajustes.forEach((a, i) => L.push((i + 1) + '. ' + a.texto + (a.resumen ? ' → ' + a.resumen : '')));
+  L.push('', 'Lo que pidió Juan, en orden:'); b.ajustes.forEach((a, i) => L.push((i + 1) + '. ' + (a.zona ? '[nota sobre «' + a.zona.etiqueta + '»] ' : '') + a.texto + (a.resumen ? ' → ' + a.resumen : '')));
   L.push('', 'Cambios en el mapa:');
   if (d.orden) L.push('Orden de etapas: ' + d.orden);
   d.mas.forEach(n => L.push('+ ' + n.etiqueta + ' (' + TIPOS[n.tipo] + ', en ' + ((m.carriles.find(c => c.id === n.carril) || {}).nombre || n.carril) + ')' + (n.detalle ? ': ' + n.detalle : '')));
@@ -551,6 +634,135 @@ async function implementar() {
   } finally { btn.disabled = false; }
 }
 
+/* ── Mover, acercar y anotar sobre el mapa ── */
+document.body.append($('#nota'), $('#presion'));
+const T = { x: 0, y: 0, k: 1, mapa: null, dim: '', movido: false };
+let notaNueva = null, notaBase = '', zonaNota = null;
+function notasDe(id) { const b = BOR[id]; if (!b || !b.ajustes) return []; let n = 0; return b.ajustes.map((a, i) => a.zona ? { i, n: ++n, texto: a.texto, zona: a.zona, nueva: i === notaNueva } : null).filter(Boolean); }
+function margenes() { const lz = $('#lienzo'), arr = $('.arriba'), inm = document.documentElement.classList.contains('inmersivo'); return { w: lz.clientWidth, h: lz.clientHeight, arriba: (inm ? 64 : arr.offsetHeight + 22), abajo: (inm ? 24 : $('#pie').offsetHeight + 12), lado: lz.clientWidth < 600 ? 14 : 32 }; }
+function kMin() { const u = dibuja.ult; if (!u) return .1; const M = margenes(); return Math.min(.6, Math.min((M.w - 2 * M.lado) / u.W, (M.h - M.arriba - M.abajo) / u.H) * .6); }
+function pon(suave) { const mu = $('#mundo'), lz = $('#lienzo'); mu.classList.toggle('suave', !!suave); mu.style.transform = `translate(${T.x}px,${T.y}px) scale(${T.k})`; const g = 24 * T.k; lz.style.backgroundSize = g + 'px ' + g + 'px'; lz.style.backgroundPosition = T.x + 'px ' + T.y + 'px'; }
+/* Vista por defecto: todo el proceso a la vista, con aire alrededor */
+function encuadra(suave) {
+  const u = dibuja.ult; if (!u) return; const M = margenes(), aw = M.w - 2 * M.lado, ah = M.h - M.arriba - M.abajo;
+  T.k = Math.max(.08, Math.min(aw / u.W, ah / u.H, 1.25)); T.x = M.lado + (aw - u.W * T.k) / 2; T.y = M.arriba + (ah - u.H * T.k) / 2; T.movido = false; pon(suave);
+}
+function zoomEn(px, py, k2, suave) { k2 = Math.max(kMin(), Math.min(3, k2)); const wx = (px - T.x) / T.k, wy = (py - T.y) / T.k; T.k = k2; T.x = px - wx * k2; T.y = py - wy * k2; T.movido = true; pon(suave); }
+function zoomCentro(f) { const lz = $('#lienzo'); zoomEn(lz.clientWidth / 2, lz.clientHeight / 2, T.k * f, true); }
+function vecino(d) { const nav = listaVis().some(x => x.id === vista) ? listaVis() : todos(), i = nav.findIndex(x => x.id === vista), m = nav[i + d]; if (m) ir(m.id); }
+function pista() { if (lsGet('pista')) return; const p = $('#pista'); p.hidden = false; setTimeout(() => { p.hidden = true; }, 5200); lsSet('pista', 1); }
+function sinInmersivo() { document.documentElement.classList.remove('inmersivo'); $('#pantalla').setAttribute('aria-pressed', 'false'); $('#pantalla').setAttribute('aria-label', 'Pantalla completa'); if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); }
+function inmersivo() {
+  const h = document.documentElement; if (h.classList.contains('inmersivo')) return sinInmersivo();
+  h.classList.add('inmersivo'); $('#pantalla').setAttribute('aria-pressed', 'true'); $('#pantalla').setAttribute('aria-label', 'Salir de pantalla completa'); sel = null; $('#panel').hidden = true;
+  if (h.requestFullscreen) h.requestFullscreen().catch(() => {});
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.documentElement.classList.contains('inmersivo')) sinInmersivo(); });
+
+/* El paso más cercano al dedo: la nota se pega a él para seguirlo si el mapa se rehace */
+function zonaEn(cx, cy) {
+  const u = dibuja.ult, r = $('#lienzo').getBoundingClientRect(); if (!u) return null;
+  const wx = (cx - r.left - T.x) / T.k, wy = (cy - r.top - T.y) / T.k, m = actual(vista);
+  const d = n => { const p = u.P[n.id]; if (!p) return 1e9; const dx = Math.max(p.x - wx, 0, wx - p.x - p.w), dy = Math.max(p.y - wy, 0, wy - p.y - p.h); return Math.hypot(dx, dy); };
+  const orden = m.nodos.filter(n => u.P[n.id]).sort((a, b) => d(a) - d(b)); if (!orden.length) return null;
+  const n = orden[0], p = u.P[n.id], lim = 90;
+  return { nodo: n.id, etiqueta: n.etiqueta, dx: Math.round(Math.max(-lim, Math.min(p.w + lim, wx - p.x))), dy: Math.round(Math.max(-lim, Math.min(p.h + lim, wy - p.y))), cerca: orden.slice(1, 4).filter(x => d(x) < 260).map(x => x.etiqueta) };
+}
+function abreNota(cx, cy) {
+  const z = zonaEn(cx, cy); if (!z) return;
+  zonaNota = z; sel = null; $('#panel').hidden = true;
+  const pr = $('#presion'); pr.hidden = false; pr.classList.add('fija'); pr.style.left = cx + 'px'; pr.style.top = cy + 'px';
+  const f = $('#nota'); f.hidden = false; $('#notaDonde').textContent = 'Nota en «' + z.etiqueta + '»' + (z.cerca.length ? ', junto a ' + z.cerca.slice(0, 2).join(' y ') : '');
+  $('#notaTxt').value = lsGet('nota:' + vista) || ''; notaBase = '';
+  const W = innerWidth, H = innerHeight, fw = f.offsetWidth, fh = f.offsetHeight;
+  if (W < 600) { f.style.left = ((W - fw) / 2) + 'px'; f.style.top = Math.max(12, Math.min(cy + 34, H * .42 - fh / 2, H - fh - 12)) + 'px'; if (cy + 34 > H * .42 - fh / 2 && cy < H * .5) f.style.top = (cy + 30) + 'px'; }
+  else { let x = cx + 22, y = cy - 30; if (x + fw > W - 12) x = cx - fw - 22; if (y + fh > H - 12) y = H - fh - 12; f.style.left = Math.max(12, x) + 'px'; f.style.top = Math.max(12, y) + 'px'; }
+  setTimeout(() => $('#notaTxt').focus({ preventScroll: true }), 60);
+}
+function cierraNota() { $('#nota').hidden = true; $('#presion').hidden = true; $('#presion').classList.remove('fija'); zonaNota = null; if (oye && destino === 'nota' && C.dic) C.dic.stop().catch(() => {}); }
+async function guardaNota(via) {
+  const t = $('#notaTxt').value.trim(), z = zonaNota; if (!t || !z || !vista) return;
+  if (ocupado) { aviso('Alma está terminando otro ajuste. Tu nota sigue aquí: envíala en un momento.'); return; }
+  lsSet('nota:' + vista, null); cierraNota();
+  await ajustar(t, via || 'texto', z);
+}
+$('#notaTxt').addEventListener('input', () => lsSet('nota:' + vista, $('#notaTxt').value));
+$('#nota').addEventListener('submit', ev => { ev.preventDefault(); guardaNota('texto'); });
+$('#notaTxt').addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); guardaNota('texto'); } });
+$('#notaX').addEventListener('click', cierraNota);
+$('#notaMic').addEventListener('click', () => {
+  if (!C.dic) return; if (oye) { C.dic.stop().catch(() => {}); return; }
+  voz = ''; destino = 'nota'; notaBase = $('#notaTxt').value.trim();
+  C.dic.start({ language: 'es' }).catch(e => { destino = 'barra'; const c = e && e.code; if (c === 'not_granted') { $('#notaMic').hidden = true; $('#mic').hidden = true; aviso('Sin permiso para el micrófono: escribe tu nota.'); } else if (c !== 'stopped' && c !== 'dismissed') aviso('No pude abrir el micrófono.'); });
+});
+
+/* Gestos: un dedo mueve, dos dedos acercan, dos toques hacen zoom, mantener presionado abre una nota */
+(function gestos() {
+  const lz = $('#lienzo'), ptr = new Map(); let ini = null, pinch = null, largo = 0, hizoLargo = false, movio = false, blanco = null, ultTap = null;
+  const rel = (x, y) => { const r = lz.getBoundingClientRect(); return [x - r.left, y - r.top]; };
+  const corta = () => { clearTimeout(largo); largo = 0; if ($('#nota').hidden) { $('#presion').hidden = true; $('#presion').classList.remove('fija'); } };
+  lz.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!$('#nota').hidden) { cierraNota(); }
+    try { lz.setPointerCapture(e.pointerId); } catch (x) {}
+    ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptr.size === 1) {
+      ini = { x: e.clientX, y: e.clientY, tx: T.x, ty: T.y, t: Date.now() }; movio = false; hizoLargo = false; blanco = e.target;
+      const pr = $('#presion'); pr.classList.remove('fija'); pr.style.left = e.clientX + 'px'; pr.style.top = e.clientY + 'px';
+      largo = setTimeout(() => { largo = 0; if (movio || ptr.size !== 1) return; hizoLargo = true; if (navigator.vibrate) try { navigator.vibrate(12); } catch (x) {} abreNota(ini.x, ini.y); }, 520);
+      setTimeout(() => { if (largo && !movio && ptr.size === 1) { pr.hidden = false; void pr.offsetWidth; } }, 140);
+    } else if (ptr.size === 2) {
+      corta(); movio = true; const [a, b] = [...ptr.values()]; const [mx, my] = rel((a.x + b.x) / 2, (a.y + b.y) / 2);
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: T.k, wx: (mx - T.x) / T.k, wy: (my - T.y) / T.k };
+    }
+  });
+  lz.addEventListener('pointermove', e => {
+    if (!ptr.has(e.pointerId)) return; ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptr.size >= 2 && pinch) {
+      const [a, b] = [...ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y), [mx, my] = rel((a.x + b.x) / 2, (a.y + b.y) / 2);
+      T.k = Math.max(kMin(), Math.min(3, pinch.k * d / pinch.d)); T.x = mx - pinch.wx * T.k; T.y = my - pinch.wy * T.k; T.movido = true; pon(); return;
+    }
+    if (ini && ptr.size === 1) {
+      const dx = e.clientX - ini.x, dy = e.clientY - ini.y;
+      if (!movio && Math.hypot(dx, dy) > 7) { movio = true; corta(); lz.classList.add('arrastra'); if (sel) { sel = null; pintaVista(); } }
+      if (movio && !hizoLargo) { T.x = ini.tx + dx; T.y = ini.ty + dy; T.movido = true; pon(); }
+    }
+  });
+  const fin = e => {
+    if (!ptr.has(e.pointerId)) return; ptr.delete(e.pointerId); lz.classList.remove('arrastra');
+    if (ptr.size === 1) { const [p] = [...ptr.values()]; ini = { x: p.x, y: p.y, tx: T.x, ty: T.y, t: Date.now() }; pinch = null; return; }
+    if (ptr.size) return; pinch = null; corta();
+    if (e.type === 'pointercancel' || movio || hizoLargo || !ini) { ini = null; return; }
+    const pin = blanco && blanco.closest && blanco.closest('.pin');
+    if (pin) { const a = BOR[vista] && BOR[vista].ajustes[+pin.dataset.nota]; if (a) aviso('Nota en «' + a.zona.etiqueta + '»: ' + a.texto + (a.resumen ? ' — ' + a.resumen : ''), 9000); ini = null; return; }
+    const nodo = blanco && blanco.closest && blanco.closest('.nodo');
+    if (nodo) { eligeNodo({ target: nodo }); ini = null; return; }
+    /* Dos toques en el fondo: acercar ahí, o volver a ver todo si ya estás cerca */
+    const ahoraT = Date.now();
+    if (ultTap && ahoraT - ultTap.t < 320 && Math.hypot(e.clientX - ultTap.x, e.clientY - ultTap.y) < 30) {
+      const [px, py] = rel(e.clientX, e.clientY); const u = dibuja.ult, M = margenes(), fit = Math.min((M.w - 2 * M.lado) / u.W, (M.h - M.arriba - M.abajo) / u.H, 1.25);
+      if (T.k > fit * 1.6) encuadra(true); else zoomEn(px, py, T.k * 2, true); ultTap = null;
+    } else { ultTap = { t: ahoraT, x: e.clientX, y: e.clientY }; if (sel) { sel = null; pintaVista(); } }
+    ini = null;
+  };
+  lz.addEventListener('pointerup', fin); lz.addEventListener('pointercancel', fin);
+  lz.addEventListener('contextmenu', e => { e.preventDefault(); if (!hizoLargo && $('#nota').hidden) { corta(); hizoLargo = true; abreNota(e.clientX, e.clientY); } });
+  lz.addEventListener('wheel', e => {
+    e.preventDefault(); const [px, py] = rel(e.clientX, e.clientY);
+    if (e.ctrlKey || e.metaKey) zoomEn(px, py, T.k * Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * .01));
+    else { T.x -= e.deltaX; T.y -= e.deltaY; T.movido = true; pon(); }
+  }, { passive: false });
+})();
+$('#ant').addEventListener('click', () => vecino(-1));
+$('#sig').addEventListener('click', () => vecino(1));
+$('#zmas').addEventListener('click', () => zoomCentro(1.4));
+$('#zmenos').addEventListener('click', () => zoomCentro(1 / 1.4));
+$('#ztodo').addEventListener('click', () => encuadra(true));
+$('#pantalla').addEventListener('click', inmersivo);
+$('#leyBtn').addEventListener('click', ev => { const l = $('#leyenda'); l.hidden = !l.hidden; ev.currentTarget.setAttribute('aria-expanded', !l.hidden); });
+$('#resumen').addEventListener('click', ev => ev.currentTarget.classList.toggle('abierto'));
+$('#lienzo').addEventListener('keydown', ev => { const pin = ev.target.closest('.pin'); if (pin && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); const a = BOR[vista].ajustes[+pin.dataset.nota]; if (a) aviso('Nota en «' + a.zona.etiqueta + '»: ' + a.texto, 9000); } });
+
 /* ── Eventos ── */
 function boton() { $('#enviar').disabled = ocupado || !$('#campo').value.trim(); $('#campo').disabled = ocupado; }
 $('#campo').addEventListener('input', () => { lsSet('campo:' + (vista || 'lib'), $('#campo').value); boton(); });
@@ -561,7 +773,6 @@ $('#esferas').addEventListener('click', ev => { const b = ev.target.closest('[da
 $('#grid').addEventListener('click', ev => { const b = ev.target.closest('[data-abre]'); if (b) ir(b.dataset.abre); });
 $('#seg').addEventListener('click', ev => { const b = ev.target.closest('[data-ver]'); if (b) { ver = b.dataset.ver; pintaVista(); } });
 function eligeNodo(ev) { const g = ev.target.closest('.nodo'); if (!g) { if (sel) { sel = null; pintaVista(); } return; } sel = sel === g.dataset.id ? null : g.dataset.id; pintaVista(); }
-$('#lienzo').addEventListener('click', eligeNodo);
 $('#lienzo').addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.closest('.nodo')) { ev.preventDefault(); eligeNodo(ev); } });
 $('#panel').addEventListener('click', ev => {
   const m = actual(vista), n = m && m.nodos.find(x => x.id === sel);
@@ -569,7 +780,12 @@ $('#panel').addEventListener('click', ev => {
   if (ev.target.id === 'ajustaP' && n) { $('#campo').value = 'En «' + n.etiqueta + '», '; $('#campo').focus(); boton(); }
   if (ev.target.id === 'quitaP' && n) { const antes = actual(vista), nuevo = { ...antes, nodos: antes.nodos.filter(x => x.id !== n.id), flechas: antes.flechas.filter(f => f.de !== n.id && f.a !== n.id) }; sel = null; anota(vista, 'Quitar «' + n.etiqueta + '» del mapa', 'toque', nuevo, 'Quité «' + n.etiqueta + '» y sus flechas.', antes); }
 });
-document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && sel) { sel = null; pintaVista(); } });
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape') { if (!$('#nota').hidden) return cierraNota(); if (sel) { sel = null; return pintaVista(); } if (document.documentElement.classList.contains('inmersivo')) return sinInmersivo(); }
+  if (!vista || ev.target.closest('input,textarea') || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.key === 'ArrowLeft') vecino(-1); else if (ev.key === 'ArrowRight') vecino(1);
+  else if (ev.key === '+' || ev.key === '=') zoomCentro(1.35); else if (ev.key === '-') zoomCentro(1 / 1.35); else if (ev.key === '0') encuadra(true);
+});
 $('#verLista').addEventListener('click', ev => { const l = $('#lista'); l.hidden = !l.hidden; ev.currentTarget.setAttribute('aria-expanded', !l.hidden); ev.currentTarget.textContent = l.hidden ? 'Ver' : 'Ocultar'; });
 $('#deshacer').addEventListener('click', () => { const h = HIST[vista], b = BOR[vista]; if (!h || !h.length || !b) return; const p = h.pop(); b.mapa = p.mapa; b.ajustes = b.ajustes.slice(0, p.n); b.cuando = ahora(); b.estado = 'borrador'; if (!b.ajustes.length) { delete BOR[vista]; delete HIST[vista]; } recien.clear(); guarda(vista); pintaVista(); aviso('Deshice el último ajuste.'); });
 $('#descartar').addEventListener('click', ev => {
@@ -577,23 +793,26 @@ $('#descartar').addEventListener('click', ev => {
   btn.dataset.seguro = ''; btn.textContent = 'Descartar'; const id = vista, nuevo = BOR[id] && BOR[id].nuevo; delete BOR[id]; delete HIST[id]; guarda(id); if (nuevo) ir(''); else pintaVista(); aviso('Borrador descartado.');
 });
 $('#implementar').addEventListener('click', implementar);
-new ResizeObserver(() => { const h = $('#pie').offsetHeight + 24; $('#lib').style.paddingBottom = $('#vista').style.paddingBottom = h + 'px'; }).observe($('#pie'));
+new ResizeObserver(() => { const h = $('#pie').offsetHeight; $('#lib').style.paddingBottom = (h + 24) + 'px'; document.documentElement.style.setProperty('--pieH', h + 'px'); if (vista && !T.movido && dibuja.ult) encuadra(true); }).observe($('#pie'));
+new ResizeObserver(() => document.documentElement.style.setProperty('--cabH', $('.cab').offsetHeight + 'px')).observe($('.cab'));
 let rz; new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(() => { if (vista) pintaVista(true); }, 120); }).observe($('#lienzo'));
 
 /* Micrófono: dictado de Claude. Al terminar de hablar, el ajuste se aplica solo y el mapa se rehace. */
-let voz = '', oye = false;
+let voz = '', oye = false, destino = 'barra';
 $('#mic').addEventListener('click', () => {
   if (!C.dic || ocupado) return;
   if (oye) { C.dic.stop().catch(() => {}); return; }
-  voz = ''; const p = C.dic.start({ language: 'es' });
+  voz = ''; destino = 'barra'; const p = C.dic.start({ language: 'es' });
   p.catch(e => { const c = e && e.code; if (c === 'not_granted') { $('#mic').hidden = true; aviso('Sin permiso para el micrófono: escribe tu comentario.'); } else if (c !== 'stopped' && c !== 'dismissed') aviso('No pude abrir el micrófono.'); });
 });
 function conDictado(d) {
-  C.dic = d; $('#mic').hidden = false;
-  d.onPartial(({ text }) => { if (text) dice('<b>Te escucho:</b> ' + esc(voz + ' ' + text)); });
-  d.onFinal(({ text }) => { voz = (voz + ' ' + text).trim(); dice('<b>Te escucho:</b> ' + esc(voz)); });
+  C.dic = d; $('#mic').hidden = false; $('#notaMic').hidden = false;
+  d.onPartial(({ text }) => { if (!text) return; if (destino === 'nota') $('#notaTxt').value = (notaBase + ' ' + voz + ' ' + text).trim(); else dice('<b>Te escucho:</b> ' + esc(voz + ' ' + text)); });
+  d.onFinal(({ text }) => { voz = (voz + ' ' + text).trim(); if (destino === 'nota') $('#notaTxt').value = (notaBase + ' ' + voz).trim(); else dice('<b>Te escucho:</b> ' + esc(voz)); });
   d.onState(({ state }) => {
-    oye = state !== 'idle'; $('#barra').classList.toggle('oye', oye); $('#mic').setAttribute('aria-label', oye ? 'Dejar de escuchar' : 'Decirlo con la voz'); alma(oye ? 'oye' : null);
+    oye = state !== 'idle'; alma(oye ? 'oye' : null);
+    if (destino === 'nota') { $('#nota').classList.toggle('oye', oye); $('#notaMic').querySelector('span').textContent = oye ? 'Listo' : 'Dictar'; if (!oye) { voz = ''; destino = 'barra'; if ($('#notaTxt').value.trim() && !$('#nota').hidden) guardaNota('voz'); } return; }
+    $('#barra').classList.toggle('oye', oye); $('#mic').setAttribute('aria-label', oye ? 'Dejar de escuchar' : 'Decirlo con la voz');
     if (!oye) { const t = (($('#campo').value.trim() ? $('#campo').value.trim() + ' ' : '') + voz).trim(); voz = ''; dice(''); if (t) { $('#campo').value = t; ajustar(t, 'voz'); } }
   });
 }
