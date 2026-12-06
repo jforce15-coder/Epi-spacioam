@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mapas de Spacio AM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE: tranquila y de taller; Alma habla en primera persona, frases cortas.
+   IDEA: un plano de obra que se corrige a mano: cada mapa es un proceso real de Spacio AM y se redibuja con lo que le dices.
+   PICTURE: el mapa mismo (carriles en orden del proceso, pasos, flechas con verbo); la roca de Alma escucha y piensa arriba.
+   COLOUR and TYPE: tokens de Spacio AM (ink #3E3F3F, crema #FAF8F6, peach #E9826A solo para cerebros y lo propuesto); Valky + Montserrat.
+   LAYOUT: biblioteca en tarjetas; al abrir, header con Alma, el mapa a todo lo ancho, barra de voz y comentarios abajo, Implementar al final. */
+@font-face{font-family:"Valky";src:url("Valky-Regular.otf") format("opentype");font-weight:400;font-display:swap}
+:root{color-scheme:light dark;
+  --bg:light-dark(#FAF8F6,#1C1B1A);--ink:light-dark(#3E3F3F,#EFEAE5);--mu:light-dark(#6F6867,#A69E97);
+  --card:light-dark(#FFFFFF,#272523);--line:light-dark(#E6DFD7,#3A3734);--soft:light-dark(#F3EEE8,#2F2C29);
+  --peach:#E9826A;--acc:light-dark(#AF490E,#F0A28E);--tint:light-dark(#F8ECE9,#3A2A24);
+  --ok:light-dark(#317754,#8FD0AE);--okt:light-dark(#E8F3ED,#1F3329);
+  --disp:"Valky",Georgia,"Times New Roman",serif;--txt:"Montserrat",system-ui,-apple-system,sans-serif;
+  --ease:cubic-bezier(.22,.61,.36,1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.55 var(--txt);overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+[hidden]{display:none!important}
+
+/* Header con Alma */
+.cab{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.cab .volver{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);display:grid;place-items:center}
+.cab .volver svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.cab .tit{display:grid;gap:0;min-width:0;flex:1}
+.cab h1{margin:0;font:400 clamp(24px,3.4vw,34px)/1.05 var(--disp);text-wrap:balance;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cab .sub{font-size:13px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{flex:none;font:600 12px var(--txt);padding:6px 11px;border-radius:999px;background:var(--soft);color:var(--mu);white-space:nowrap}
+.pill.bor{background:var(--tint);color:var(--acc)}
+.pill.env{background:var(--okt);color:var(--ok)}
+
+/* La roca de Alma (misma de los bancos), medida en px */
+.roca{position:relative;flex:none;width:46px;height:46px}
+.roca .halo{position:absolute;inset:-18%;border-radius:50%;background:radial-gradient(circle,rgba(246,192,143,.5) 50%,rgba(246,192,143,0) 70%)}
+.roca .aro{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 200deg,#F6C08F,#EFA06B 22%,#EC9266 42%,#EFA06B 62%,#F6C08F 82%,#F6C08F);filter:blur(.4px)}
+.roca .cara{position:absolute;inset:2px;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 32% 30%,rgba(255,255,255,.7),rgba(255,255,255,0) 45%),radial-gradient(circle at 45% 40%,#F4EFE7 0%,#EEE6DB 55%,#E6DCCF 100%);box-shadow:inset 0 0 4px rgba(232,165,115,.45)}
+.roca .ojo{position:absolute;top:38%;width:9%;height:13%;border-radius:4px;background:#9C938D;transform:translate(-50%,-50%);transition:left .35s var(--ease)}
+.roca .ojo.i{left:36%}.roca .ojo.d{left:60%}
+.roca.oye .aro{animation:late 1.1s ease-in-out infinite}
+.roca.oye .halo{animation:late 1.1s ease-in-out infinite}
+.roca.piensa .ojo{animation:mira 1.6s ease-in-out infinite}
+.roca.listo .ojo{animation:parpa .5s ease-in-out 2}
+@keyframes late{50%{transform:scale(1.1)}}
+@keyframes mira{0%,100%{margin-left:-3px;margin-top:-2px}50%{margin-left:3px;margin-top:-2px}}
+@keyframes parpa{45%{height:4%}}
+
+/* Biblioteca */
+main{padding:0 max(16px,env(safe-area-inset-right,0px)) 160px max(16px,env(safe-area-inset-left,0px));max-width:1320px;margin:0 auto}
+.intro{display:grid;gap:8px;padding:28px 0 18px;max-width:70ch}
+.intro p{margin:0;color:var(--mu)}
+.filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-bottom:18px}
+.filtros input{flex:1 1 220px;height:44px;border-radius:999px;border:1px solid var(--line);background:var(--card);padding:0 16px;font-size:16px}
+.chip{height:40px;border-radius:999px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-size:14px;font-weight:500;white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px}
+.tarj{display:grid;grid-template-rows:auto 1fr;border:1px solid var(--line);border-radius:20px;background:var(--card);overflow:hidden;text-align:left;padding:0;transition:transform .25s var(--ease),box-shadow .25s var(--ease)}
+.tarj:hover{transform:translateY(-2px);box-shadow:0 18px 40px -24px rgba(62,63,63,.35)}
+.tarj .mini{background:var(--soft);aspect-ratio:16/8;display:block;width:100%;color:var(--ink)}
+.tarj .cuerpo{display:grid;gap:6px;padding:14px 16px 16px;align-content:start}
+.tarj h3{margin:0;font:400 22px/1.15 var(--disp)}
+.tarj p{margin:0;font-size:14px;color:var(--mu);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tarj .meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.tarj .meta span{font-size:12px;font-weight:600;padding:4px 9px;border-radius:999px;background:var(--soft);color:var(--mu)}
+.tarj .meta .bor{background:var(--tint);color:var(--acc)}
+.tarj .meta .env{background:var(--okt);color:var(--ok)}
+.vacio{padding:40px 0;color:var(--mu)}
+
+/* Vista de un mapa */
+.barraver{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:16px 0 10px}
+.barraver p{margin:0;color:var(--mu);max-width:72ch;font-size:15px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px;background:var(--card)}
+.seg button{height:38px;border:0;background:none;border-radius:999px;padding:0 14px;font-size:14px;font-weight:600;color:var(--mu);white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.lienzo{position:relative;border:1px solid var(--line);border-radius:22px;background:var(--card);overflow:auto;-webkit-overflow-scrolling:touch}
+.lienzo svg{display:block;margin:0 auto;color:var(--ink)}
+.lienzo.trabaja svg{opacity:.55;transition:opacity .3s}
+.leyenda{display:flex;flex-wrap:wrap;gap:6px 16px;padding:12px 4px 0;font-size:13px;color:var(--mu)}
+.leyenda i{display:inline-block;width:14px;height:14px;border-radius:4px;border:1.5px solid var(--line);background:var(--card);vertical-align:-2px;margin-right:6px}
+.leyenda .c i{background:var(--tint);border-color:var(--peach)}
+.leyenda .m i{background:var(--soft)}
+.leyenda .x i{border-style:dashed;border-color:var(--mu)}
+.leyenda .p i{border:2px dashed var(--peach);background:none}
+.leyenda .f i{border:0;border-top:2px dashed var(--mu);border-radius:0;height:0;width:18px;vertical-align:4px}
+
+/* Dibujo */
+.carril-f{fill:var(--soft);opacity:.55}
+.carril-t{font:600 12px var(--txt);fill:var(--mu);letter-spacing:.02em}
+.nodo{cursor:pointer}
+.nodo rect.caja{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.nodo.t-cerebro rect.caja{fill:var(--tint);stroke:var(--peach)}
+.nodo.t-memoria rect.caja,.nodo.t-dato rect.caja{fill:var(--soft)}
+.nodo.t-externo rect.caja{stroke-dasharray:5 4;stroke:var(--mu)}
+.nodo.prop rect.caja{stroke:var(--peach);stroke-width:2;stroke-dasharray:6 4}
+.nodo.sel rect.caja{stroke:var(--ink);stroke-width:2.5;stroke-dasharray:none}
+.nodo.quitado{opacity:.35}
+.nodo.quitado text{text-decoration:line-through}
+.nodo .et{font:600 13px var(--txt);fill:var(--ink)}
+.nodo .ti{font:500 10.5px var(--txt);fill:var(--mu)}
+.nodo .ic{fill:none;stroke:var(--ink);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.nodo.t-cerebro .ic{stroke:var(--acc)}
+.nodo .bola{fill:var(--bg)}
+.nodo .tag{font:700 9.5px var(--txt);fill:var(--acc);letter-spacing:.04em}
+.nodo.entra{animation:entra .55s cubic-bezier(.3,1.4,.5,1) both;transform-box:fill-box;transform-origin:center}
+.nodo.mueve rect.caja{animation:brilla 1.4s ease-out}
+@keyframes entra{from{opacity:0;transform:scale(.6)}}
+@keyframes brilla{0%{stroke:var(--peach);stroke-width:4}}
+.fl{fill:none;stroke:var(--mu);stroke-width:1.5}
+.fl.fondo{stroke-dasharray:5 5}
+.fl.prop{stroke:var(--peach);stroke-width:2}
+.fl.tenue{opacity:.15}
+.fl-t{font:500 11px var(--txt);fill:var(--mu);paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round}
+.fl-t.prop{fill:var(--acc)}
+.flecha{fill:var(--mu)}.flecha-p{fill:var(--peach)}
+
+/* Panel del paso */
+.panel{position:fixed;z-index:40;right:max(16px,env(safe-area-inset-right,0px));top:92px;width:min(380px,calc(100vw - 32px));max-height:calc(100svh - 280px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 24px 60px -20px rgba(40,30,25,.4);padding:18px;display:grid;gap:10px;animation:sube .25s var(--ease)}
+.panel h2{margin:0;font:400 26px/1.1 var(--disp)}
+.panel .tipo{font-size:12px;font-weight:600;color:var(--mu)}
+.panel p{margin:0;font-size:15px}
+.panel .donde{font-size:13px;color:var(--mu);overflow-wrap:anywhere}
+.panel ul{margin:0;padding-left:18px;font-size:14px}
+.panel .acc{display:flex;gap:8px;flex-wrap:wrap}
+.panel .cerrar{position:absolute;top:10px;right:10px;width:40px;height:40px;border-radius:50%;border:0;background:var(--soft)}
+.btn{height:44px;border-radius:999px;border:1px solid var(--line);background:var(--card);padding:0 16px;font-size:14px;font-weight:600;white-space:nowrap}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.imp{background:var(--peach);border-color:var(--peach);color:#2B1B14}
+.btn[disabled]{opacity:.4;cursor:default}
+@keyframes sube{from{opacity:0;transform:translateY(10px)}}
+@media(max-width:700px){.panel{left:12px;right:12px;width:auto;top:auto;bottom:calc(150px + env(safe-area-inset-bottom,0px));max-height:46svh}}
+
+/* Abajo: borrador, barra de voz y comentarios, Implementar */
+.pie{position:fixed;z-index:35;left:0;right:0;bottom:0;padding:8px max(12px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));background:linear-gradient(transparent,var(--bg) 26%)}
+.pie-in{max-width:860px;margin:0 auto;display:grid;gap:8px}
+.borr{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:8px 8px 8px 14px;display:grid;gap:6px}
+.borr-cab{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.borr-cab b{font-size:14px}
+.borr-cab span{font-size:13px;color:var(--mu);flex:1 1 160px}
+.borr-cab .btn{height:40px;padding:0 13px}
+.borr ol{margin:0;padding:0 6px 4px 20px;max-height:28svh;overflow:auto;font-size:14px;display:grid;gap:6px}
+.borr ol small{display:block;color:var(--mu);font-size:13px}
+.barra{display:flex;align-items:center;gap:6px;padding:5px;border:1px solid var(--line);border-radius:999px;background:var(--card);box-shadow:0 10px 30px -18px rgba(40,30,25,.5)}
+.barra input{flex:1;height:44px;border:0;background:transparent;font-size:16px;padding:0 8px}
+.barra input:focus{outline:none}
+.redondo{flex:none;width:44px;height:44px;border-radius:50%;border:0;display:grid;place-items:center;background:transparent}
+.redondo svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.redondo.env{background:var(--ink);color:var(--bg)}
+.redondo.env[disabled]{opacity:.3}
+.barra.oye .mic{background:#C8553D;color:#fff;animation:late 1.2s ease-in-out infinite}
+.dice{font-size:13px;color:var(--mu);min-height:1.3em;padding:0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dice b{color:var(--ink)}
+.toast{position:fixed;z-index:60;left:50%;top:84px;transform:translateX(-50%);max-width:min(560px,92vw);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:14px;font-size:14px;line-height:1.4;box-shadow:0 14px 40px -14px rgba(0,0,0,.4);animation:sube .25s var(--ease)}
+@media(max-width:600px){.cab h1{font-size:24px}.barraver{padding-top:12px}.intro{padding-top:18px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="cab">
+  <button class="volver" id="volver" aria-label="Volver a la librería" hidden><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <div class="roca" id="roca" aria-hidden="true"><div class="halo"></div><div class="aro"></div><div class="cara"><div class="ojo i"></div><div class="ojo d"></div></div></div>
+  <div class="tit"><h1 id="titulo">Mapas</h1><span class="sub" id="subtitulo">Cómo funciona cada cosa de Spacio AM</span></div>
+  <span class="pill" id="estado" hidden></span>
+</header>
+
+<main id="lib">
+  <div class="intro">
+    <p>Cada herramienta, cada app y cada proceso tiene su mapa: qué entra, quién piensa, qué guarda, a dónde va la información. Abre uno y dile a Alma qué cambiar; el mapa se rehace al momento y tus ajustes quedan como borrador hasta que toques Implementar.</p>
+  </div>
+  <div class="filtros" role="search">
+    <input id="busca" type="search" placeholder="Buscar un mapa…" aria-label="Buscar un mapa" autocomplete="off">
+    <div id="esferas" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+  </div>
+  <div class="grid" id="grid"><p class="vacio">Cargando los mapas…</p></div>
+</main>
+
+<main id="vista" hidden>
+  <div class="barraver">
+    <p id="resumen"></p>
+    <div class="seg" id="seg" hidden role="group" aria-label="Qué versión ver">
+      <button data-ver="hoy" aria-pressed="false">Hoy</button>
+      <button data-ver="prop" aria-pressed="true">Con ajustes</button>
+    </div>
+  </div>
+  <figure style="margin:0">
+    <div class="lienzo" id="lienzo"></div>
+    <figcaption class="leyenda">
+      <span><i></i>Paso</span><span class="c"><i></i>Cerebro (modelo de IA)</span><span class="m"><i></i>Memoria o datos</span>
+      <span class="x"><i></i>Servicio de afuera</span><span class="p"><i></i>Propuesto, aún no existe</span><span class="f"><i></i>En segundo plano</span>
+    </figcaption>
+  </figure>
+</main>
+
+<aside class="panel" id="panel" hidden aria-live="polite"></aside>
+
+<div class="pie" id="pie">
+  <div class="pie-in">
+    <section class="borr" id="borr" hidden aria-label="Borrador de ajustes">
+      <div class="borr-cab">
+        <b id="borrN"></b><span id="borrE"></span>
+        <button class="btn" id="verLista" aria-expanded="false">Ver</button>
+        <button class="btn" id="deshacer">Deshacer</button>
+        <button class="btn" id="descartar">Descartar</button>
+        <button class="btn imp" id="implementar">Implementar</button>
+      </div>
+      <ol id="lista" hidden></ol>
+    </section>
+    <div class="dice" id="dice" aria-live="polite"></div>
+    <form class="barra" id="barra" autocomplete="off">
+      <button type="button" class="redondo mic" id="mic" aria-label="Decirlo con la voz" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+      <input id="campo" type="text" enterkeyhint="send" maxlength="1500" placeholder="Pídele a Alma un mapa nuevo…" aria-label="Tu comentario para Alma">
+      <button type="submit" class="redondo env" id="enviar" aria-label="Enviar" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+    </form>
+  </div>
+</div>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const TIPOS = {entrada:'Entrada',cerebro:'Cerebro',memoria:'Memoria',herramienta:'Herramienta',dato:'Datos',externo:'Servicio de afuera',salida:'Salida',persona:'Persona',decision:'Decisión',proceso:'Paso'};
+const ICON = {
+  entrada:'M9 4v9a3 3 0 0 0 6 0V4M5.5 11a6.5 6.5 0 0 0 13 0',
+  cerebro:'M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V4.5A2.5 2.5 0 0 0 9 4zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1',
+  memoria:'M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3',
+  dato:'M4 5h16v14H4zM4 10h16M10 10v9',
+  herramienta:'M14.5 6.5a4 4 0 0 0-5.2 5.2L4 17v3h3l5.3-5.3a4 4 0 0 0 5.2-5.2l-2.5 2.5-2.5-.5-.5-2.5z',
+  externo:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.7 2.5 15.3 0 18M12 3c-2.5 2.7-2.5 15.3 0 18',
+  salida:'M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12',
+  persona:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0',
+  decision:'M12 3l9 9-9 9-9-9zM12 8v5M12 16h.01',
+  proceso:'M5 12h14M13 6l6 6-6 6'
+};
+const LS = 'mapas:v1:';
+const lsGet = k => { try { return JSON.parse(localStorage.getItem(LS + k) || 'null'); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(LS + k) : localStorage.setItem(LS + k, JSON.stringify(v)); } catch (e) {} };
+const ahora = () => new Date().toISOString();
+const hora = iso => { try { return new Date(iso).toLocaleString('es-MX', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}); } catch (e) { return ''; } };
+const slug = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'paso';
+
+const C = { db: null, com: null, dic: null, sample: null };
+let BASE = [];            // mapas publicados (mapas.json)
+let NUBE = {};            // mapas en la base (mapas/<id>): nuevos o actualizados sin publicar la página
+let BOR = {};             // borradores por mapa
+let HIST = lsGet('hist') || {}; // versiones anteriores del borrador (solo este navegador), para Deshacer
+let vista = null, ver = 'prop', sel = null, esfera = 'Todas', ocupado = false, recien = new Set(), movidos = new Set();
+
+/* ── Datos ── */
+function mapaBase(id) { const n = NUBE[id], b = BASE.find(m => m.id === id); if (n && (!b || String(n.version || '') > String(b.version || ''))) return n; return b || null; }
+function todos() { const ids = new Set([...BASE.map(m => m.id), ...Object.keys(NUBE), ...Object.keys(BOR).filter(k => BOR[k] && BOR[k].nuevo)]); return [...ids].map(id => mapaBase(id) || (BOR[id] && BOR[id].mapa)).filter(Boolean); }
+function actual(id) { const b = BOR[id]; if (b && b.mapa && ver === 'prop') return b.mapa; return mapaBase(id) || (b && b.mapa); }
+function vacio(id) { return { id, titulo: '', esfera: 'Otro', resumen: '', carriles: [], nodos: [], flechas: [] }; }
+
+function sana(m, prev) {
+  if (!m || typeof m !== 'object' || !Array.isArray(m.nodos)) throw new Error('mapa sin nodos');
+  prev = prev || vacio(m.id || 'nuevo');
+  const str = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, n);
+  const out = { id: prev.id || slug(m.id || m.titulo), version: prev.version || '', titulo: str(m.titulo || prev.titulo, 80), esfera: str(m.esfera || prev.esfera || 'Otro', 30), resumen: str(m.resumen || prev.resumen, 400) };
+  const cs = []; const vistos = new Set();
+  (Array.isArray(m.carriles) ? m.carriles : prev.carriles).forEach(c => { const id = slug(c && (c.id || c.nombre)); if (!vistos.has(id)) { vistos.add(id); cs.push({ id, nombre: str(c.nombre || id, 40) }); } });
+  if (!cs.length) cs.push({ id: 'proceso', nombre: 'Proceso' });
+  out.carriles = cs.slice(0, 9);
+  const ids = new Set();
+  out.nodos = m.nodos.slice(0, 70).map((n, i) => {
+    let id = slug(n && (n.id || n.etiqueta)); while (ids.has(id)) id += '-' + i; ids.add(id);
+    const carril = out.carriles.some(c => c.id === slug(n.carril)) ? slug(n.carril) : out.carriles[0].id;
+    return { id, carril, orden: Number.isFinite(+n.orden) ? +n.orden : i, etiqueta: str(n.etiqueta || id, 48), tipo: TIPOS[n.tipo] ? n.tipo : 'proceso', detalle: str(n.detalle, 700), donde: str(n.donde, 300), propuesto: !!n.propuesto };
+  });
+  const fk = new Set();
+  out.flechas = (Array.isArray(m.flechas) ? m.flechas : []).filter(f => f && ids.has(slug(f.de)) && ids.has(slug(f.a)) && slug(f.de) !== slug(f.a)).slice(0, 140).map(f => ({ de: slug(f.de), a: slug(f.a), etiqueta: str(f.etiqueta, 40), tipo: f.tipo === 'fondo' ? 'fondo' : 'flujo', propuesto: !!f.propuesto })).filter(f => { const k = f.de + '>' + f.a; if (fk.has(k)) return false; fk.add(k); return true; });
+  return out;
+}
+
+function diff(a, b) {
+  a = a || vacio(''); const A = new Map(a.nodos.map(n => [n.id, n])), B = new Map(b.nodos.map(n => [n.id, n]));
+  const fa = new Map(a.flechas.map(f => [f.de + '>' + f.a, f])), fb = new Map(b.flechas.map(f => [f.de + '>' + f.a, f]));
+  const nom = (m, id) => (m.get(id) || {}).etiqueta || id;
+  return {
+    mas: b.nodos.filter(n => !A.has(n.id)),
+    menos: a.nodos.filter(n => !B.has(n.id)),
+    cambia: b.nodos.filter(n => { const o = A.get(n.id); return o && (o.etiqueta !== n.etiqueta || o.carril !== n.carril || o.tipo !== n.tipo || o.detalle !== n.detalle || o.orden !== n.orden); }),
+    fmas: [...fb.values()].filter(f => !fa.has(f.de + '>' + f.a)).map(f => `${nom(B, f.de)} → ${nom(B, f.a)}${f.etiqueta ? ' (' + f.etiqueta + ')' : ''}`),
+    fmenos: [...fa.values()].filter(f => !fb.has(f.de + '>' + f.a)).map(f => `${nom(A, f.de)} → ${nom(A, f.a)}`),
+    orden: a.carriles.map(c => c.id).join() !== b.carriles.map(c => c.id).join() ? b.carriles.map(c => c.nombre).join(' → ') : ''
+  };
+}
+
+/* ── Acomodo: carriles en el orden del proceso (columnas en pantalla ancha, filas en el teléfono) ── */
+function acomoda(m, ancho) {
+  const v = ancho < 680;
+  const lanes = m.carriles.map(c => m.nodos.filter(n => n.carril === c.id).sort((x, y) => x.orden - y.orden));
+  const pos = {}, bandas = [];
+  const NW = v ? 152 : 172, NH = v ? 64 : 68;
+  if (!v) {
+    const GX = 92, GY = 26, HEAD = 48, colW = NW + GX, maxN = Math.max(1, ...lanes.map(l => l.length));
+    const alto = HEAD + maxN * (NH + GY) + 8;
+    lanes.forEach((l, i) => { const x = GX / 2 + i * colW, tot = l.length * (NH + GY) - GY, y0 = HEAD + (alto - HEAD - 8 - tot) / 2; l.forEach((n, j) => pos[n.id] = { x, y: y0 + j * (NH + GY), w: NW, h: NH, l: i }); bandas.push({ x: i * colW + 8, y: 8, w: colW - 16, h: alto - 8, nombre: m.carriles[i].nombre }); });
+    return { v, W: Math.max(1, m.carriles.length) * colW, H: alto, pos, bandas, NW, NH };
+  }
+  const per = 2, GX = 14, GY = 18, HEAD = 36, W = per * NW + (per + 1) * GX; let y = 0;
+  lanes.forEach((l, i) => { const filas = Math.max(1, Math.ceil(l.length / per)), h = HEAD + filas * (NH + GY) + 4;
+    l.forEach((n, j) => { const r = Math.floor(j / per), c = j % per, enFila = Math.min(per, l.length - r * per), x0 = (W - (enFila * NW + (enFila - 1) * GX)) / 2; pos[n.id] = { x: x0 + c * (NW + GX), y: y + HEAD + r * (NH + GY), w: NW, h: NH, l: i }; });
+    bandas.push({ x: 4, y: y + 4, w: W - 8, h: h - 8, nombre: m.carriles[i].nombre }); y += h; });
+  return { v, W, H: y, pos, bandas, NW, NH };
+}
+
+function partir(t, max) { const ps = String(t).split(/\s+/), L = []; let cur = ''; ps.forEach(p => { if ((cur + ' ' + p).trim().length > max && cur) { L.push(cur); cur = p; } else cur = (cur + ' ' + p).trim(); }); if (cur) L.push(cur); if (L.length > 2) { L[1] = L.slice(1).join(' '); L.length = 2; if (L[1].length > max) L[1] = L[1].slice(0, max - 1) + '…'; } return L; }
+
+function dibuja(m, ancho, opt) {
+  opt = opt || {};
+  const quitados = (opt.quitados || []).filter(q => m.carriles.some(c => c.id === q.carril));
+  const L = acomoda(quitados.length ? { ...m, nodos: m.nodos.concat(quitados.map(q => ({ ...q, orden: 1e6 + q.orden }))) } : m, ancho), P = L.pos, mini = !!opt.mini;
+  const conEt = !L.v && !mini;
+  let canalAbajo = 0, canalLado = 0; const rutas = [];
+  /* Flechas largas: las que saltan hacia adelante van por un canal arriba, las que regresan por uno abajo.
+     Cada nodo reparte sus puntas a lo ancho para que las líneas no se encimen. */
+  const largas = m.flechas.filter(f => P[f.de] && P[f.a] && !L.v && Math.abs(P[f.a].l - P[f.de].l) > 1);
+  const nArriba = largas.filter(f => P[f.a].l > P[f.de].l).length, TOP = nArriba ? nArriba * 15 + 10 : 0;
+  if (TOP) Object.values(P).forEach(p => p.y += TOP);
+  const puntas = {}, punta = (id, w) => { const k = puntas[id] = (puntas[id] || 0) + 1; return w * (0.5 + (k % 2 ? 1 : -1) * Math.ceil((k - 1) / 2) * 0.16); };
+  let canalArriba = 0;
+  m.flechas.forEach(f => {
+    const a = P[f.de], b = P[f.a]; if (!a || !b) return;
+    const ax = a.x + a.w / 2, ay = a.y + a.h / 2, bx = b.x + b.w / 2, by = b.y + b.h / 2;
+    let d, tx, ty;
+    if (!L.v) {
+      if (b.l === a.l + 1 || (b.l === a.l - 1)) { const dir = b.l > a.l ? 1 : -1, x1 = dir > 0 ? a.x + a.w : a.x, x2 = dir > 0 ? b.x : b.x + b.w, mx = (x1 + x2) / 2; d = `M${x1},${ay} C${mx},${ay} ${mx},${by} ${x2},${by}`; tx = mx; ty = (ay + by) / 2 - 6; if (dir < 0) ty += 14; }
+      else if (b.l === a.l) {
+        const abajo = b.y > a.y, junto = Math.abs(b.y - a.y) < a.h + 40;
+        if (junto) { const x = a.x + a.w * .72, y1 = abajo ? a.y + a.h : a.y, y2 = abajo ? b.y : b.y + b.h; d = `M${x},${y1} L${x},${y2}`; tx = null; }
+        else { const x = a.x + a.w, k = 34 + Math.abs(by - ay) * .15; d = `M${x},${ay} C${x + k},${ay} ${x + k},${by} ${x},${by}`; tx = x + k * .8; ty = (ay + by) / 2; }
+      }
+      else if (b.l > a.l) { canalArriba++; const gy = TOP - canalArriba * 15 + 4, sx = a.x + punta(f.de, a.w), ex = b.x + punta(f.a, b.w); d = `M${sx},${a.y} C${sx},${gy} ${sx},${gy} ${sx + 16},${gy} L${ex - 16},${gy} C${ex},${gy} ${ex},${gy} ${ex},${b.y}`; tx = (sx + ex) / 2; ty = gy - 4; }
+      else { canalAbajo++; const gy = L.H + TOP + canalAbajo * 15, sx = a.x + punta(f.de, a.w), ex = b.x + punta(f.a, b.w); d = `M${sx},${a.y + a.h} C${sx},${gy} ${sx},${gy} ${sx - 16},${gy} L${ex + 16},${gy} C${ex},${gy} ${ex},${gy} ${ex},${b.y + b.h}`; tx = (sx + ex) / 2; ty = gy - 4; }
+    } else {
+      if (b.l === a.l + 1) { const y1 = a.y + a.h, y2 = b.y, my = (y1 + y2) / 2; d = `M${ax},${y1} C${ax},${my} ${bx},${my} ${bx},${y2}`; }
+      else if (b.l === a.l && Math.abs(a.y - b.y) < 2) { const x1 = bx > ax ? a.x + a.w : a.x, x2 = bx > ax ? b.x : b.x + b.w; d = `M${x1},${ay} L${x2},${by}`; }
+      else { canalLado++; const gx = L.W + canalLado * 12; d = `M${a.x + a.w},${ay} C${gx},${ay} ${gx},${ay} ${gx},${ay + (by > ay ? 18 : -18)} L${gx},${by + (by > ay ? -18 : 18)} C${gx},${by} ${gx},${by} ${b.x + b.w},${by}`; }
+    }
+    rutas.push({ f, d, tx, ty });
+  });
+  const W = L.W + (L.v ? canalLado * 12 + 10 : 0), H = L.H + TOP + (L.v ? 4 : canalAbajo * 15 + 18);
+  if (TOP) L.bandas.forEach(b => b.y += TOP);
+  const s = [];
+  s.push(`<svg viewBox="0 0 ${W} ${H}" ${mini ? 'preserveAspectRatio="xMidYMid meet"' : `style="width:${L.v ? '100%' : Math.round(Math.min(W * 1.15, Math.max(ancho - 2, W * .72))) + 'px'};height:auto"`} role="img" aria-label="${esc(m.titulo)}: ${m.nodos.length} pasos en ${m.carriles.length} etapas">`);
+  s.push('<defs><marker id="pu' + (mini ? 'm' : '') + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="flecha" d="M0,1 L10,5 L0,9z"/></marker><marker id="pp' + (mini ? 'm' : '') + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="flecha-p" d="M0,1 L10,5 L0,9z"/></marker></defs>');
+  L.bandas.forEach(b => { s.push(`<rect class="carril-f" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${mini ? 10 : 16}"/>`); if (!mini) s.push(`<text class="carril-t" x="${b.x + (L.v ? 12 : b.w / 2)}" y="${b.y + (L.v ? 20 : 26)}" text-anchor="${L.v ? 'start' : 'middle'}">${esc(b.nombre)}</text>`); });
+  const tenue = sel && !mini;
+  rutas.forEach(r => { const pr = r.f.propuesto, t = tenue && r.f.de !== sel && r.f.a !== sel; s.push(`<path class="fl${r.f.tipo === 'fondo' ? ' fondo' : ''}${pr ? ' prop' : ''}${t ? ' tenue' : ''}" d="${r.d}" marker-end="url(#${pr ? 'pp' : 'pu'}${mini ? 'm' : ''})"/>`); });
+  const puestas = [];
+  if (conEt) rutas.forEach(r => { if (!r.f.etiqueta || r.tx == null) return; if (tenue && r.f.de !== sel && r.f.a !== sel) return; const ls = partir(r.f.etiqueta, 16), alto = ls.length * 13, ancho = Math.max(...ls.map(l => l.length)) * 6;
+    for (let k = 0; k < 6 && puestas.some(q => Math.abs(q.x - r.tx) < (q.w + ancho) / 2 && Math.abs(q.y - r.ty) < (q.h + alto) / 2); k++) r.ty += 13;
+    puestas.push({ x: r.tx, y: r.ty, w: ancho, h: alto }); s.push(`<text class="fl-t${r.f.propuesto ? ' prop' : ''}" x="${r.tx}" y="${r.ty - (ls.length - 1) * 6}" text-anchor="middle">${ls.map((l, i) => `<tspan x="${r.tx}" dy="${i ? 13 : 0}">${esc(l)}</tspan>`).join('')}</text>`); });
+  const nodos = m.nodos.map(n => ({ n, q: false })).concat(quitados.map(n => ({ n, q: true })));
+  nodos.forEach(({ n, q }) => {
+    const p = P[n.id]; if (!p) return;
+    if (mini) { s.push(`<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="${n.tipo === 'cerebro' ? 'var(--peach)' : 'var(--card)'}" stroke="${n.propuesto ? 'var(--peach)' : 'var(--line)'}" stroke-width="3"/>`); return; }
+    const cls = ['nodo', 't-' + n.tipo, n.propuesto && 'prop', q && 'quitado', sel === n.id && 'sel', recien.has(n.id) && 'entra', movidos.has(n.id) && 'mueve'].filter(Boolean).join(' ');
+    const ls = partir(n.etiqueta, L.v ? 15 : 18);
+    s.push(`<g class="${cls}" data-id="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(n.etiqueta)}, ${esc(TIPOS[n.tipo])}${n.propuesto ? ', propuesto' : ''}">`);
+    s.push(`<rect class="caja" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="14"/>`);
+    s.push(`<circle class="bola" cx="${p.x + 24}" cy="${p.y + p.h / 2}" r="15"/><g transform="translate(${p.x + 14} ${p.y + p.h / 2 - 10}) scale(.84)"><path class="ic" d="${ICON[n.tipo]}"/></g>`);
+    const tx = p.x + 46, ty = p.y + p.h / 2 - (ls.length > 1 ? 7 : 0) + 1;
+    s.push(`<text class="et" x="${tx}" y="${ty - 4}">${ls.map((l, i) => `<tspan x="${tx}" dy="${i ? 15 : 0}">${esc(l)}</tspan>`).join('')}</text>`);
+    s.push(`<text class="ti" x="${tx}" y="${p.y + p.h - 9}">${esc(TIPOS[n.tipo])}</text>`);
+    if (n.propuesto) s.push(`<text class="tag" x="${p.x + p.w - 10}" y="${p.y + 14}" text-anchor="end">PROPUESTO</text>`);
+    s.push('</g>');
+  });
+  s.push('</svg>');
+  return s.join('');
+}
+
+/* ── Biblioteca ── */
+function estadoDe(id) { const b = BOR[id]; if (!b || !b.ajustes || !b.ajustes.length) return null; return b.estado === 'enviado' ? { c: 'env', t: 'Enviado · por implementar' } : { c: 'bor', t: b.ajustes.length + (b.ajustes.length === 1 ? ' ajuste en borrador' : ' ajustes en borrador') }; }
+function pintaLib() {
+  const ms = todos(), q = $('#busca').value.trim().toLowerCase();
+  const es = ['Todas', ...new Set(ms.map(m => m.esfera))];
+  $('#esferas').innerHTML = es.map(e => `<button class="chip" data-esfera="${esc(e)}" aria-pressed="${e === esfera}">${esc(e)}</button>`).join('');
+  const vis = ms.filter(m => (esfera === 'Todas' || m.esfera === esfera) && (!q || (m.titulo + ' ' + m.resumen + ' ' + m.nodos.map(n => n.etiqueta).join(' ')).toLowerCase().includes(q)));
+  $('#grid').innerHTML = vis.length ? vis.map(m => { const e = estadoDe(m.id), b = BOR[m.id], mm = (b && b.mapa) || m; return `<button class="tarj" data-abre="${esc(m.id)}"><span class="mini">${dibuja(mm, 1200, { mini: true })}</span><span class="cuerpo"><h3>${esc(mm.titulo)}</h3><p>${esc(mm.resumen)}</p><span class="meta"><span>${esc(mm.esfera)}</span><span>${mm.nodos.length} pasos</span>${b && b.nuevo ? '<span class="bor">Mapa nuevo, propuesto</span>' : ''}${e ? `<span class="${e.c}">${esc(e.t)}</span>` : ''}</span></span></button>`; }).join('') : '<p class="vacio">No hay mapas con eso. Pídele a Alma uno nuevo abajo.</p>';
+}
+
+/* ── Vista de un mapa ── */
+function pintaVista(anima) {
+  const id = vista, b = BOR[id], base = mapaBase(id), hay = !!(b && b.ajustes && b.ajustes.length);
+  if (!hay) ver = 'prop';
+  const m = actual(id); if (!m) { ir(''); return; }
+  $('#titulo').textContent = m.titulo; $('#subtitulo').textContent = m.esfera + ' · ' + m.nodos.length + ' pasos';
+  $('#resumen').textContent = m.resumen;
+  $('#seg').hidden = !hay || (b && b.nuevo);
+  $('#seg').querySelectorAll('button').forEach(x => { x.setAttribute('aria-pressed', x.dataset.ver === ver); if (x.dataset.ver === 'prop') x.textContent = 'Con ajustes (' + (hay ? b.ajustes.length : 0) + ')'; });
+  const e = estadoDe(id), pe = $('#estado'); pe.hidden = !e; if (e) { pe.className = 'pill ' + e.c; pe.textContent = e.t; }
+  const quitados = hay && ver === 'prop' && base ? diff(base, b.mapa).menos : [];
+  const lz = $('#lienzo'); lz.innerHTML = dibuja(m, lz.clientWidth || 900, { quitados });
+  if (!anima) { recien.clear(); movidos.clear(); }
+  pintaBorr(); pintaPanel();
+}
+function pintaBorr() {
+  const b = vista && BOR[vista], box = $('#borr');
+  if (!b || !b.ajustes || !b.ajustes.length) { box.hidden = true; return; }
+  box.hidden = false;
+  $('#borrN').textContent = b.nuevo ? 'Mapa nuevo' : (b.ajustes.length === 1 ? '1 ajuste' : b.ajustes.length + ' ajustes');
+  $('#borrE').textContent = b.estado === 'enviado' ? 'Enviado a Claude el ' + hora(b.enviado) + '. Si ajustas más, se vuelve a enviar.' : 'Borrador guardado. Toca Implementar cuando esté listo.';
+  $('#implementar').textContent = b.estado === 'enviado' ? 'Reenviar' : 'Implementar';
+  $('#deshacer').disabled = !(HIST[vista] && HIST[vista].length);
+  $('#lista').innerHTML = b.ajustes.map(a => `<li>${esc(a.texto)}<small>${esc(a.resumen || '')} · ${esc(hora(a.cuando))}${a.via === 'voz' ? ' · por voz' : ''}</small></li>`).join('');
+}
+function pintaPanel() {
+  const pn = $('#panel'); if (!vista || !sel) { pn.hidden = true; return; }
+  const m = actual(vista), n = m && m.nodos.find(x => x.id === sel); if (!n) { sel = null; pn.hidden = true; return; }
+  const nom = id => (m.nodos.find(x => x.id === id) || {}).etiqueta || id;
+  const ent = m.flechas.filter(f => f.a === n.id).map(f => `${esc(nom(f.de))}${f.etiqueta ? ' · <i>' + esc(f.etiqueta) + '</i>' : ''}`);
+  const sal = m.flechas.filter(f => f.de === n.id).map(f => `${esc(nom(f.a))}${f.etiqueta ? ' · <i>' + esc(f.etiqueta) + '</i>' : ''}`);
+  pn.innerHTML = `<button class="cerrar" id="cerrarP" aria-label="Cerrar">✕</button><span class="tipo">${esc(TIPOS[n.tipo])}${n.propuesto ? ' · propuesto' : ''} · ${esc((m.carriles.find(c => c.id === n.carril) || {}).nombre || '')}</span><h2>${esc(n.etiqueta)}</h2>${n.detalle ? `<p>${esc(n.detalle)}</p>` : ''}${n.donde ? `<span class="donde">Dónde vive: ${esc(n.donde)}</span>` : ''}${ent.length ? `<div><b style="font-size:13px">Recibe de</b><ul>${ent.map(x => '<li>' + x + '</li>').join('')}</ul></div>` : ''}${sal.length ? `<div><b style="font-size:13px">Manda a</b><ul>${sal.map(x => '<li>' + x + '</li>').join('')}</ul></div>` : ''}<div class="acc"><button class="btn pri" id="ajustaP">Ajustar este paso</button><button class="btn" id="quitaP">Quitar del mapa</button></div>`;
+  pn.hidden = false;
+}
+
+/* ── Navegación por #mapa-<id> ── */
+function ir(id) { const h = id ? '#mapa-' + id : ''; if (location.hash !== h) { if (h) location.hash = h; else history.replaceState(null, '', location.pathname + location.search); } ruta(); }
+function ruta() {
+  const h = location.hash.replace(/^#/, ''), id = h.startsWith('mapa-') ? h.slice(5) : null;
+  const ok = id && (mapaBase(id) || (BOR[id] && BOR[id].mapa));
+  vista = ok ? id : null; sel = null;
+  $('#lib').hidden = !!vista; $('#vista').hidden = !vista; $('#volver').hidden = !vista;
+  $('#campo').placeholder = vista ? 'Dile a Alma qué cambiar en este mapa…' : 'Pídele a Alma un mapa nuevo…';
+  try { $('#campo').value = (vista ? lsGet('campo:' + vista) : lsGet('campo:lib')) || ''; } catch (e) {}
+  if (vista) pintaVista(); else { $('#titulo').textContent = 'Mapas'; $('#subtitulo').textContent = 'Cómo funciona cada cosa de Spacio AM'; $('#estado').hidden = true; $('#borr').hidden = true; $('#panel').hidden = true; pintaLib(); }
+  boton(); window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', ruta);
+
+/* ── Guardar el borrador: base del artifact (sobrevive al cerrar, en cualquier equipo) y copia en este navegador ── */
+const vuelo = {}, otra = {};
+function guarda(id) {
+  const b = BOR[id]; lsSet('b:' + id, b || null); lsSet('hist', HIST);
+  if (!C.db) return;
+  if (vuelo[id]) { otra[id] = 1; return; }
+  vuelo[id] = 1; const ref = C.db.doc('borradores/' + id);
+  (b ? ref.set(JSON.parse(JSON.stringify(b))) : ref.delete()).then(() => { if (BOR[id]) { BOR[id].nube = true; lsSet('b:' + id, BOR[id]); } })
+    .catch(e => aviso(e && e.code === 'quota_exceeded' ? 'La base está llena: el borrador quedó en este navegador.' : 'No se pudo guardar en la nube; el borrador quedó en este navegador.'))
+    .then(() => { vuelo[id] = 0; if (otra[id]) { otra[id] = 0; guarda(id); } });
+}
+function conBase(db) {
+  C.db = db;
+  db.collection('borradores').onSnapshot(snap => {
+    const hay = {};
+    snap.docs.forEach(d => { hay[d.id] = 1; const v = d.data(); const l = BOR[d.id]; if (vuelo[d.id]) return; if (!l || String(v.cuando || '') >= String(l.cuando || '')) { BOR[d.id] = { ...v, nube: true }; lsSet('b:' + d.id, BOR[d.id]); } else guarda(d.id); });
+    if (!(snap.metadata && snap.metadata.fromCache)) Object.keys(BOR).forEach(id => { if (!hay[id] && !vuelo[id]) { if (BOR[id] && BOR[id].nube) { delete BOR[id]; lsSet('b:' + id, null); } else if (BOR[id]) guarda(id); } });
+    revisaImplementados(); refresca();
+  }, () => {});
+  db.collection('mapas').onSnapshot(snap => { NUBE = {}; snap.docs.forEach(d => { try { NUBE[d.id] = sana({ ...d.data(), id: d.id }, { id: d.id, version: d.data().version || '' }); } catch (e) {} }); revisaImplementados(); refresca(); }, () => {});
+}
+/* Si el mapa publicado ya cambió de versión después de enviar, el borrador se implementó: se limpia */
+function revisaImplementados() {
+  Object.keys(BOR).forEach(id => { const b = BOR[id], m = mapaBase(id); if (b && b.estado === 'enviado' && m && m.version && String(m.version) > String(b.baseVersion || '')) { delete BOR[id]; delete HIST[id]; guarda(id); if (vista === id) aviso('Se implementó: este mapa ya trae tus ajustes.'); } });
+}
+function refresca() { if (vista) pintaVista(); else pintaLib(); }
+
+/* ── Alma: estados de la roca, avisos ── */
+function alma(e) { const r = $('#roca'); r.classList.remove('oye', 'piensa', 'listo'); if (e) { void r.offsetWidth; r.classList.add(e); } if (e === 'listo') setTimeout(() => r.classList.remove('listo'), 1100); }
+function aviso(t, ms) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(aviso.t); aviso.t = setTimeout(() => el.hidden = true, ms || 4600); }
+function dice(t) { $('#dice').innerHTML = t; }
+
+/* ── Pedirle a Claude que rehaga el mapa ── */
+const ESQUEMA = 'Esquema del mapa: {"titulo","esfera","resumen","carriles":[{"id","nombre"}],"nodos":[{"id","carril","orden","etiqueta","tipo","detalle","donde","propuesto"}],"flechas":[{"de","a","etiqueta","tipo","propuesto"}]}\n- Los carriles van en el orden del proceso: el primero ocurre primero. Para cambiar el orden del proceso, reordena los carriles o el "orden" de los nodos dentro de un carril.\n- tipo de nodo: entrada, cerebro (un modelo de IA), memoria, herramienta, dato (hoja, base), externo (servicio de afuera), salida, persona, decision, proceso.\n- tipo de flecha: "flujo" o "fondo" (en segundo plano, cron, sin esperar).\n- etiqueta de nodo: 1 a 4 palabras. Etiqueta de flecha: verbo corto ("manda el texto", "lee cada 3 h"). "detalle": una o dos frases de qué hace y por qué.\n- Conserva los ids que ya existen. Ids nuevos en minúsculas-con-guiones.\n- Todo lo que agregues o cambies de fondo por un pedido lleva "propuesto": true (aún no existe en el sistema). No le quites "propuesto" a lo que ya lo tenía.\n- Si pide varios de algo ("3 cerebros"), crea cada uno como nodo distinto con un nombre y un para qué propio, y conéctalos con sus flechas.\n- En "donde" no inventes archivos: para lo nuevo déjalo vacío.\n- Máximo 9 carriles y 40 nodos.';
+function sacaJSON(t) { const a = t.indexOf('{'), z = t.lastIndexOf('}'); if (a < 0 || z <= a) throw new Error('sin JSON'); return JSON.parse(t.slice(a, z + 1)); }
+async function pregunta(texto) {
+  const r = await C.sample(texto, { modelTier: 'default', onText: ({ text }) => { if (text && text.length > 40) dice('<b>Alma</b> está redibujando… ' + Math.min(99, Math.round(text.length / 60)) + '%'); } });
+  return sacaJSON(r.text || '');
+}
+
+async function ajustar(texto, via) {
+  texto = texto.trim(); if (!texto || ocupado) return;
+  if (!vista) return nuevoMapa(texto, via);
+  const id = vista, base = mapaBase(id), b = BOR[id], antes = (b && b.mapa) || base;
+  if (!C.sample) { anota(id, texto, via, null, 'Anotado. Ábrelo en Claude para que el mapa se rehaga solo.'); return; }
+  ocupado = true; alma('piensa'); $('#lienzo').classList.add('trabaja'); dice('<b>Alma</b> está pensando cómo queda…'); boton();
+  try {
+    const previos = b && b.ajustes ? b.ajustes.map((a, i) => (i + 1) + '. ' + a.texto).join('\n') : 'ninguno';
+    const j = await pregunta('Eres Alma, la asistente de Spacio AM. Editas mapas de procesos: cómo funciona cada sistema, a dónde va la información y qué hace con ella. Juan te pide un cambio en español (puede venir dictado, con errores).\nDevuelve SOLO un objeto JSON, sin texto antes ni después:\n{"cambio": true o false, "resumen": "una frase corta en primera persona de lo que cambiaste, o la respuesta si fue una pregunta", "mapa": {el mapa completo}}\n' + ESQUEMA + '\n- Si Juan solo pregunta algo y no pide cambios, "cambio": false, responde en "resumen" y devuelve el mapa igual.\n\nAjustes anteriores de este borrador:\n' + previos + '\n\nMapa actual:\n' + JSON.stringify(antes) + '\n\nPedido de Juan: «' + texto + '»');
+    if (j.cambio === false) { aviso(String(j.resumen || 'Listo.').slice(0, 400), 8000); dice(''); limpiaCampo(); alma('listo'); return; }
+    const nuevo = sana(j.mapa, antes);
+    const d = diff(antes, nuevo); recien = new Set(d.mas.map(n => n.id)); movidos = new Set(d.cambia.map(n => n.id));
+    anota(id, texto, via, nuevo, String(j.resumen || 'Listo, el mapa cambió.').slice(0, 300), antes);
+    limpiaCampo(); alma('listo');
+  } catch (e) {
+    const c = e && e.code;
+    if (c === 'not_granted') { C.sample = null; anota(id, texto, via, null, 'Anotado. Sin permiso para preguntarle a Claude desde aquí, el mapa no se rehízo.'); limpiaCampo(); }
+    else aviso(c === 'rate_limited' ? 'Muchos seguidos. Espera un momento y vuelve a enviarlo; tu texto sigue en el campo.' : 'No pude rehacer el mapa. Tu comentario sigue en el campo: inténtalo otra vez.', 6000);
+    alma(null); dice('');
+  } finally { ocupado = false; $('#lienzo').classList.remove('trabaja'); boton(); }
+}
+function anota(id, texto, via, nuevo, resumen, antes) {
+  const b = BOR[id] || { ajustes: [], estado: 'borrador', baseVersion: (mapaBase(id) || {}).version || '' };
+  if (nuevo) { (HIST[id] = HIST[id] || []).push({ mapa: antes, n: b.ajustes.length }); if (HIST[id].length > 15) HIST[id].shift(); b.mapa = nuevo; }
+  else if (!b.mapa) b.mapa = mapaBase(id);
+  b.ajustes = [...(b.ajustes || []), { texto: texto.slice(0, 1500), via, cuando: ahora(), resumen }];
+  b.estado = 'borrador'; b.cuando = ahora(); BOR[id] = b; ver = 'prop';
+  guarda(id); pintaVista(true); aviso(resumen); dice('');
+}
+async function nuevoMapa(texto, via) {
+  if (!C.sample) { aviso('Para crear un mapa nuevo, abre la librería dentro de Claude.'); return; }
+  ocupado = true; alma('piensa'); dice('<b>Alma</b> está armando el mapa…'); boton();
+  try {
+    const j = await pregunta('Eres Alma, la asistente de Spacio AM (rentas cortas en CDMX: Epi para limpieza y pagos del equipo, el Hub, Alma por voz, Hospitable para reservas). Juan pide un mapa nuevo de un proceso o herramienta. Devuelve SOLO un objeto JSON:\n{"resumen": "una frase en primera persona", "mapa": {"id": "corto-con-guiones", "esfera": "Alma, Epi, Operación, Dinero, Plataforma u Otro", ...el resto del esquema}}\n' + ESQUEMA + '\n- Es una propuesta: marca TODOS los nodos y flechas con "propuesto": true. Entre 3 y 6 carriles.\n\nPedido de Juan: «' + texto + '»');
+    let m = sana(j.mapa, vacio(slug(j.mapa && (j.mapa.id || j.mapa.titulo)) || 'mapa-nuevo'));
+    let id = m.id; while (mapaBase(id) || BOR[id]) id += '-2'; m.id = id;
+    BOR[id] = { nuevo: true, mapa: m, ajustes: [{ texto, via, cuando: ahora(), resumen: String(j.resumen || 'Armé el mapa.').slice(0, 300) }], estado: 'borrador', baseVersion: '', cuando: ahora() };
+    guarda(id); lsSet('campo:lib', null); $('#campo').value = ''; alma('listo'); recien = new Set(m.nodos.map(n => n.id)); ir(id); aviso(BOR[id].ajustes[0].resumen);
+  } catch (e) { aviso(e && e.code === 'rate_limited' ? 'Muchos seguidos. Espera un momento.' : 'No pude armar el mapa. Tu pedido sigue en el campo.'); alma(null); }
+  finally { ocupado = false; dice(''); boton(); }
+}
+function limpiaCampo() { $('#campo').value = ''; lsSet('campo:' + (vista || 'lib'), null); boton(); }
+
+/* ── Implementar: le llega a Claude lo que cambió, en orden; el mapa completo queda en la base ── */
+function mensaje(id) {
+  const b = BOR[id], base = mapaBase(id) || vacio(id), m = b.mapa, d = diff(base, m), L = [];
+  L.push((b.nuevo ? 'Mapa nuevo para implementar: «' : 'Implementar los ajustes del mapa «') + m.titulo + '» (id ' + id + (base.version ? ', versión ' + base.version : '') + ').');
+  L.push('', 'Lo que pidió Juan, en orden:'); b.ajustes.forEach((a, i) => L.push((i + 1) + '. ' + a.texto + (a.resumen ? ' → ' + a.resumen : '')));
+  L.push('', 'Cambios en el mapa:');
+  if (d.orden) L.push('Orden de etapas: ' + d.orden);
+  d.mas.forEach(n => L.push('+ ' + n.etiqueta + ' (' + TIPOS[n.tipo] + ', en ' + ((m.carriles.find(c => c.id === n.carril) || {}).nombre || n.carril) + ')' + (n.detalle ? ': ' + n.detalle : '')));
+  d.menos.forEach(n => L.push('− ' + n.etiqueta));
+  d.cambia.forEach(n => L.push('~ ' + n.etiqueta));
+  d.fmas.forEach(t => L.push('+ flecha ' + t)); d.fmenos.forEach(t => L.push('− flecha ' + t));
+  L.push('', 'El mapa propuesto completo está en la base del artifact: borradores/' + id + ' (campo mapa). Implementa en el sistema lo que haga falta, actualiza mapas.json con versión nueva y borra ese borrador.');
+  let s = L.join('\n'); while (new Blob([s]).size > 3900) s = s.slice(0, -120); return s;
+}
+async function implementar() {
+  const id = vista, b = BOR[id]; if (!b) return;
+  if (!C.com) { aviso('Aquí no llega a Claude: ábrelo dentro de Claude para implementar. Tu borrador queda guardado.', 6000); return; }
+  const btn = $('#implementar'); btn.disabled = true;
+  try {
+    const anc = await C.com.anchorFor($('#lienzo')); const s = await C.com.canSendToClaude(); const txt = mensaje(id);
+    if (s === 'available') await C.com.sendToClaude({ anchor: anc, text: txt }); else await C.com.create({ anchor: anc, text: txt });
+    b.estado = 'enviado'; b.enviado = ahora(); b.cuando = ahora(); guarda(id); pintaVista();
+    aviso(s === 'available' ? 'Le llegó a Claude con todos tus ajustes. El borrador se queda hasta que esté implementado.' : 'Quedó como comentario en el mapa; Claude lo verá al revisar.', 6500);
+  } catch (e) {
+    const c = e && e.code;
+    aviso(c === 'consent_required' ? 'Falta tu permiso para comentar desde la página. El borrador sigue guardado.' : c === 'rate_limited' ? 'Espera un momento y vuelve a tocar Implementar.' : c === 'forbidden' || c === 'not_granted' ? 'Con este acceso no se puede enviar. El borrador sigue guardado.' : 'No se pudo enviar. El borrador sigue guardado: inténtalo otra vez.', 6500);
+  } finally { btn.disabled = false; }
+}
+
+/* ── Eventos ── */
+function boton() { $('#enviar').disabled = ocupado || !$('#campo').value.trim(); $('#campo').disabled = ocupado; }
+$('#campo').addEventListener('input', () => { lsSet('campo:' + (vista || 'lib'), $('#campo').value); boton(); });
+$('#barra').addEventListener('submit', ev => { ev.preventDefault(); ajustar($('#campo').value, 'texto'); });
+$('#volver').addEventListener('click', () => ir(''));
+$('#busca').addEventListener('input', pintaLib);
+$('#esferas').addEventListener('click', ev => { const b = ev.target.closest('[data-esfera]'); if (b) { esfera = b.dataset.esfera; pintaLib(); } });
+$('#grid').addEventListener('click', ev => { const b = ev.target.closest('[data-abre]'); if (b) ir(b.dataset.abre); });
+$('#seg').addEventListener('click', ev => { const b = ev.target.closest('[data-ver]'); if (b) { ver = b.dataset.ver; pintaVista(); } });
+function eligeNodo(ev) { const g = ev.target.closest('.nodo'); if (!g) { if (sel) { sel = null; pintaVista(); } return; } sel = sel === g.dataset.id ? null : g.dataset.id; pintaVista(); }
+$('#lienzo').addEventListener('click', eligeNodo);
+$('#lienzo').addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.closest('.nodo')) { ev.preventDefault(); eligeNodo(ev); } });
+$('#panel').addEventListener('click', ev => {
+  const m = actual(vista), n = m && m.nodos.find(x => x.id === sel);
+  if (ev.target.id === 'cerrarP') { sel = null; pintaVista(); }
+  if (ev.target.id === 'ajustaP' && n) { $('#campo').value = 'En «' + n.etiqueta + '», '; $('#campo').focus(); boton(); }
+  if (ev.target.id === 'quitaP' && n) { const antes = actual(vista), nuevo = { ...antes, nodos: antes.nodos.filter(x => x.id !== n.id), flechas: antes.flechas.filter(f => f.de !== n.id && f.a !== n.id) }; sel = null; anota(vista, 'Quitar «' + n.etiqueta + '» del mapa', 'toque', nuevo, 'Quité «' + n.etiqueta + '» y sus flechas.', antes); }
+});
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && sel) { sel = null; pintaVista(); } });
+$('#verLista').addEventListener('click', ev => { const l = $('#lista'); l.hidden = !l.hidden; ev.currentTarget.setAttribute('aria-expanded', !l.hidden); ev.currentTarget.textContent = l.hidden ? 'Ver' : 'Ocultar'; });
+$('#deshacer').addEventListener('click', () => { const h = HIST[vista], b = BOR[vista]; if (!h || !h.length || !b) return; const p = h.pop(); b.mapa = p.mapa; b.ajustes = b.ajustes.slice(0, p.n); b.cuando = ahora(); b.estado = 'borrador'; if (!b.ajustes.length) { delete BOR[vista]; delete HIST[vista]; } recien.clear(); guarda(vista); pintaVista(); aviso('Deshice el último ajuste.'); });
+$('#descartar').addEventListener('click', ev => {
+  const btn = ev.currentTarget; if (btn.dataset.seguro !== '1') { btn.dataset.seguro = '1'; btn.textContent = '¿Seguro? Toca otra vez'; setTimeout(() => { btn.dataset.seguro = ''; btn.textContent = 'Descartar'; }, 3500); return; }
+  btn.dataset.seguro = ''; btn.textContent = 'Descartar'; const id = vista, nuevo = BOR[id] && BOR[id].nuevo; delete BOR[id]; delete HIST[id]; guarda(id); if (nuevo) ir(''); else pintaVista(); aviso('Borrador descartado.');
+});
+$('#implementar').addEventListener('click', implementar);
+new ResizeObserver(() => { const h = $('#pie').offsetHeight + 24; $('#lib').style.paddingBottom = $('#vista').style.paddingBottom = h + 'px'; }).observe($('#pie'));
+let rz; new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(() => { if (vista) pintaVista(true); }, 120); }).observe($('#lienzo'));
+
+/* Micrófono: dictado de Claude. Al terminar de hablar, el ajuste se aplica solo y el mapa se rehace. */
+let voz = '', oye = false;
+$('#mic').addEventListener('click', () => {
+  if (!C.dic || ocupado) return;
+  if (oye) { C.dic.stop().catch(() => {}); return; }
+  voz = ''; const p = C.dic.start({ language: 'es' });
+  p.catch(e => { const c = e && e.code; if (c === 'not_granted') { $('#mic').hidden = true; aviso('Sin permiso para el micrófono: escribe tu comentario.'); } else if (c !== 'stopped' && c !== 'dismissed') aviso('No pude abrir el micrófono.'); });
+});
+function conDictado(d) {
+  C.dic = d; $('#mic').hidden = false;
+  d.onPartial(({ text }) => { if (text) dice('<b>Te escucho:</b> ' + esc(voz + ' ' + text)); });
+  d.onFinal(({ text }) => { voz = (voz + ' ' + text).trim(); dice('<b>Te escucho:</b> ' + esc(voz)); });
+  d.onState(({ state }) => {
+    oye = state !== 'idle'; $('#barra').classList.toggle('oye', oye); $('#mic').setAttribute('aria-label', oye ? 'Dejar de escuchar' : 'Decirlo con la voz'); alma(oye ? 'oye' : null);
+    if (!oye) { const t = (($('#campo').value.trim() ? $('#campo').value.trim() + ' ' : '') + voz).trim(); voz = ''; dice(''); if (t) { $('#campo').value = t; ajustar(t, 'voz'); } }
+  });
+}
+
+/* ── Arranque ── */
+Object.keys(localStorage || {}).forEach(k => { if (k.startsWith(LS + 'b:')) { const v = lsGet(k.slice(LS.length)); if (v) BOR[k.slice(LS.length + 2)] = v; } });
+fetch('mapas.json').then(r => r.json()).then(j => { BASE = (j.mapas || []).map(m => { try { return sana(m, { id: m.id, version: m.version }); } catch (e) { return null; } }).filter(Boolean); revisaImplementados(); ruta(); })
+  .catch(() => { $('#grid').innerHTML = '<p class="vacio">No pude cargar los mapas. Recarga la página.</p>'; });
+const t0 = Date.now();
+(function conecta() {
+  if (!(window.claude && window.claude.use)) { if (Date.now() - t0 < 10000) setTimeout(conecta, 200); return; }
+  claude.use('db').then(db => { if (db) conBase(db); }).catch(() => {});
+  claude.use('comments').then(c => { C.com = c; }).catch(() => {});
+  claude.use('dictation').then(d => { if (d) conDictado(d); }).catch(() => {});
+  claude.use('sample').then(s => { C.sample = s; }).catch(() => {});
+})();
+}
+</script>
+</body>
+</html>

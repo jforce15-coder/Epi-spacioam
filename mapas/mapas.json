@@ -1,0 +1,2193 @@
+{
+ "mapas": [
+  {
+   "id": "alma-conversacion",
+   "version": "2026-12-06.1",
+   "titulo": "Una conversación con Alma",
+   "esfera": "Alma",
+   "resumen": "Desde que la despiertas hasta que contesta y recuerda: qué la escucha, qué cerebro piensa, qué herramientas usa y qué se guarda. Es el mapa base para mejorar a Alma.",
+   "carriles": [
+    {
+     "id": "entrar",
+     "nombre": "Despertar"
+    },
+    {
+     "id": "escuchar",
+     "nombre": "Escuchar"
+    },
+    {
+     "id": "pensar",
+     "nombre": "Pensar"
+    },
+    {
+     "id": "actuar",
+     "nombre": "Actuar"
+    },
+    {
+     "id": "hablar",
+     "nombre": "Hablar"
+    },
+    {
+     "id": "recordar",
+     "nombre": "Recordar"
+    }
+   ],
+   "nodos": [
+    {
+     "id": "puertas",
+     "carril": "entrar",
+     "orden": 1,
+     "etiqueta": "Roca, anillo o «Alma»",
+     "tipo": "entrada",
+     "detalle": "Deslizar el botón al centro, tres toques a la roca o al anillo, la palabra «Alma» en la app, una llamada o WhatsApp.",
+     "donde": "Hub js/alma-voz.js, js/sa-nav.js; app alma-app"
+    },
+    {
+     "id": "firma",
+     "carril": "entrar",
+     "orden": 2,
+     "etiqueta": "URL firmada",
+     "tipo": "herramienta",
+     "detalle": "El Hub entrega una URL firmada y la ficha mientras el dedo todavía arrastra, para que conecte rápido.",
+     "donde": "Hub voz.js vozWeb / vozFirma"
+    },
+    {
+     "id": "agente-el",
+     "carril": "escuchar",
+     "orden": 1,
+     "etiqueta": "Agente de ElevenLabs",
+     "tipo": "externo",
+     "detalle": "Hace la voz a texto, detecta cuándo terminaste de hablar (paciente) y deja interrumpir.",
+     "donde": "ElevenLabs Conversational AI; voz.js:735"
+    },
+    {
+     "id": "dictado",
+     "carril": "escuchar",
+     "orden": 2,
+     "etiqueta": "Dictado del iPhone",
+     "tipo": "entrada",
+     "detalle": "En voz local, el iPhone transcribe gratis; Duplex A corta en menos de 300 ms si la interrumpes.",
+     "donde": "alma-app; vozhibrida.js, vozfluida.js"
+    },
+    {
+     "id": "ficha",
+     "carril": "entrar",
+     "orden": 3,
+     "etiqueta": "Ficha de quien llama",
+     "tipo": "memoria",
+     "detalle": "Quién eres, reglas, A la mano, la plática de hoy, memoria fresca y permisos: entra como {{quien_llama}}.",
+     "donde": "voz.js vozWebInicio_ / vozInicio_"
+    },
+    {
+     "id": "prompt",
+     "carril": "entrar",
+     "orden": 4,
+     "etiqueta": "Prompt de Alma",
+     "tipo": "dato",
+     "detalle": "Se arma con el playbook de Alma, su persona y las mejoras aprobadas; se sube a ElevenLabs cada 30 min.",
+     "donde": "voz.js vozPromptCompleto_, playbooks/alma.json"
+    },
+    {
+     "id": "llm-voz",
+     "carril": "pensar",
+     "orden": 1,
+     "etiqueta": "gpt-4.1-mini (voz)",
+     "tipo": "cerebro",
+     "detalle": "El modelo del agente de voz: lleva la plática y casi todo lo manda a «secretaria».",
+     "donde": "docs/specs/modelo-de-alma.md"
+    },
+    {
+     "id": "atajos",
+     "carril": "pensar",
+     "orden": 2,
+     "etiqueta": "Atajos sin IA",
+     "tipo": "decision",
+     "detalle": "Antes de gastar un modelo: Maricarmen, temas, recetas, respuestas instantáneas, música, A la mano.",
+     "donde": "voz.js:1060-1085, recetas.js, instantaneas.js"
+    },
+    {
+     "id": "haiku",
+     "carril": "pensar",
+     "orden": 3,
+     "etiqueta": "Claude Haiku (rápido)",
+     "tipo": "cerebro",
+     "detalle": "Modo búsqueda: solo lee, contesta en segundos.",
+     "donde": "rapido.js:47"
+    },
+    {
+     "id": "sonnet",
+     "carril": "pensar",
+     "orden": 4,
+     "etiqueta": "Claude Sonnet (redactor)",
+     "tipo": "cerebro",
+     "detalle": "El ciclo con herramientas, hasta 8 vueltas, para lo que hay que hacer.",
+     "donde": "agente.js:1367, Código.js:77"
+    },
+    {
+     "id": "escalera",
+     "carril": "pensar",
+     "orden": 5,
+     "etiqueta": "Escalera de cerebros",
+     "tipo": "decision",
+     "detalle": "Anthropic directo, luego el mismo Claude en Vertex, luego cola con aviso honesto.",
+     "donde": "ia.js:143 iaMensajes_"
+    },
+    {
+     "id": "herramientas",
+     "carril": "actuar",
+     "orden": 1,
+     "etiqueta": "Herramientas del Hub",
+     "tipo": "herramienta",
+     "detalle": "Más de 60: Hospitable, Epi, Calendar, WhatsApp, correo, propiedades, Grow, música, casa.",
+     "donde": "agente.js:270-440"
+    },
+    {
+     "id": "confirmar",
+     "carril": "actuar",
+     "orden": 2,
+     "etiqueta": "Tu sí antes de enviar",
+     "tipo": "persona",
+     "detalle": "Lo que sale hacia otra persona espera tu confirmación (enviar_confirmado).",
+     "donde": "voz.js enviar_confirmado"
+    },
+    {
+     "id": "sistemas",
+     "carril": "actuar",
+     "orden": 3,
+     "etiqueta": "Hospitable, Epi, Google",
+     "tipo": "externo",
+     "detalle": "Donde de verdad pasan las cosas: reservas, rutas, agenda, mensajes.",
+     "donde": ""
+    },
+    {
+     "id": "espera",
+     "carril": "hablar",
+     "orden": 1,
+     "etiqueta": "Mientras piensa",
+     "tipo": "salida",
+     "detalle": "«Déjame revisar…», sonido de tecleo, música de espera a los 2.5 s; si pasa de 15 s sigue en segundo plano.",
+     "donde": "voz.js:563-589, alma-voz.js:121-150"
+    },
+    {
+     "id": "voz",
+     "carril": "hablar",
+     "orden": 2,
+     "etiqueta": "Voz de Alma",
+     "tipo": "salida",
+     "detalle": "ElevenLabs en llamada; flash v2.5 en modo calle; Kokoro en el iPhone si se acaba el crédito.",
+     "donde": "calle.js, vozlocal.js"
+    },
+    {
+     "id": "roca",
+     "carril": "hablar",
+     "orden": 3,
+     "etiqueta": "Roca: escucha, piensa, habla",
+     "tipo": "salida",
+     "detalle": "La roca cambia de estado y de halo según quién habla.",
+     "donde": "alma-voz.js:398"
+    },
+    {
+     "id": "chat",
+     "carril": "recordar",
+     "orden": 1,
+     "etiqueta": "Chat único por persona",
+     "tipo": "memoria",
+     "detalle": "Hub, app, WhatsApp y llamadas en una sola conversación; entran las últimas 6 h.",
+     "donde": "Hoja ALMA_OPERATIVO; Código.js opGuardar_"
+    },
+    {
+     "id": "fresca",
+     "carril": "recordar",
+     "orden": 2,
+     "etiqueta": "Memoria fresca",
+     "tipo": "memoria",
+     "detalle": "Las últimas 5 llamadas y personas verificadas, escrita al colgar.",
+     "donde": "voz.js vozPostCall_ → MF_<correo>"
+    },
+    {
+     "id": "cerebro-bq",
+     "carril": "recordar",
+     "orden": 3,
+     "etiqueta": "Cerebro de Alma",
+     "tipo": "memoria",
+     "detalle": "Búsqueda por significado en todo lo que sabe, sincronizado cada 15 min.",
+     "donde": "BigQuery alma_cerebro + Vertex embeddings; cerebro.js"
+    },
+    {
+     "id": "uso",
+     "carril": "recordar",
+     "orden": 4,
+     "etiqueta": "Consumo de IA",
+     "tipo": "dato",
+     "detalle": "Cada llamada a Claude y los minutos de ElevenLabs.",
+     "donde": "Hoja IA_USO; registrarUso_"
+    }
+   ],
+   "flechas": [
+    {
+     "de": "puertas",
+     "a": "firma",
+     "etiqueta": "pide conexión",
+     "tipo": "flujo"
+    },
+    {
+     "de": "firma",
+     "a": "agente-el",
+     "etiqueta": "abre websocket",
+     "tipo": "flujo"
+    },
+    {
+     "de": "puertas",
+     "a": "dictado",
+     "etiqueta": "en la app",
+     "tipo": "flujo"
+    },
+    {
+     "de": "agente-el",
+     "a": "llm-voz",
+     "etiqueta": "tu frase en texto",
+     "tipo": "flujo"
+    },
+    {
+     "de": "dictado",
+     "a": "atajos",
+     "etiqueta": "frase local",
+     "tipo": "flujo"
+    },
+    {
+     "de": "ficha",
+     "a": "llm-voz",
+     "etiqueta": "contexto",
+     "tipo": "flujo"
+    },
+    {
+     "de": "prompt",
+     "a": "llm-voz",
+     "etiqueta": "instrucciones",
+     "tipo": "fondo"
+    },
+    {
+     "de": "llm-voz",
+     "a": "atajos",
+     "etiqueta": "llama a secretaria",
+     "tipo": "flujo"
+    },
+    {
+     "de": "atajos",
+     "a": "haiku",
+     "etiqueta": "si es pregunta",
+     "tipo": "flujo"
+    },
+    {
+     "de": "atajos",
+     "a": "sonnet",
+     "etiqueta": "si hay que hacer",
+     "tipo": "flujo"
+    },
+    {
+     "de": "sonnet",
+     "a": "escalera",
+     "etiqueta": "cada llamada",
+     "tipo": "flujo"
+    },
+    {
+     "de": "haiku",
+     "a": "escalera",
+     "etiqueta": "cada llamada",
+     "tipo": "flujo"
+    },
+    {
+     "de": "sonnet",
+     "a": "herramientas",
+     "etiqueta": "usa",
+     "tipo": "flujo"
+    },
+    {
+     "de": "herramientas",
+     "a": "confirmar",
+     "etiqueta": "antes de enviar",
+     "tipo": "flujo"
+    },
+    {
+     "de": "herramientas",
+     "a": "sistemas",
+     "etiqueta": "lee y escribe",
+     "tipo": "flujo"
+    },
+    {
+     "de": "confirmar",
+     "a": "sistemas",
+     "etiqueta": "con tu sí",
+     "tipo": "flujo"
+    },
+    {
+     "de": "llm-voz",
+     "a": "espera",
+     "etiqueta": "si tarda",
+     "tipo": "flujo"
+    },
+    {
+     "de": "herramientas",
+     "a": "voz",
+     "etiqueta": "resultado",
+     "tipo": "flujo"
+    },
+    {
+     "de": "llm-voz",
+     "a": "voz",
+     "etiqueta": "respuesta",
+     "tipo": "flujo"
+    },
+    {
+     "de": "voz",
+     "a": "roca",
+     "etiqueta": "estado",
+     "tipo": "flujo"
+    },
+    {
+     "de": "voz",
+     "a": "chat",
+     "etiqueta": "guarda la plática",
+     "tipo": "fondo"
+    },
+    {
+     "de": "agente-el",
+     "a": "fresca",
+     "etiqueta": "al colgar",
+     "tipo": "fondo"
+    },
+    {
+     "de": "chat",
+     "a": "cerebro-bq",
+     "etiqueta": "cada 15 min",
+     "tipo": "fondo"
+    },
+    {
+     "de": "escalera",
+     "a": "uso",
+     "etiqueta": "registra",
+     "tipo": "fondo"
+    },
+    {
+     "de": "fresca",
+     "a": "ficha",
+     "etiqueta": "próxima llamada",
+     "tipo": "fondo"
+    },
+    {
+     "de": "cerebro-bq",
+     "a": "sonnet",
+     "etiqueta": "busca recuerdos",
+     "tipo": "flujo"
+    }
+   ]
+  },
+  {
+   "id": "alma-huespedes",
+   "version": "2026-12-06.1",
+   "titulo": "Alma contesta a huéspedes",
+   "esfera": "Alma",
+   "resumen": "Cómo un mensaje de huésped en Hospitable se clasifica, se redacta, se revisa y se envía o pasa al equipo.",
+   "carriles": [
+    {
+     "id": "llega",
+     "nombre": "Llega"
+    },
+    {
+     "id": "ordena",
+     "nombre": "Ordenar"
+    },
+    {
+     "id": "piensa",
+     "nombre": "Pensar"
+    },
+    {
+     "id": "revisa",
+     "nombre": "Revisar"
+    },
+    {
+     "id": "sale",
+     "nombre": "Salir"
+    }
+   ],
+   "nodos": [
+    {
+     "id": "msg",
+     "carril": "llega",
+     "orden": 1,
+     "etiqueta": "Mensaje del huésped",
+     "tipo": "entrada",
+     "detalle": "Airbnb o Booking, a través de Hospitable.",
+     "donde": ""
+    },
+    {
+     "id": "hook",
+     "carril": "llega",
+     "orden": 2,
+     "etiqueta": "Webhook de Hospitable",
+     "tipo": "externo",
+     "detalle": "Hospitable avisa al Hub de cada mensaje nuevo.",
+     "donde": "Hub Código.js:150+"
+    },
+    {
+     "id": "dedupe",
+     "carril": "ordena",
+     "orden": 1,
+     "etiqueta": "Quitar repetidos",
+     "tipo": "proceso",
+     "detalle": "Si ya lo vio, no lo vuelve a procesar.",
+     "donde": "Código.js:150-205"
+    },
+    {
+     "id": "cola",
+     "carril": "ordena",
+     "orden": 2,
+     "etiqueta": "Bandeja y cola",
+     "tipo": "dato",
+     "detalle": "El mensaje queda en ALMA_COLA para trabajarlo en orden.",
+     "donde": "ALMA_COLA"
+    },
+    {
+     "id": "bandeja-job",
+     "carril": "ordena",
+     "orden": 3,
+     "etiqueta": "Bandeja cada 5 min",
+     "tipo": "herramienta",
+     "detalle": "Un trabajo en Cloud Run lee Hospitable por si se perdió un webhook.",
+     "donde": "trabajos/hospitable-bandeja"
+    },
+    {
+     "id": "clasif",
+     "carril": "piensa",
+     "orden": 1,
+     "etiqueta": "Clasificador Haiku",
+     "tipo": "cerebro",
+     "detalle": "Decide qué es: pregunta, problema, urgente, solo gracias.",
+     "donde": "Código.js:2148"
+    },
+    {
+     "id": "redactor",
+     "carril": "piensa",
+     "orden": 2,
+     "etiqueta": "Redactor Sonnet",
+     "tipo": "cerebro",
+     "detalle": "Escribe la respuesta con lo que sabe de la propiedad y la reserva.",
+     "donde": "Código.js:2194"
+    },
+    {
+     "id": "memprop",
+     "carril": "piensa",
+     "orden": 3,
+     "etiqueta": "Memoria de la propiedad",
+     "tipo": "memoria",
+     "detalle": "Lo que el equipo ha contado de cada departamento.",
+     "donde": "ALMA_MEMORIA_PROP; memoria.js"
+    },
+    {
+     "id": "verif",
+     "carril": "revisa",
+     "orden": 1,
+     "etiqueta": "Verificador Haiku",
+     "tipo": "cerebro",
+     "detalle": "Revisa que la respuesta sea correcta y segura antes de mandarla.",
+     "donde": "Código.js:2323"
+    },
+    {
+     "id": "escala",
+     "carril": "revisa",
+     "orden": 2,
+     "etiqueta": "¿Pasa al equipo?",
+     "tipo": "decision",
+     "detalle": "Si no está seguro o es delicado, no envía: escala.",
+     "donde": ""
+    },
+    {
+     "id": "envia",
+     "carril": "sale",
+     "orden": 1,
+     "etiqueta": "Enviar al huésped",
+     "tipo": "salida",
+     "detalle": "Se manda por Hospitable.",
+     "donde": ""
+    },
+    {
+     "id": "equipo",
+     "carril": "sale",
+     "orden": 2,
+     "etiqueta": "Equipo de Spacio AM",
+     "tipo": "persona",
+     "detalle": "Recibe el caso con el borrador listo.",
+     "donde": ""
+    }
+   ],
+   "flechas": [
+    {
+     "de": "msg",
+     "a": "hook",
+     "etiqueta": "llega",
+     "tipo": "flujo"
+    },
+    {
+     "de": "hook",
+     "a": "dedupe",
+     "etiqueta": "avisa",
+     "tipo": "flujo"
+    },
+    {
+     "de": "bandeja-job",
+     "a": "dedupe",
+     "etiqueta": "respaldo",
+     "tipo": "fondo"
+    },
+    {
+     "de": "dedupe",
+     "a": "cola",
+     "etiqueta": "forma",
+     "tipo": "flujo"
+    },
+    {
+     "de": "cola",
+     "a": "clasif",
+     "etiqueta": "toma uno",
+     "tipo": "flujo"
+    },
+    {
+     "de": "clasif",
+     "a": "redactor",
+     "etiqueta": "qué responder",
+     "tipo": "flujo"
+    },
+    {
+     "de": "memprop",
+     "a": "redactor",
+     "etiqueta": "contexto",
+     "tipo": "flujo"
+    },
+    {
+     "de": "redactor",
+     "a": "verif",
+     "etiqueta": "borrador",
+     "tipo": "flujo"
+    },
+    {
+     "de": "verif",
+     "a": "escala",
+     "etiqueta": "resultado",
+     "tipo": "flujo"
+    },
+    {
+     "de": "escala",
+     "a": "envia",
+     "etiqueta": "si está bien",
+     "tipo": "flujo"
+    },
+    {
+     "de": "escala",
+     "a": "equipo",
+     "etiqueta": "si duda",
+     "tipo": "flujo"
+    }
+   ]
+  },
+  {
+   "id": "epi-salida-limpieza",
+   "version": "2026-12-06.1",
+   "titulo": "De una salida a la limpieza",
+   "esfera": "Operación",
+   "resumen": "Cómo una reserva en Hospitable se vuelve una limpieza asignada, con red de seguridad para que ninguna salida se quede sin limpiar, y cómo vuelve el reporte con fotos.",
+   "carriles": [
+    {
+     "id": "reservas",
+     "nombre": "Reservas"
+    },
+    {
+     "id": "programa",
+     "nombre": "Programar"
+    },
+    {
+     "id": "red",
+     "nombre": "Red de salidas"
+    },
+    {
+     "id": "equipo",
+     "nombre": "Equipo"
+    },
+    {
+     "id": "reporte",
+     "nombre": "Reporte"
+    }
+   ],
+   "nodos": [
+    {
+     "id": "hosp",
+     "carril": "reservas",
+     "orden": 1,
+     "etiqueta": "Hospitable",
+     "tipo": "externo",
+     "detalle": "Reservas y propiedades por la API v2.",
+     "donde": "public.api.hospitable.com/v2"
+    },
+    {
+     "id": "sync",
+     "carril": "reservas",
+     "orden": 2,
+     "etiqueta": "Sync de reservas",
+     "tipo": "herramienta",
+     "detalle": "Lee 120 días hacia atrás, rechaza lecturas parciales o caídas raras.",
+     "donde": "Epi Código.js:2322 syncReservas"
+    },
+    {
+     "id": "config",
+     "carril": "reservas",
+     "orden": 3,
+     "etiqueta": "Hoja Spacio AM DB",
+     "tipo": "dato",
+     "detalle": "Config reservas, Programacion, Reportes, Bitacora.",
+     "donde": "SPREADSHEET_ID"
+    },
+    {
+     "id": "motor",
+     "carril": "programa",
+     "orden": 1,
+     "etiqueta": "Motor de programación",
+     "tipo": "proceso",
+     "detalle": "Convierte salidas en limpiezas y las reparte (11 a 15 h, por edificio, calificación de 5 semanas).",
+     "donde": "sched-engine.js"
+    },
+    {
+     "id": "cron18",
+     "carril": "programa",
+     "orden": 2,
+     "etiqueta": "Programar a las 18:00",
+     "tipo": "herramienta",
+     "detalle": "Programa 3 días, manda la ruta de mañana y el aviso del día +3.",
+     "donde": "trasladocorte.js cronProgramar18"
+    },
+    {
+     "id": "cron06",
+     "carril": "programa",
+     "orden": 3,
+     "etiqueta": "Revisar a las 06:00",
+     "tipo": "herramienta",
+     "detalle": "Reservas nuevas y cancela limpiezas huérfanas.",
+     "donde": "cronRevisar06"
+    },
+    {
+     "id": "redsal",
+     "carril": "red",
+     "orden": 1,
+     "etiqueta": "Red de salidas",
+     "tipo": "decision",
+     "detalle": "Cada salida del día: ¿tiene limpieza confirmada y persona? Si no, crea una tentativa.",
+     "donde": "redsalidas.js:179"
+    },
+    {
+     "id": "avisoadm",
+     "carril": "red",
+     "orden": 2,
+     "etiqueta": "Correo a admins",
+     "tipo": "salida",
+     "detalle": "Avisa a los admins y queda en Bitacora.",
+     "donde": "redAvisarCorreo_ → notify"
+    },
+    {
+     "id": "pend",
+     "carril": "red",
+     "orden": 3,
+     "etiqueta": "Pendientes del Hub",
+     "tipo": "salida",
+     "detalle": "Tarjeta «Necesita tu sí» a las 7:00 y 19:00.",
+     "donde": "Hub → acción redSalidas"
+    },
+    {
+     "id": "ruta",
+     "carril": "equipo",
+     "orden": 1,
+     "etiqueta": "Ruta en Epi",
+     "tipo": "persona",
+     "detalle": "La persona ve su ruta; puede compartirla por WhatsApp o pedir intercambio.",
+     "donde": "app.jsx VendorSchedule"
+    },
+    {
+     "id": "correo",
+     "carril": "equipo",
+     "orden": 2,
+     "etiqueta": "Correo de ruta",
+     "tipo": "salida",
+     "detalle": "Ruta del día siguiente por correo desde hola@.",
+     "donde": "notificarDia_"
+    },
+    {
+     "id": "form",
+     "carril": "reporte",
+     "orden": 1,
+     "etiqueta": "Formulario de limpieza",
+     "tipo": "entrada",
+     "detalle": "Con foto obligatoria de insumos de cortesía.",
+     "donde": "app.jsx:5420 LimpiezaTradForm"
+    },
+    {
+     "id": "fotos",
+     "carril": "reporte",
+     "orden": 2,
+     "etiqueta": "Fotos en Drive",
+     "tipo": "dato",
+     "detalle": "Cada foto se sube y regresa su liga.",
+     "donde": "Código.js:978 uploadFile"
+    },
+    {
+     "id": "guardar",
+     "carril": "reporte",
+     "orden": 3,
+     "etiqueta": "Guardar reporte",
+     "tipo": "proceso",
+     "detalle": "Primero sin fotos, luego fotos, luego final; si falla, cola de reintento.",
+     "donde": "app.jsx:1832 saveReportFull"
+    },
+    {
+     "id": "alerta13",
+     "carril": "reporte",
+     "orden": 4,
+     "etiqueta": "Alerta 13:00",
+     "tipo": "herramienta",
+     "detalle": "Avisa de formularios que faltan.",
+     "donde": "cronAlertaLimpiezas13"
+    }
+   ],
+   "flechas": [
+    {
+     "de": "hosp",
+     "a": "sync",
+     "etiqueta": "lee cada 3 h",
+     "tipo": "flujo"
+    },
+    {
+     "de": "sync",
+     "a": "config",
+     "etiqueta": "escribe reservas",
+     "tipo": "flujo"
+    },
+    {
+     "de": "config",
+     "a": "motor",
+     "etiqueta": "salidas",
+     "tipo": "flujo"
+    },
+    {
+     "de": "cron18",
+     "a": "motor",
+     "etiqueta": "corre",
+     "tipo": "fondo"
+    },
+    {
+     "de": "cron06",
+     "a": "motor",
+     "etiqueta": "revisa",
+     "tipo": "fondo"
+    },
+    {
+     "de": "motor",
+     "a": "config",
+     "etiqueta": "guarda Programacion",
+     "tipo": "flujo"
+    },
+    {
+     "de": "motor",
+     "a": "redsal",
+     "etiqueta": "limpiezas del día",
+     "tipo": "flujo"
+    },
+    {
+     "de": "redsal",
+     "a": "avisoadm",
+     "etiqueta": "si falta alguien",
+     "tipo": "flujo"
+    },
+    {
+     "de": "redsal",
+     "a": "pend",
+     "etiqueta": "7:00 y 19:00",
+     "tipo": "fondo"
+    },
+    {
+     "de": "motor",
+     "a": "ruta",
+     "etiqueta": "asigna",
+     "tipo": "flujo"
+    },
+    {
+     "de": "cron18",
+     "a": "correo",
+     "etiqueta": "envía",
+     "tipo": "flujo"
+    },
+    {
+     "de": "ruta",
+     "a": "form",
+     "etiqueta": "al terminar",
+     "tipo": "flujo"
+    },
+    {
+     "de": "form",
+     "a": "fotos",
+     "etiqueta": "sube",
+     "tipo": "flujo"
+    },
+    {
+     "de": "fotos",
+     "a": "guardar",
+     "etiqueta": "ligas",
+     "tipo": "flujo"
+    },
+    {
+     "de": "guardar",
+     "a": "config",
+     "etiqueta": "fila en Reportes",
+     "tipo": "flujo"
+    },
+    {
+     "de": "alerta13",
+     "a": "form",
+     "etiqueta": "recuerda",
+     "tipo": "fondo"
+    }
+   ]
+  },
+  {
+   "id": "epi-pagos",
+   "version": "2026-12-06.1",
+   "titulo": "Pago en lote y adelantos",
+   "esfera": "Dinero",
+   "resumen": "Cómo se pagan los reportes de la semana, se hacen los comprobantes y se descuentan los adelantos, con candados para no perder nada.",
+   "carriles": [
+    {
+     "id": "pide",
+     "nombre": "Pedir"
+    },
+    {
+     "id": "aprueba",
+     "nombre": "Aprobar"
+    },
+    {
+     "id": "paga",
+     "nombre": "Pagar"
+    },
+    {
+     "id": "guarda",
+     "nombre": "Guardar"
+    },
+    {
+     "id": "avisa",
+     "nombre": "Avisar"
+    }
+   ],
+   "nodos": [
+    {
+     "id": "adel",
+     "carril": "pide",
+     "orden": 1,
+     "etiqueta": "Pedir adelanto",
+     "tipo": "persona",
+     "detalle": "La persona del equipo lo pide desde Pagos.",
+     "donde": "app.jsx:20790 AdvanceRequest"
+    },
+    {
+     "id": "reportes",
+     "carril": "pide",
+     "orden": 2,
+     "etiqueta": "Reportes de la semana",
+     "tipo": "dato",
+     "detalle": "Trabajos hechos, listos para pagar.",
+     "donde": ""
+    },
+    {
+     "id": "firma",
+     "carril": "aprueba",
+     "orden": 1,
+     "etiqueta": "Contrato en Docs",
+     "tipo": "externo",
+     "detalle": "Se genera y firma en docs.spacioam.com.",
+     "donde": "app.jsx:20512"
+    },
+    {
+     "id": "deposito",
+     "carril": "aprueba",
+     "orden": 2,
+     "etiqueta": "Registrar depósito",
+     "tipo": "persona",
+     "detalle": "El admin marca el adelanto como depositado; queda activo.",
+     "donde": "app.jsx:21120 AdvancesAdmin"
+    },
+    {
+     "id": "lote",
+     "carril": "paga",
+     "orden": 1,
+     "etiqueta": "Pago en lote",
+     "tipo": "proceso",
+     "detalle": "Confirma, marca pagados y arma un comprobante por persona.",
+     "donde": "app.jsx ~3190 markPaidBatch"
+    },
+    {
+     "id": "comp",
+     "carril": "paga",
+     "orden": 2,
+     "etiqueta": "Comprobante CP-aaaa-nnnn",
+     "tipo": "proceso",
+     "detalle": "Con los descuentos de adelantos aplicados.",
+     "donde": "app.jsx:19153 buildComprobante"
+    },
+    {
+     "id": "pgg",
+     "carril": "guarda",
+     "orden": 1,
+     "etiqueta": "Guardar pagos",
+     "tipo": "herramienta",
+     "detalle": "Con candado: junta, nunca pisa, renumera folios repetidos, guarda el valor anterior.",
+     "donde": "pagosguardar.js:108 pggGuardar_"
+    },
+    {
+     "id": "candado",
+     "carril": "guarda",
+     "orden": 2,
+     "etiqueta": "Candado de adelantos",
+     "tipo": "decision",
+     "detalle": "No deja desaparecer un adelanto abierto.",
+     "donde": "Código.js:894 advCandado_"
+    },
+    {
+     "id": "hoja",
+     "carril": "guarda",
+     "orden": 3,
+     "etiqueta": "Config pagos y historial",
+     "tipo": "dato",
+     "detalle": "pagos, pagos_2… y Config_historial.",
+     "donde": ""
+    },
+    {
+     "id": "mail",
+     "carril": "avisa",
+     "orden": 1,
+     "etiqueta": "Correo de comprobante",
+     "tipo": "salida",
+     "detalle": "Llega a cada persona desde hola@.",
+     "donde": "notify comprobantePago"
+    },
+    {
+     "id": "bitacora",
+     "carril": "avisa",
+     "orden": 2,
+     "etiqueta": "Bitácora",
+     "tipo": "dato",
+     "detalle": "Cada pago queda registrado.",
+     "donde": "logEvento"
+    }
+   ],
+   "flechas": [
+    {
+     "de": "adel",
+     "a": "firma",
+     "etiqueta": "por firmar",
+     "tipo": "flujo"
+    },
+    {
+     "de": "firma",
+     "a": "deposito",
+     "etiqueta": "firmado",
+     "tipo": "flujo"
+    },
+    {
+     "de": "deposito",
+     "a": "candado",
+     "etiqueta": "activo",
+     "tipo": "flujo"
+    },
+    {
+     "de": "reportes",
+     "a": "lote",
+     "etiqueta": "semana",
+     "tipo": "flujo"
+    },
+    {
+     "de": "lote",
+     "a": "comp",
+     "etiqueta": "por persona",
+     "tipo": "flujo"
+    },
+    {
+     "de": "candado",
+     "a": "comp",
+     "etiqueta": "descuentos",
+     "tipo": "flujo"
+    },
+    {
+     "de": "comp",
+     "a": "pgg",
+     "etiqueta": "guardarPagos",
+     "tipo": "flujo"
+    },
+    {
+     "de": "pgg",
+     "a": "hoja",
+     "etiqueta": "escribe",
+     "tipo": "flujo"
+    },
+    {
+     "de": "candado",
+     "a": "hoja",
+     "etiqueta": "escribe",
+     "tipo": "flujo"
+    },
+    {
+     "de": "comp",
+     "a": "mail",
+     "etiqueta": "envía",
+     "tipo": "flujo"
+    },
+    {
+     "de": "lote",
+     "a": "bitacora",
+     "etiqueta": "registra",
+     "tipo": "fondo"
+    }
+   ]
+  },
+  {
+   "id": "epi-entrar",
+   "version": "2026-12-06.1",
+   "titulo": "Entrar a Epi",
+   "esfera": "Plataforma",
+   "resumen": "Cómo entras desde el Hub sin volver a escribir contraseña, qué pasa si el login no contesta y cómo el servidor revisa tu sesión.",
+   "carriles": [
+    {
+     "id": "llega",
+     "nombre": "Llegar"
+    },
+    {
+     "id": "entra",
+     "nombre": "Entrar"
+    },
+    {
+     "id": "respaldo",
+     "nombre": "Respaldo"
+    },
+    {
+     "id": "servidor",
+     "nombre": "Servidor"
+    }
+   ],
+   "nodos": [
+    {
+     "id": "hub",
+     "carril": "llega",
+     "orden": 1,
+     "etiqueta": "Hub",
+     "tipo": "entrada",
+     "detalle": "Abre Epi con #sa_sso=<token>.",
+     "donde": ""
+    },
+    {
+     "id": "sso",
+     "carril": "llega",
+     "orden": 2,
+     "etiqueta": "Galleta de sesión",
+     "tipo": "dato",
+     "detalle": "sa-sso.js la guarda 180 días en .spacioam.com.",
+     "donde": "sa-sso.js"
+    },
+    {
+     "id": "rapido",
+     "carril": "entra",
+     "orden": 1,
+     "etiqueta": "Entrada rápida",
+     "tipo": "proceso",
+     "detalle": "Lee la sesión y el perfil; si hay rol para Epi, entra de inmediato.",
+     "donde": "app.jsx:2631-2650"
+    },
+    {
+     "id": "equipo",
+     "carril": "entra",
+     "orden": 2,
+     "etiqueta": "¿Está en el equipo?",
+     "tipo": "decision",
+     "detalle": "Busca el correo en vendors; si no, pide la configuración una vez y reintenta.",
+     "donde": "app.jsx:2652 finalizeSA"
+    },
+    {
+     "id": "control",
+     "carril": "respaldo",
+     "orden": 1,
+     "etiqueta": "Control de usuarios",
+     "tipo": "externo",
+     "detalle": "Login central de Spacio AM.",
+     "donde": "sa-auth-client.js"
+    },
+    {
+     "id": "loginepi",
+     "carril": "respaldo",
+     "orden": 2,
+     "etiqueta": "Login propio de Epi",
+     "tipo": "herramienta",
+     "detalle": "Contraseña con hash; se bloquea tras 8 intentos.",
+     "donde": "Código.js:5221 loginEpi_"
+    },
+    {
+     "id": "route",
+     "carril": "servidor",
+     "orden": 1,
+     "etiqueta": "route()",
+     "tipo": "proceso",
+     "detalle": "Toda petición pasa por aquí.",
+     "donde": "apps-script/Código.js:22"
+    },
+    {
+     "id": "sesion",
+     "carril": "servidor",
+     "orden": 2,
+     "etiqueta": "Revisar sesión",
+     "tipo": "decision",
+     "detalle": "Verifica con el login (1 h en caché); si no contesta o no hay cupo, revisa la firma aquí mismo.",
+     "donde": "sesion.js:19 sesionDe_"
+    },
+    {
+     "id": "accesos",
+     "carril": "servidor",
+     "orden": 3,
+     "etiqueta": "Registro de accesos",
+     "tipo": "dato",
+     "detalle": "Quién entró y cuándo.",
+     "donde": "ACCESOS"
+    }
+   ],
+   "flechas": [
+    {
+     "de": "hub",
+     "a": "sso",
+     "etiqueta": "token",
+     "tipo": "flujo"
+    },
+    {
+     "de": "sso",
+     "a": "rapido",
+     "etiqueta": "sesión",
+     "tipo": "flujo"
+    },
+    {
+     "de": "rapido",
+     "a": "equipo",
+     "etiqueta": "perfil",
+     "tipo": "flujo"
+    },
+    {
+     "de": "equipo",
+     "a": "route",
+     "etiqueta": "ya dentro",
+     "tipo": "flujo"
+    },
+    {
+     "de": "rapido",
+     "a": "control",
+     "etiqueta": "si no hay sesión",
+     "tipo": "flujo"
+    },
+    {
+     "de": "control",
+     "a": "loginepi",
+     "etiqueta": "si falla",
+     "tipo": "flujo"
+    },
+    {
+     "de": "loginepi",
+     "a": "route",
+     "etiqueta": "entra",
+     "tipo": "flujo"
+    },
+    {
+     "de": "route",
+     "a": "sesion",
+     "etiqueta": "cada petición",
+     "tipo": "flujo"
+    },
+    {
+     "de": "sesion",
+     "a": "control",
+     "etiqueta": "verifica",
+     "tipo": "fondo"
+    },
+    {
+     "de": "sesion",
+     "a": "accesos",
+     "etiqueta": "registra",
+     "tipo": "fondo"
+    }
+   ]
+  },
+  {
+   "id": "epi-calificaciones",
+   "version": "2026-12-06.1",
+   "titulo": "Calificaciones y análisis de caso",
+   "esfera": "Operación",
+   "resumen": "Cómo entran las reseñas y cómo Alma decide sola los casos claros cuando alguien pide revisar una calificación.",
+   "carriles": [
+    {
+     "id": "entra",
+     "nombre": "Entran reseñas"
+    },
+    {
+     "id": "pide",
+     "nombre": "Piden revisión"
+    },
+    {
+     "id": "analiza",
+     "nombre": "Analizar"
+    },
+    {
+     "id": "decide",
+     "nombre": "Decidir"
+    }
+   ],
+   "nodos": [
+    {
+     "id": "hosp",
+     "carril": "entra",
+     "orden": 1,
+     "etiqueta": "Hospitable",
+     "tipo": "externo",
+     "detalle": "Reservas con reseña y webhooks review.*.",
+     "donde": ""
+    },
+    {
+     "id": "reviews",
+     "carril": "entra",
+     "orden": 2,
+     "etiqueta": "Hoja Reviews",
+     "tipo": "dato",
+     "detalle": "Cada reseña con su reserva y calificación.",
+     "donde": "cronSyncReviews 04:00; webhookHospitable_"
+    },
+    {
+     "id": "caso",
+     "carril": "pide",
+     "orden": 1,
+     "etiqueta": "Pedir revisión",
+     "tipo": "persona",
+     "detalle": "La persona de limpieza pide revisar una calificación.",
+     "donde": "RatingCasesPanel"
+    },
+    {
+     "id": "ac",
+     "carril": "analiza",
+     "orden": 1,
+     "etiqueta": "Análisis de caso",
+     "tipo": "proceso",
+     "detalle": "Lee la reseña y los últimos 600 reportes; clasifica por palabras: tercero, mantenimiento, ya reportado, limpieza.",
+     "donde": "analisis_caso.js:116"
+    },
+    {
+     "id": "ia",
+     "carril": "analiza",
+     "orden": 2,
+     "etiqueta": "Resumen del mes",
+     "tipo": "cerebro",
+     "detalle": "Claude resume las reseñas del mes.",
+     "donde": "Código.js:237 aiSummary"
+    },
+    {
+     "id": "auto",
+     "carril": "decide",
+     "orden": 1,
+     "etiqueta": "Alma · automático",
+     "tipo": "salida",
+     "detalle": "Los casos claros se excluyen solos.",
+     "donde": "analisis_caso.js:129"
+    },
+    {
+     "id": "juan",
+     "carril": "decide",
+     "orden": 2,
+     "etiqueta": "Pendiente para Juan",
+     "tipo": "persona",
+     "detalle": "Lo dudoso queda para tu decisión.",
+     "donde": "Rating - revisiones"
+    }
+   ],
+   "flechas": [
+    {
+     "de": "hosp",
+     "a": "reviews",
+     "etiqueta": "sync 04:00 y webhook",
+     "tipo": "flujo"
+    },
+    {
+     "de": "caso",
+     "a": "ac",
+     "etiqueta": "saveCasos",
+     "tipo": "flujo"
+    },
+    {
+     "de": "reviews",
+     "a": "ac",
+     "etiqueta": "lee",
+     "tipo": "flujo"
+    },
+    {
+     "de": "ac",
+     "a": "auto",
+     "etiqueta": "si es claro",
+     "tipo": "flujo"
+    },
+    {
+     "de": "ac",
+     "a": "juan",
+     "etiqueta": "si duda",
+     "tipo": "flujo"
+    },
+    {
+     "de": "reviews",
+     "a": "ia",
+     "etiqueta": "mes",
+     "tipo": "fondo"
+    }
+   ]
+  },
+  {
+   "id": "epi-arranque",
+   "version": "2026-12-06.1",
+   "titulo": "Cómo abre Epi",
+   "esfera": "Plataforma",
+   "resumen": "Lo que pasa entre tocar el ícono y ver tus datos: qué baja en paralelo, qué llega después y qué guarda el teléfono.",
+   "carriles": [
+    {
+     "id": "abre",
+     "nombre": "Abrir"
+    },
+    {
+     "id": "baja",
+     "nombre": "Bajar en paralelo"
+    },
+    {
+     "id": "corre",
+     "nombre": "Arrancar"
+    },
+    {
+     "id": "datos",
+     "nombre": "Datos"
+    },
+    {
+     "id": "despues",
+     "nombre": "Después"
+    }
+   ],
+   "nodos": [
+    {
+     "id": "index",
+     "carril": "abre",
+     "orden": 1,
+     "etiqueta": "index.html",
+     "tipo": "entrada",
+     "detalle": "Sesión, menú y scripts de Alma desde el Hub; pantalla esqueleto.",
+     "donde": ""
+    },
+    {
+     "id": "sw",
+     "carril": "abre",
+     "orden": 2,
+     "etiqueta": "Service worker",
+     "tipo": "dato",
+     "detalle": "Librerías desde caché; los archivos propios desde la red.",
+     "donde": "sw.js"
+    },
+    {
+     "id": "libs",
+     "carril": "baja",
+     "orden": 1,
+     "etiqueta": "React y librerías",
+     "tipo": "proceso",
+     "detalle": "React, ReactDOM, sistema de diseño, login y motor, todo a la vez.",
+     "donde": "index.html (PR #53)"
+    },
+    {
+     "id": "build",
+     "carril": "baja",
+     "orden": 2,
+     "etiqueta": "app.build.js",
+     "tipo": "proceso",
+     "detalle": "Se pide con su versión para no usar una vieja.",
+     "donde": "app.build.v"
+    },
+    {
+     "id": "app",
+     "carril": "corre",
+     "orden": 1,
+     "etiqueta": "La app arranca",
+     "tipo": "proceso",
+     "detalle": "Si falta el build, el teléfono compila app.jsx.",
+     "donde": ""
+    },
+    {
+     "id": "config",
+     "carril": "datos",
+     "orden": 1,
+     "etiqueta": "getConfig y getAll",
+     "tipo": "herramienta",
+     "detalle": "Dos peticiones en paralelo; luego el resto en partes de 120.",
+     "donde": "app.jsx:1623"
+    },
+    {
+     "id": "script",
+     "carril": "datos",
+     "orden": 2,
+     "etiqueta": "Apps Script de Epi",
+     "tipo": "externo",
+     "detalle": "Responde con caché de 10 min; cualquier escritura la invalida.",
+     "donde": "cacheGet_/cachePut_"
+    },
+    {
+     "id": "pesadas",
+     "carril": "despues",
+     "orden": 1,
+     "etiqueta": "Gráficas, imagen, PDF",
+     "tipo": "proceso",
+     "detalle": "Recharts, html2canvas y jsPDF bajan cuando hacen falta.",
+     "donde": "EpiLibs.cargar"
+    }
+   ],
+   "flechas": [
+    {
+     "de": "index",
+     "a": "libs",
+     "etiqueta": "precarga",
+     "tipo": "flujo"
+    },
+    {
+     "de": "index",
+     "a": "build",
+     "etiqueta": "precarga",
+     "tipo": "flujo"
+    },
+    {
+     "de": "sw",
+     "a": "libs",
+     "etiqueta": "desde caché",
+     "tipo": "flujo"
+    },
+    {
+     "de": "libs",
+     "a": "app",
+     "etiqueta": "listo",
+     "tipo": "flujo"
+    },
+    {
+     "de": "build",
+     "a": "app",
+     "etiqueta": "listo",
+     "tipo": "flujo"
+    },
+    {
+     "de": "app",
+     "a": "config",
+     "etiqueta": "pide",
+     "tipo": "flujo"
+    },
+    {
+     "de": "config",
+     "a": "script",
+     "etiqueta": "POST",
+     "tipo": "flujo"
+    },
+    {
+     "de": "script",
+     "a": "config",
+     "etiqueta": "datos",
+     "tipo": "flujo"
+    },
+    {
+     "de": "app",
+     "a": "pesadas",
+     "etiqueta": "3 s después",
+     "tipo": "fondo"
+    }
+   ]
+  },
+  {
+   "id": "publicar",
+   "version": "2026-12-06.1",
+   "titulo": "Cómo publicamos un cambio",
+   "esfera": "Plataforma",
+   "resumen": "El camino de una idea a producción: rama, PR, robots que revisan, Merge, y la publicación de la web y del Apps Script en alma@.",
+   "carriles": [
+    {
+     "id": "pide",
+     "nombre": "Pedir"
+    },
+    {
+     "id": "hace",
+     "nombre": "Hacer"
+    },
+    {
+     "id": "revisa",
+     "nombre": "Revisar"
+    },
+    {
+     "id": "aprueba",
+     "nombre": "Aprobar"
+    },
+    {
+     "id": "publica",
+     "nombre": "Publicar"
+    }
+   ],
+   "nodos": [
+    {
+     "id": "juan",
+     "carril": "pide",
+     "orden": 1,
+     "etiqueta": "Juan pide",
+     "tipo": "persona",
+     "detalle": "Por voz, chat, comentario en un mapa o Pendientes.",
+     "donde": ""
+    },
+    {
+     "id": "claude",
+     "carril": "hace",
+     "orden": 1,
+     "etiqueta": "Claude Code",
+     "tipo": "cerebro",
+     "detalle": "Trabaja en una rama y abre el PR.",
+     "donde": ""
+    },
+    {
+     "id": "compila",
+     "carril": "revisa",
+     "orden": 1,
+     "etiqueta": "Compilar app",
+     "tipo": "herramienta",
+     "detalle": "Si cambió app.jsx, guarda app.build.js en la rama.",
+     "donde": "compilar-app.yml"
+    },
+    {
+     "id": "checks",
+     "carril": "revisa",
+     "orden": 2,
+     "etiqueta": "Revisiones",
+     "tipo": "herramienta",
+     "detalle": "Sesión firmada, Apps Script (sintaxis, repetidos), carga, hoja privada.",
+     "donde": "asegurar-sesion, revisar-apps-script, revisar-carga, hoja-privada"
+    },
+    {
+     "id": "unir",
+     "carril": "aprueba",
+     "orden": 1,
+     "etiqueta": "Unir (Merge)",
+     "tipo": "decision",
+     "detalle": "Juan da Merge, o «Unir» desde Pendientes del Hub.",
+     "donde": "unir_cambio"
+    },
+    {
+     "id": "pages",
+     "carril": "publica",
+     "orden": 1,
+     "etiqueta": "GitHub Pages",
+     "tipo": "externo",
+     "detalle": "La web en epi.spacioam.com.",
+     "donde": ""
+    },
+    {
+     "id": "aviso",
+     "carril": "publica",
+     "orden": 2,
+     "etiqueta": "Aviso al Hub",
+     "tipo": "herramienta",
+     "detalle": "POST publicarAviso; el Hub publica en alma@ (y revisa cada 5 min por si acaso).",
+     "donde": "apps-script.yml"
+    },
+    {
+     "id": "alma",
+     "carril": "publica",
+     "orden": 3,
+     "etiqueta": "Apps Script en alma@",
+     "tipo": "externo",
+     "detalle": "Misma implementación: la URL no cambia.",
+     "donde": ""
+    }
+   ],
+   "flechas": [
+    {
+     "de": "juan",
+     "a": "claude",
+     "etiqueta": "pedido",
+     "tipo": "flujo"
+    },
+    {
+     "de": "claude",
+     "a": "compila",
+     "etiqueta": "PR",
+     "tipo": "flujo"
+    },
+    {
+     "de": "claude",
+     "a": "checks",
+     "etiqueta": "PR",
+     "tipo": "flujo"
+    },
+    {
+     "de": "compila",
+     "a": "unir",
+     "etiqueta": "verde",
+     "tipo": "flujo"
+    },
+    {
+     "de": "checks",
+     "a": "unir",
+     "etiqueta": "verde",
+     "tipo": "flujo"
+    },
+    {
+     "de": "unir",
+     "a": "pages",
+     "etiqueta": "publica",
+     "tipo": "flujo"
+    },
+    {
+     "de": "unir",
+     "a": "aviso",
+     "etiqueta": "publica",
+     "tipo": "flujo"
+    },
+    {
+     "de": "aviso",
+     "a": "alma",
+     "etiqueta": "Traslado a Workspace",
+     "tipo": "flujo"
+    }
+   ]
+  },
+  {
+   "id": "vigia",
+   "version": "2026-12-06.1",
+   "titulo": "El Vigía",
+   "esfera": "Plataforma",
+   "resumen": "Quién cuida que el Hub y Alma sigan vivos, y cómo te enteras si algo se cae.",
+   "carriles": [
+    {
+     "id": "mira",
+     "nombre": "Mirar"
+    },
+    {
+     "id": "revisa",
+     "nombre": "Revisar"
+    },
+    {
+     "id": "avisa",
+     "nombre": "Avisar"
+    }
+   ],
+   "nodos": [
+    {
+     "id": "cron",
+     "carril": "mira",
+     "orden": 1,
+     "etiqueta": "Cron de Cloudflare",
+     "tipo": "externo",
+     "detalle": "Cada 10 minutos.",
+     "donde": "infra/cloudflare/vigia-alma.js"
+    },
+    {
+     "id": "salud",
+     "carril": "revisa",
+     "orden": 1,
+     "etiqueta": "Salud del Hub",
+     "tipo": "herramienta",
+     "detalle": "Pregunta {salud:1} al Hub.",
+     "donde": "apps-script/vigia.js"
+    },
+    {
+     "id": "kv",
+     "carril": "revisa",
+     "orden": 2,
+     "etiqueta": "Estado en KV",
+     "tipo": "memoria",
+     "detalle": "Recuerda el último estado para no repetir avisos.",
+     "donde": ""
+    },
+    {
+     "id": "wa",
+     "carril": "avisa",
+     "orden": 1,
+     "etiqueta": "WhatsApp de Alma",
+     "tipo": "salida",
+     "detalle": "Si el reloj se atrasa, Alma te escribe.",
+     "donde": ""
+    },
+    {
+     "id": "mail",
+     "carril": "avisa",
+     "orden": 2,
+     "etiqueta": "Correo de respaldo",
+     "tipo": "salida",
+     "detalle": "Si el Hub se cae, un script aparte manda correo.",
+     "donde": "vigia-correo/"
+    }
+   ],
+   "flechas": [
+    {
+     "de": "cron",
+     "a": "salud",
+     "etiqueta": "cada 10 min",
+     "tipo": "flujo"
+    },
+    {
+     "de": "salud",
+     "a": "kv",
+     "etiqueta": "compara",
+     "tipo": "flujo"
+    },
+    {
+     "de": "kv",
+     "a": "wa",
+     "etiqueta": "reloj atrasado",
+     "tipo": "flujo"
+    },
+    {
+     "de": "kv",
+     "a": "mail",
+     "etiqueta": "caída",
+     "tipo": "flujo"
+    }
+   ]
+  },
+  {
+   "id": "todo",
+   "version": "2026-12-06.1",
+   "titulo": "El mapa de todo",
+   "esfera": "Spacio AM",
+   "resumen": "Todo Spacio AM en una vista: quién entra, qué apps usa, qué cerebros piensan, dónde vive la información y con qué servicios de afuera hablamos.",
+   "carriles": [
+    {
+     "id": "personas",
+     "nombre": "Personas"
+    },
+    {
+     "id": "apps",
+     "nombre": "Apps"
+    },
+    {
+     "id": "cerebros",
+     "nombre": "Cerebros"
+    },
+    {
+     "id": "datos",
+     "nombre": "Datos"
+    },
+    {
+     "id": "afuera",
+     "nombre": "Servicios de afuera"
+    }
+   ],
+   "nodos": [
+    {
+     "id": "juan",
+     "carril": "personas",
+     "orden": 1,
+     "etiqueta": "Juan y admins",
+     "tipo": "persona",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "staff",
+     "carril": "personas",
+     "orden": 2,
+     "etiqueta": "Equipo de limpieza",
+     "tipo": "persona",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "huesped",
+     "carril": "personas",
+     "orden": 3,
+     "etiqueta": "Huéspedes",
+     "tipo": "persona",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "alma",
+     "carril": "apps",
+     "orden": 1,
+     "etiqueta": "Alma (voz y chat)",
+     "tipo": "entrada",
+     "detalle": "App del iPhone, roca del Hub, llamadas, WhatsApp.",
+     "donde": ""
+    },
+    {
+     "id": "hub",
+     "carril": "apps",
+     "orden": 2,
+     "etiqueta": "Hub",
+     "tipo": "proceso",
+     "detalle": "Centro: Pendientes, Alma, equipo, publicaciones.",
+     "donde": "hub.spacioam.com"
+    },
+    {
+     "id": "epi",
+     "carril": "apps",
+     "orden": 3,
+     "etiqueta": "Epi",
+     "tipo": "proceso",
+     "detalle": "Limpiezas, rutas, reportes, pagos, calidad.",
+     "donde": "epi.spacioam.com"
+    },
+    {
+     "id": "mapas",
+     "carril": "apps",
+     "orden": 4,
+     "etiqueta": "Mapas",
+     "tipo": "proceso",
+     "detalle": "Esta librería: cómo funciona cada cosa.",
+     "donde": ""
+    },
+    {
+     "id": "el",
+     "carril": "cerebros",
+     "orden": 1,
+     "etiqueta": "Agente ElevenLabs",
+     "tipo": "cerebro",
+     "detalle": "Voz de Alma con gpt-4.1-mini.",
+     "donde": ""
+    },
+    {
+     "id": "claude",
+     "carril": "cerebros",
+     "orden": 2,
+     "etiqueta": "Claude (Sonnet y Haiku)",
+     "tipo": "cerebro",
+     "detalle": "Piensa, redacta, clasifica y verifica.",
+     "donde": ""
+    },
+    {
+     "id": "code",
+     "carril": "cerebros",
+     "orden": 3,
+     "etiqueta": "Claude Code",
+     "tipo": "cerebro",
+     "detalle": "Construye y arregla el sistema.",
+     "donde": ""
+    },
+    {
+     "id": "db",
+     "carril": "datos",
+     "orden": 1,
+     "etiqueta": "Spacio AM DB",
+     "tipo": "dato",
+     "detalle": "Hoja de Epi: reservas, programación, reportes, pagos.",
+     "donde": ""
+    },
+    {
+     "id": "alma-hojas",
+     "carril": "datos",
+     "orden": 2,
+     "etiqueta": "Hojas de Alma",
+     "tipo": "memoria",
+     "detalle": "Chat, temas, recetas, memoria de propiedades.",
+     "donde": ""
+    },
+    {
+     "id": "bq",
+     "carril": "datos",
+     "orden": 3,
+     "etiqueta": "Cerebro en BigQuery",
+     "tipo": "memoria",
+     "detalle": "Búsqueda por significado.",
+     "donde": ""
+    },
+    {
+     "id": "hosp",
+     "carril": "afuera",
+     "orden": 1,
+     "etiqueta": "Hospitable",
+     "tipo": "externo",
+     "detalle": "Reservas, mensajes, reseñas.",
+     "donde": ""
+    },
+    {
+     "id": "google",
+     "carril": "afuera",
+     "orden": 2,
+     "etiqueta": "Google (Gmail, Calendar, Drive)",
+     "tipo": "externo",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "wa",
+     "carril": "afuera",
+     "orden": 3,
+     "etiqueta": "WhatsApp y Twilio",
+     "tipo": "externo",
+     "detalle": "",
+     "donde": ""
+    },
+    {
+     "id": "gh",
+     "carril": "afuera",
+     "orden": 4,
+     "etiqueta": "GitHub y Cloudflare",
+     "tipo": "externo",
+     "detalle": "Código, publicación, vigía.",
+     "donde": ""
+    }
+   ],
+   "flechas": [
+    {
+     "de": "juan",
+     "a": "alma",
+     "etiqueta": "habla",
+     "tipo": "flujo"
+    },
+    {
+     "de": "juan",
+     "a": "hub",
+     "etiqueta": "decide",
+     "tipo": "flujo"
+    },
+    {
+     "de": "staff",
+     "a": "epi",
+     "etiqueta": "reporta",
+     "tipo": "flujo"
+    },
+    {
+     "de": "huesped",
+     "a": "hosp",
+     "etiqueta": "escribe",
+     "tipo": "flujo"
+    },
+    {
+     "de": "alma",
+     "a": "el",
+     "etiqueta": "voz",
+     "tipo": "flujo"
+    },
+    {
+     "de": "el",
+     "a": "hub",
+     "etiqueta": "secretaria",
+     "tipo": "flujo"
+    },
+    {
+     "de": "hub",
+     "a": "claude",
+     "etiqueta": "piensa",
+     "tipo": "flujo"
+    },
+    {
+     "de": "epi",
+     "a": "claude",
+     "etiqueta": "resúmenes",
+     "tipo": "flujo"
+    },
+    {
+     "de": "code",
+     "a": "gh",
+     "etiqueta": "PRs",
+     "tipo": "flujo"
+    },
+    {
+     "de": "hub",
+     "a": "alma-hojas",
+     "etiqueta": "recuerda",
+     "tipo": "flujo"
+    },
+    {
+     "de": "alma-hojas",
+     "a": "bq",
+     "etiqueta": "cada 15 min",
+     "tipo": "fondo"
+    },
+    {
+     "de": "epi",
+     "a": "db",
+     "etiqueta": "lee y escribe",
+     "tipo": "flujo"
+    },
+    {
+     "de": "hub",
+     "a": "epi",
+     "etiqueta": "acciones",
+     "tipo": "flujo"
+    },
+    {
+     "de": "hosp",
+     "a": "epi",
+     "etiqueta": "reservas",
+     "tipo": "flujo"
+    },
+    {
+     "de": "hosp",
+     "a": "hub",
+     "etiqueta": "webhooks",
+     "tipo": "flujo"
+    },
+    {
+     "de": "hub",
+     "a": "google",
+     "etiqueta": "agenda y correo",
+     "tipo": "flujo"
+    },
+    {
+     "de": "hub",
+     "a": "wa",
+     "etiqueta": "mensajes",
+     "tipo": "flujo"
+    },
+    {
+     "de": "gh",
+     "a": "epi",
+     "etiqueta": "publica",
+     "tipo": "flujo"
+    },
+    {
+     "de": "mapas",
+     "a": "code",
+     "etiqueta": "Implementar",
+     "tipo": "flujo"
+    }
+   ]
+  },
+  {
+   "id": "libreria-mapas",
+   "version": "2026-12-06.1",
+   "titulo": "Cómo funciona esta librería",
+   "esfera": "Spacio AM",
+   "resumen": "El mapa de los mapas: cómo un comentario tuyo rehace el dibujo, se guarda como borrador y llega a Claude para implementarlo.",
+   "carriles": [
+    {
+     "id": "dices",
+     "nombre": "Dices"
+    },
+    {
+     "id": "rehace",
+     "nombre": "Se rehace"
+    },
+    {
+     "id": "guarda",
+     "nombre": "Se guarda"
+    },
+    {
+     "id": "implementa",
+     "nombre": "Implementar"
+    }
+   ],
+   "nodos": [
+    {
+     "id": "mic",
+     "carril": "dices",
+     "orden": 1,
+     "etiqueta": "Micrófono o texto",
+     "tipo": "entrada",
+     "detalle": "Dictado de Claude o escribir en la barra de abajo.",
+     "donde": ""
+    },
+    {
+     "id": "alma-c",
+     "carril": "rehace",
+     "orden": 1,
+     "etiqueta": "Claude rehace el mapa",
+     "tipo": "cerebro",
+     "detalle": "Recibe el mapa y tu pedido; devuelve el mapa nuevo con lo cambiado marcado como propuesto.",
+     "donde": "capacidad sample"
+    },
+    {
+     "id": "dibujo",
+     "carril": "rehace",
+     "orden": 2,
+     "etiqueta": "Dibujo al momento",
+     "tipo": "salida",
+     "detalle": "Lo nuevo entra con un saltito, lo quitado se ve tachado.",
+     "donde": ""
+    },
+    {
+     "id": "borr",
+     "carril": "guarda",
+     "orden": 1,
+     "etiqueta": "Borrador",
+     "tipo": "memoria",
+     "detalle": "En la base del artifact (cualquier equipo) y copia en este navegador.",
+     "donde": "borradores/<id>"
+    },
+    {
+     "id": "boton",
+     "carril": "implementa",
+     "orden": 1,
+     "etiqueta": "Botón Implementar",
+     "tipo": "persona",
+     "detalle": "Cuando está listo.",
+     "donde": ""
+    },
+    {
+     "id": "code",
+     "carril": "implementa",
+     "orden": 2,
+     "etiqueta": "Claude Code",
+     "tipo": "cerebro",
+     "detalle": "Recibe los ajustes en orden y el mapa completo; implementa y publica la versión nueva.",
+     "donde": ""
+    },
+    {
+     "id": "nueva",
+     "carril": "implementa",
+     "orden": 3,
+     "etiqueta": "Mapa actualizado",
+     "tipo": "dato",
+     "detalle": "mapas.json con versión nueva; el borrador se limpia solo.",
+     "donde": ""
+    }
+   ],
+   "flechas": [
+    {
+     "de": "mic",
+     "a": "alma-c",
+     "etiqueta": "tu pedido",
+     "tipo": "flujo"
+    },
+    {
+     "de": "alma-c",
+     "a": "dibujo",
+     "etiqueta": "mapa nuevo",
+     "tipo": "flujo"
+    },
+    {
+     "de": "dibujo",
+     "a": "borr",
+     "etiqueta": "guarda",
+     "tipo": "flujo"
+    },
+    {
+     "de": "borr",
+     "a": "boton",
+     "etiqueta": "al abrir otra vez",
+     "tipo": "flujo"
+    },
+    {
+     "de": "boton",
+     "a": "code",
+     "etiqueta": "envía",
+     "tipo": "flujo"
+    },
+    {
+     "de": "code",
+     "a": "nueva",
+     "etiqueta": "publica",
+     "tipo": "flujo"
+    },
+    {
+     "de": "nueva",
+     "a": "borr",
+     "etiqueta": "limpia",
+     "tipo": "fondo"
+    }
+   ]
+  }
+ ]
+}
