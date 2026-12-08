@@ -234,6 +234,10 @@ function testNotify() {
 /* ═══ NUEVO — BLOQUE 2: Resumen IA ═══
    Requiere la propiedad de script ANTHROPIC_API_KEY
    (⚙️ Configuración del proyecto → Propiedades del script). */
+/* Modelo del Resumen IA (8-dic-2026): claude-sonnet-4-5 ya no existe (la API responde 404 y el resumen fallaba). Se cambia
+   solo aquí o con la Propiedad EPI_AI_MODEL, sin PR. */
+var EPI_AI_MODELO_ = 'claude-sonnet-5-5';
+function epiModeloIA_() { return PropertiesService.getScriptProperties().getProperty('EPI_AI_MODEL') || EPI_AI_MODELO_; }
 function aiSummary(p) {
   var apiKey = PropertiesService.getScriptProperties().getProperty("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY en Propiedades del script");
@@ -242,14 +246,14 @@ function aiSummary(p) {
     contentType: "application/json",
     headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
     payload: JSON.stringify({
-      model: "claude-sonnet-4-5",
+      model: epiModeloIA_(),
       max_tokens: 400,
       messages: [{ role: "user", content: String(p.prompt || "") }]
     }),
     muteHttpExceptions: true
   });
   var j = JSON.parse(resp.getContentText());
-  registrarUsoIA_('Resumen IA', 'claude-sonnet-4-5', j.usage, String(p.contexto || p.tipo || (j.error ? 'error' : '')).slice(0, 100));
+  registrarUsoIA_('Resumen IA', epiModeloIA_(), j.usage, String(p.contexto || p.tipo || (j.error ? 'error' : '')).slice(0, 100));
   if (j.error) throw new Error(j.error.message || "Error de Anthropic");
   return { text: (j.content && j.content[0] && j.content[0].text) || "" };
 }
