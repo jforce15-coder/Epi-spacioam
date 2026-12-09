@@ -1,0 +1,31 @@
+# epi.spacioam.com se sirve desde Cloudflare KV, como el Hub (Hub-Spacioam, Decisión 023; Juan eligió A el 9-dic-2026:
+# «se publica solo cada vez que se une algo»). Al unir a main, este flujo le avisa al Hub; el Hub mira el último commit
+# de main y sube a KV lo servido que cambió (Hub-Spacioam apps-script/publicarweb.js). El aviso no lleva llave: solo hace
+# mirar. Si no llega, el Hub lo publica igual en su revisión de cada 30 min.
+# Lo que toca apps-script/ ya avisa en «Publicar Apps Script» (el mismo aviso publica las dos cosas).
+
+name: Publicar web
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "apps-script/**"
+  workflow_dispatch:
+
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Avisar al Hub para publicar
+        run: |
+          R=$(curl -sSL -m 120 -H 'Content-Type: text/plain' --data '{"publicarAviso":1}' "https://script.google.com/macros/s/AKfycbycTV0MsPWym02-ZcbpBBtwg9-WLw8dK9SAEDBslPd_9mgmizPQJS4-B_Q4uEkTWFqQ/exec" || true)
+          echo "Respuesta del Hub: $(printf '%s' "$R" | head -c 300)"
+          printf '%s' "$R" | grep -q '"ok":true' || echo "::warning::El Hub no tomó el aviso; lo publica en su revisión de cada 30 min."
+
+      - name: Dónde se publica
+        run: |
+          {
+            echo "### epi.spacioam.com se publica sola"
+            echo "El Hub sube a Cloudflare KV lo que cambió en main (commit ${GITHUB_SHA::7}), en 1 a 2 min."
+          } >> "$GITHUB_STEP_SUMMARY"
