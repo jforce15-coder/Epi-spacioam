@@ -27,7 +27,7 @@ jobs:
         run: |
           R=$(curl -sSL -m 120 -H 'Content-Type: text/plain' --data '{"publicarAviso":1}' "https://script.google.com/macros/s/AKfycbycTV0MsPWym02-ZcbpBBtwg9-WLw8dK9SAEDBslPd_9mgmizPQJS4-B_Q4uEkTWFqQ/exec" || true)
           echo "Respuesta del Hub: $(printf '%s' "$R" | head -c 300)"
-          printf '%s' "$R" | grep -q '"ok":true' || echo "::warning::El Hub no tomó el aviso; lo publica en su revisión de cada 5 min."
+          printf '%s' "$R" | grep -q '"ok":true' || echo "::warning::El Hub no tomó el aviso; lo publica en su revisión de cada 30 min."
 
       - name: Dónde se publica
         run: |
