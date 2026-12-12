@@ -38,6 +38,10 @@
   #__splash .lbl{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--sa-earth,#6F6867)}
   #__err{display:none;max-width:480px;margin:4px 0 0;background:#F7E7E4;border:1px solid #E9C9C2;border-radius:10px;padding:12px 16px;font-size:12px;color:var(--sa-red,#C0392B);line-height:1.6;word-break:break-word;text-align:left}
   @keyframes sa-spin{to{transform:rotate(360deg)}}
+  /* Área de toque de 44 px sin cambiar cómo se ve (botones chicos del encabezado y enlaces): el halo invisible
+     recibe el toque. Se usa con prisa y a veces con guantes (playbook de Epi). */
+  .toque44{position:relative}
+  .toque44::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
   @media (prefers-reduced-motion:reduce){.sa-spin{animation-duration:2.4s}}
 </style>
 <!-- Las librerías (React, Recharts, Babel, etc.) ya NO se cargan con <script src> fijos:
@@ -149,12 +153,21 @@
     return libsP[key];
   }};
   function plain(url){ return function(next){ loadSeq([url],0,null,next,next); }; }
+  /* El paquete del sistema de diseño trae tres apps de muestra (ui_kits: Epi, huésped y dueño) que se montan solas en
+     #root al cargar. Epi solo usa sus piezas (Icon, Sparkle): mientras corre, createRoot sobre #root no hace nada,
+     así no quedan tres raíces de React de muestra (con errores en consola) en la misma caja que el app. */
+  function paqueteDS(next){
+    var RD=window.ReactDOM, cr=RD&&RD.createRoot;
+    if(cr) RD.createRoot=function(el){ if(el&&el.id==="root") return {render:function(){},unmount:function(){}}; return cr.apply(this,arguments); };
+    var listo=function(){ if(cr) RD.createRoot=cr; next(); };
+    loadSeq([DS],0,null,listo,listo);
+  }
   function run(steps,done){ (function go(i){ if(i>=steps.length){ done(); return; } steps[i](function(){ go(i+1); }); })(0); }
   function fatal(msg){ if(window.__showErr) window.__showErr(msg); }
   run([
     step("react",function(){return !!window.React;}),
     step("reactDom",function(){return !!window.ReactDOM;}),
-    plain(DS),
+    paqueteDS,
     plain("sa-auth-client.js?v=20261118"),
     plain("sched-engine.js?v=20260927zonas")
   ],function(){
