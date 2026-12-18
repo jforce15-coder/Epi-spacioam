@@ -534,8 +534,33 @@ var COLS = [
   "fotoAntes", "fotoDespues", "factura", "danios", "hayDanios",
   "inventario", "nombreProducto", "establecimiento", "pais", "ciudad",
   "qaStatus", "qaComentario", "qaFecha", "qaRespuesta", "qaRespuestaFecha",
-  "fotosLimpieza"
+  "fotosLimpieza", "seguimiento"
 ];
+
+/* SEGUIMIENTO de un reporte (Epi como Oscar, paso 1 · T0; 18-dic-2026). Lo que el panel de daños y la revisión de
+   calidad le cambian a un reporte ya guardado (el estado del daño, su urgencia, el mantenimiento programado, la
+   unión de duplicados, los comentarios) no tenía columna: saveReport lo tiraba y al recargar todo volvía a
+   «pendiente» (153 daños de mayo a diciembre seguían «pendiente» y ninguno con mantenimiento programado). Ahora va
+   en JSON en la columna 28 («seguimiento»), que el modo light SÍ lee (no tiene fotos). Al actualizar, una llave que
+   el reporte no trae se conserva de lo guardado (un guardado parcial no borra el estado); null la borra. */
+var SEGUIMIENTO_KEYS = ["dmgStatus", "urgencia", "mantProgramado", "visitaProgramada", "dmgMergedInto", "dmgMerge",
+  "dmgComments", "provComments", "qaDuda", "qaAclaracion", "vendorId", "oferta"];
+var SEG_COL_ = 28;
+function repAsegurarSeguimiento_(sheet) {
+  if (sheet.getMaxColumns() < SEG_COL_) sheet.insertColumnsAfter(sheet.getMaxColumns(), SEG_COL_ - sheet.getMaxColumns());
+  if (String(sheet.getRange(1, SEG_COL_).getValue()) !== "seguimiento") sheet.getRange(1, SEG_COL_).setValue("seguimiento");
+}
+/* Puro: el JSON de seguimiento que se guarda, a partir del reporte que llega y del guardado antes (objeto o null). */
+function seguimientoUnir_(rep, antes) {
+  var out = {}, k, v;
+  for (var i = 0; i < SEGUIMIENTO_KEYS.length; i++) {
+    k = SEGUIMIENTO_KEYS[i];
+    if (Object.prototype.hasOwnProperty.call(rep || {}, k)) v = rep[k];
+    else v = antes && typeof antes === "object" ? antes[k] : undefined;
+    if (v !== undefined && v !== null && v !== "") out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
 
 var CLEANING_PHOTO_KEYS = [
   "fotoUniforme", "fotoPisoGeneral",
@@ -568,6 +593,10 @@ function rowToReport_(row, tz) {
   if (out.fotosLimpieza && typeof out.fotosLimpieza === "object") {
     Object.keys(out.fotosLimpieza).forEach(function (k) { out[k] = out.fotosLimpieza[k]; });
   }
+  if (out.seguimiento && typeof out.seguimiento === "object") {
+    Object.keys(out.seguimiento).forEach(function (k) { if (SEGUIMIENTO_KEYS.indexOf(k) >= 0) out[k] = out.seguimiento[k]; });
+  }
+  delete out.seguimiento;
   return out;
 }
 
@@ -604,6 +633,7 @@ function getAll(opts) {
   if (light) {
     /* Si la hoja tiene menos columnas de las esperadas, no se arriesga el rango
        partido: se lee completa. */
+    if (sheet.getLastColumn() === COLS.length - 1) { try { repAsegurarSeguimiento_(sheet); } catch (e) {} }   // una vez: la hoja vieja aún sin «seguimiento»
     if (sheet.getLastColumn() < COLS.length) light = false;
   }
   if (light) {
@@ -611,9 +641,10 @@ function getAll(opts) {
        y control de calidad). Las 5 columnas de fotos quedan fuera. */
     var blockA = sheet.getRange(startRow, 1, n, 11).getValues();
     var blockB = sheet.getRange(startRow, 16, n, 11).getValues();
+    var blockC = sheet.getRange(startRow, SEG_COL_, n, 1).getValues();   // seguimiento (sin fotos: va también en light)
     data = [];
     for (var i = 0; i < n; i++) {
-      data.push(blockA[i].concat(["", "", "", ""], blockB[i], [""]));
+      data.push(blockA[i].concat(["", "", "", ""], blockB[i], [""], blockC[i]));
     }
   } else {
     data = sheet.getRange(startRow, 1, n, COLS.length).getValues();
@@ -668,6 +699,7 @@ function saveReport__base(rep) {
   var sheet = ss.getSheetByName("Reportes");
   if (!sheet) sheet = ss.insertSheet("Reportes");
   if (sheet.getLastRow() === 0) sheet.appendRow(COLS);
+  repAsegurarSeguimiento_(sheet);
 
   var fotosBlob = {};
   CLEANING_PHOTO_KEYS.forEach(function (k) {
@@ -683,13 +715,17 @@ function saveReport__base(rep) {
     if (typeof v === "object") return JSON.stringify(v);
     return v;
   });
+  var segI = COLS.indexOf("seguimiento");
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0]) === String(rep.id)) {
+      var segAntes = null; try { segAntes = data[i][segI] ? JSON.parse(String(data[i][segI])) : null; } catch (e) {}
+      var seg = seguimientoUnir_(rep, segAntes); row[segI] = seg ? JSON.stringify(seg) : "";
       sheet.getRange(i + 1, 1, 1, row.length).setValues([row]);
       cacheBump_();
       return { saved: true, action: "updated" };
     }
   }
+  var segN = seguimientoUnir_(rep, null); row[segI] = segN ? JSON.stringify(segN) : "";
   sheet.appendRow(row);
   cacheBump_();
   return { saved: true, action: "created" };

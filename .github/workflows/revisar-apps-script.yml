@@ -84,3 +84,7 @@ jobs:
       # 16-nov-2026 (Narama 623, 15-nov): una salida nunca se queda sin limpieza en silencio.
       - name: Red de salidas (con dobles)
         run: node .github/red-salidas.js apps-script
+
+      # 18-dic-2026 (Epi como Oscar, paso 1 · T0): el estado de un daño no vuelve a «pendiente» al recargar.
+      - name: Seguimiento del reporte (dobles)
+        run: node .github/seguimiento-reporte.js apps-script
