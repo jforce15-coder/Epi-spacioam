@@ -12,7 +12,7 @@ Lo que pasa hoy (hechos, 18-dic-2026):
 - El estado de un daño (pendiente · en proceso · resuelto), su urgencia, el mantenimiento programado y los comentarios
   **no se guardaban**: al recargar todo volvía a «pendiente». (Arreglado en esta rama, T0.)
 - Epi avisa solo por correo. No tiene avisos push, ni manifest: no se puede instalar como app.
-- Mantenimiento: **Selvin** (interno, «EPI Mantenimiento») y **Jorge Beteta** (proveedor externo, «Mantenimiento
+- Mantenimiento: **Selvin** (interno, «EPI Mantenimiento») y **Jorge** (proveedor externo, «Mantenimiento
   general»): los dos activos y con correo. **No hay proveedor de aires, refrigeradoras ni lavadoras** (hay uno de
   fumigación, que no cuenta). Entre los daños abiertos hay unos 14 de ese tipo (7 de lavadora, 6 de refrigeradora, 1 de aire).
 - 31 de los 48 apartamentos con daños tienen una salida en los próximos 7 días; 17 no tienen ninguna en 14 días.
