@@ -1,0 +1,17 @@
+{
+  "kit": "construir",
+  "nombre": "epi-oscar-paso1",
+  "repo": "Epi-spacioam",
+  "rama": "epi-oscar-paso1",
+  "registro": "pjmxszcfdi856",
+  "banco": "pv:1OVCP4Oj7B7xdh6__AhL8KIj34BbsqB2u",
+  "fase": "construir",
+  "hechas": [
+    { "fase": "recibir", "fecha": "2026-12-18" },
+    { "fase": "especificar", "fecha": "2026-12-18" },
+    { "fase": "aclarar", "fecha": "2026-12-18", "nota": "recomendaciones en spec.md › Árbol de decisiones; lo visual va al banco A · B · C" },
+    { "fase": "planear", "fecha": "2026-12-18" },
+    { "fase": "tareas", "fecha": "2026-12-18" }
+  ],
+  "espera": "Juan elige la opción visual en el banco; T1 necesita la app de OneSignal de Epi"
+}
