@@ -2339,18 +2339,21 @@ function syncReservas(days) {
     propiedades.push({ nombre: l.name, habitaciones: l.bedrooms || 0, hospId: String(l.id) });
   });
 
-  /* Lo que le importa al motor es el CHECKOUT: la salida es la que genera la
-     limpieza. Pero la API de Hospitable solo sabe filtrar por fecha de ENTRADA
-     —start_date/end_date se aplican al check-in—, así que no hay forma de pedirle
-     "las que salen esta semana". La única manera de no perder una salida es pedir
-     hacia atrás al menos lo que dura la estancia más larga y quedarse con las que
-     salen de hoy en adelante, que es lo que se hace más abajo. */
+  /* Dos lecturas, porque Hospitable filtra por UNA fecha a la vez (date_query):
+     · por ENTRADA, de hace 120 días en adelante: quién está y quién llega (la entrada del mismo día es prioridad);
+     · por SALIDA, de hace 3 días en adelante: la que genera la limpieza, dure lo que dure la estancia.
+     Antes solo iba la primera, y una estancia de más de 120 noches no existía para el motor: el 22-dic-2026 salió
+     Ignacio 506 (176 noches) y nadie programó ni avisó su limpieza. No quites la lectura por salida. */
   var ESTANCIA_MAX_DIAS = 120;
   var hoy = new Date();
   var desde = new Date(hoy.getTime() - ESTANCIA_MAX_DIAS * 86400000);
   var hasta = new Date(hoy.getTime() + (days || 21) * 86400000);
   function fmt(d) { return Utilities.formatDate(d, "GMT-6", "yyyy-MM-dd"); }
-  var d1 = fmt(desde), d2 = fmt(hasta);
+  var d2 = fmt(hasta);
+  var LECTURAS = [
+    { por: "checkin", desde: fmt(desde), hasta: d2 },
+    { por: "checkout", desde: fmt(new Date(hoy.getTime() - 3 * 86400000)), hasta: d2 }
+  ];
 
   var uuids = Object.keys(porId);
   var reservas = [], sinNombre = 0, porPlataforma = {};
@@ -2369,19 +2372,22 @@ function syncReservas(days) {
     var qs = lotes[l].map(function (u) { return "properties[]=" + encodeURIComponent(u); }).join("&");
     /* Todas las páginas del lote: con una ventana de tres meses, quedarse en la
        primera perdía reservas sin avisar. */
-    var data = [], pagina = 1, tope = 0;
-    while (tope++ < 25) {
-      var url = "https://public.api.hospitable.com/v2/reservations?" + qs +
-                "&start_date=" + d1 + "&end_date=" + d2 + "&per_page=100&page=" + pagina +
-                "&include=guest,properties,listings";
-      var j = resPagina_(url, token);
-      if (!j) { fallos.push("lote " + (l + 1) + " pág. " + pagina); break; }
-      var pag = j.data || [];
-      data = data.concat(pag);
-      var meta = j.meta && j.meta.pagination ? j.meta.pagination : null;
-      var ultima = meta ? (meta.current_page >= meta.total_pages) : (pag.length < 100);
-      if (ultima || !pag.length) break;
-      pagina++;
+    var data = [];
+    for (var q = 0; q < LECTURAS.length; q++) {
+      var lect = LECTURAS[q], pagina = 1, tope = 0;
+      while (tope++ < 25) {
+        var url = "https://public.api.hospitable.com/v2/reservations?" + qs +
+                  "&date_query=" + lect.por + "&start_date=" + lect.desde + "&end_date=" + lect.hasta + "&per_page=100&page=" + pagina +
+                  "&include=guest,properties,listings";
+        var j = resPagina_(url, token);
+        if (!j) { fallos.push("lote " + (l + 1) + " pág. " + pagina + (lect.por === "checkout" ? " (salidas)" : "")); break; }
+        var pag = j.data || [];
+        data = data.concat(pag);
+        var meta = j.meta && j.meta.pagination ? j.meta.pagination : null;
+        var ultima = meta ? (meta.current_page >= meta.total_pages) : (pag.length < 100);
+        if (ultima || !pag.length) break;
+        pagina++;
+      }
     }
 
     for (var k = 0; k < data.length; k++) {
