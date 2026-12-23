@@ -14,6 +14,13 @@
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png?v=1" />
 <link rel="icon" type="image/png" sizes="512x512" href="favicon-512.png?v=1" />
 <link rel="apple-touch-icon" href="apple-touch-icon.png?v=1" />
+<!-- Epi se instala en la pantalla de inicio (Epi como Oscar, paso 1 · T1): en iPhone, los avisos push de una página web solo
+     llegan si está instalada (iOS 16.4 o más) y abre como app (display standalone del manifest). -->
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Epi" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="theme-color" content="#FAFAFA" />
 <link rel="stylesheet" href="sa-tokens.css?v=dsv2b1" />
 <link rel="stylesheet" href="https://hub.spacioam.com/ds/esqueleto.css" />

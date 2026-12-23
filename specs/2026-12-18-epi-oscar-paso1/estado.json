@@ -1,0 +1,38 @@
+{
+  "kit": "construir",
+  "nombre": "epi-oscar-paso1",
+  "repo": "Epi-spacioam",
+  "rama": "epi-oscar-paso1",
+  "registro": "pjmxszcfdi856",
+  "banco": "pv:1OVCP4Oj7B7xdh6__AhL8KIj34BbsqB2u",
+  "fase": "entregar",
+  "hechas": [
+    {
+      "fase": "recibir",
+      "fecha": "2026-12-18"
+    },
+    {
+      "fase": "especificar",
+      "fecha": "2026-12-18"
+    },
+    {
+      "fase": "aclarar",
+      "fecha": "2026-12-18",
+      "nota": "recomendaciones en spec.md › Árbol de decisiones; lo visual va al banco A · B · C"
+    },
+    {
+      "fase": "planear",
+      "fecha": "2026-12-18"
+    },
+    {
+      "fase": "tareas",
+      "fecha": "2026-12-18"
+    },
+    {
+      "fase": "construir",
+      "fecha": "2026-12-23",
+      "nota": "oferta C · Aviso compacto; niebla con las recomendaciones del spec; todo apagado hasta las llaves de OneSignal de Epi y EPI_MANT_AUTO"
+    }
+  ],
+  "espera": "Juan: crear la app de OneSignal de Epi y poner ONESIGNAL_EPI_APP_ID y ONESIGNAL_EPI_KEY; luego EPI_MANT_AUTO=1"
+}
