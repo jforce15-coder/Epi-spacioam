@@ -46,6 +46,14 @@ function route(e) {
     else if (p.action === "syncReservas")    r = syncReservas(p.days || 21);
     else if (p.action === "programar")       r = cronProgramar18();
     else if (p.action === "revisarMatutina") r = cronRevisar06();
+    else if (p.action === "pushConfig")      r = pushEpiConfig_();   // avisos push de Epi (pushepi.js): el id público de OneSignal, vacío sin llaves
+    else if (p.action === "pushRegistrar")   r = pushEpiRegistrar_(p.vendorId, p.estado);
+    else if (p.action === "pushPrueba")      r = pushEpiPrueba_(p.vendorId);
+    else if (p.action === "mantPlan")        r = mantSalidas_(false);   // mantenimiento en día de salida (mantoferta.js): lo que armaría, sin guardar ni avisar
+    else if (p.action === "ofertasMias")     r = mantOfertasMias_(p.vendorId);
+    else if (p.action === "ofertaResponder") r = mantOfertaResponder_(p.id, p.vendorId, p.decision, p.fecha);
+    else if (p.action === "ofertaUrgente")   r = mantOfertaUrgente_(p.id);
+    else if (p.action === "ofertasAdmin")    r = mantOfertasAdmin_();
     else if (p.action === "redSalidas")      r = redSalidas_(p.fecha, { tentativas: p.tentativas !== false });   // red de salidas (el Hub la pide a las 7:00 y 19:00; redsalidas.js)
     else if (p.action === "syncProperties") r = syncPropertiesFull_();
     else if (p.action === "syncListings")   r = syncListingsFull_();
@@ -2660,6 +2668,9 @@ function cronProgramar18(e) {
     if (r.alertas.length) avisarAdmins_(vendors, r.alertas, hoy);
     /* Red de salidas de mañana: toda salida con su limpieza confirmada y con persona;
        lo que falte queda como tentativa (si el motor la puede cubrir) y avisado. */
+    /* Mantenimiento en día de salida (mantoferta.js): cada daño abierto se arma como oferta en la primera salida.
+       Apagado hasta EPI_MANT_AUTO = "1". */
+    try { mantSalidasCron_(); } catch (eM) { console.error("mantenimiento en salida: " + eM); }
     var red = null;
     try { red = redSalidas_(manana, { lectura: lectura }); redAvisarCorreo_(vendors, red); } catch (eR) { console.error("red de salidas: " + eR); }
     return { ok: true, programadas: nuevas.length, notificados: enviados, alertas: r.alertas.length, cerrojo: cerrojo || "",

@@ -12,6 +12,7 @@ on:
       - ".github/entrar-sin-cupo.js"
       - ".clasp.json"
       - ".github/red-salidas.js"
+      - ".github/mant-oferta.js"
       - ".github/workflows/revisar-apps-script.yml"
 
 jobs:
@@ -88,3 +89,6 @@ jobs:
       # 18-dic-2026 (Epi como Oscar, paso 1 · T0): el estado de un daño no vuelve a «pendiente» al recargar.
       - name: Seguimiento del reporte (dobles)
         run: node .github/seguimiento-reporte.js apps-script
+
+      - name: Mantenimiento en día de salida y oferta con reloj (dobles)
+        run: node .github/mant-oferta.js apps-script
