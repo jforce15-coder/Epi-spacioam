@@ -3,7 +3,8 @@
    1. Sesión firmada válida → entra aunque el login no conteste; la siguiente ya no gasta una llamada que va a fallar.
    2. Firma de otra llave, alterada, vencida, texto sin firma o sin LOGIN_SECRETO → no entra (no se abre nada).
    3. Con internet, la sesión se sigue comprobando con el login (suspensiones) y el «no» del login manda.
-   4. «__loginSecreto»: solo con la llave del robot, nunca devuelve el valor y rechaza una llave corta.
+   4. verify va sin llave; si el login responde «token», la firma decide (Decisión 169 del Hub).
+   5. «__loginSecreto»: solo con la llave del robot, nunca devuelve el valor y rechaza una llave corta.
    Falla si alguien vuelve a poner una llamada a internet en el camino de entrar sin respaldo local.
    node .github/entrar-sin-cupo.js [carpeta apps-script] */
 const fs = require('fs'), path = require('path'), vm = require('vm'), crypto = require('crypto');
@@ -22,14 +23,14 @@ const UT = {
 };
 const b64u = x => Buffer.from(x).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 const SECRETO = 'x'.repeat(48), props = {}, cache = {};
-let red = 'sin_cupo', llamadas = 0, respuestaLogin = null;
+let red = 'sin_cupo', llamadas = 0, respuestaLogin = null, enviado = null;
 const ctx = {
   console: { log() {}, warn() {}, error() {} }, JSON, Date, Math, String, Number, Object, Array, RegExp, Error, Utilities: UT,
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); } }) },
   CacheService: { getScriptCache: () => ({ get: k => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = String(v); }, remove: k => { delete cache[k]; } }) },
   LockService: { getUserLock: () => ({ hasLock: () => false, tryLock: () => true, releaseLock() {} }) },
   ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ texto: t, setMimeType() { return this; } }) },
-  uf_: () => { llamadas++; if (red === 'sin_cupo') throw new Error(GOOGLE); return { getContentText: () => JSON.stringify(respuestaLogin) }; }
+  uf_: (u, o) => { llamadas++; try { enviado = JSON.parse(o.payload); } catch (e) { enviado = null; } if (red === 'sin_cupo') throw new Error(GOOGLE); return { getContentText: () => JSON.stringify(respuestaLogin) }; }
 };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(DIR, 'sesion.js'), 'utf8'), ctx, { filename: 'sesion.js' });
@@ -59,6 +60,17 @@ const r3 = ctx.sesionDe_({ session: sesion() });
 ok(r3 && r3.nombre === 'Juan del login' && llamadas === 1, 'con internet: la sesión se comprueba con el login');
 limpiar(); respuestaLogin = { ok: false, error: 'suspended' };
 ok(ctx.sesionDe_({ session: sesion() }) === null, 'con internet: si el login dice que no (suspendido), no entra');
+
+/* Decisión 169 del Hub (docs/decisiones/169-verify-sin-llave.md): verify va sin llave, y un login que todavía la pide no deja a nadie afuera. */
+limpiar(); props.LOGIN_TOKEN = 'llave-de-propiedad'; respuestaLogin = { ok: true, profile: prof };
+ctx.sesionDe_({ session: sesion() });
+ok(enviado && enviado.action === 'verify' && !('token' in enviado), 'verify va sin llave: ni escrita en el código ni de la propiedad');
+limpiar(); respuestaLogin = { ok: false, error: 'token' };
+const r4 = ctx.sesionDe_({ session: sesion() });
+ok(r4 && r4.email === prof.email && cache[Object.keys(cache)[0]] !== '-', 'el login todavía pide la llave: la firma válida entra igual y no se guarda como inválida');
+limpiar();
+ok(ctx.sesionDe_({ session: sesion({}, 'otra-llave-'.repeat(5)) }) === null, 'el login pide la llave y la firma es de otra llave: no entra');
+delete props.LOGIN_TOKEN;
 
 /* «__loginSecreto» */
 const ROBOT = 'robot-de-prueba-' + crypto.randomUUID();
