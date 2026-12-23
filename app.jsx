@@ -3953,9 +3953,10 @@ function OpsDash({reps,props,vendors,reviews,rvCasos,rvIA,adelantos,onMarkPaidBa
   var unp    = fReps.filter(function(r){return isPayable(r,vendors)&&!r.paid;}).length;
   /* Separar semanas anteriores (pagables) de la semana en curso — la empresa paga a internos con 1 semana de atraso */
   var wk     = splitPayableWeeks(fReps, effT);
+  var semPrev = (function(){ var m=mondayOf(new Date()); m.setDate(m.getDate()-7); return [m.toISOString().slice(0,10)]; })();   // la semana que se paga: su pausa no descuenta
   var adel   = selGroup
-    ? selGroup.emails.reduce(function(s,e){return s+advanceChargeFor(adelantos, reps, e);},0)
-    : advanceChargeFor(adelantos, reps, "Todos");
+    ? selGroup.emails.reduce(function(s,e){return s+advanceChargeFor(adelantos, reps, e, semPrev);},0)
+    : advanceChargeFor(adelantos, reps, "Todos", semPrev);
   var netoPrev = Math.max(0, wk.prev.porCobrar - adel);
   /* Build vendor map: email → display name */
   var vMap = {};
@@ -19151,12 +19152,20 @@ function advPersonEmails(adv){
 /* Próxima semana cobrable: la semana pendiente más próxima (no completada y no pausada).
    Nunca se queda "atascada" en una semana pasada vacía: una semana ya transcurrida solo
    sigue pendiente si aún tiene trabajos SIN pagar (que al pagarse dispararan el cobro).
-   Las semanas pasadas sin trabajos, o ya resueltas, se saltan — el cobro no es retroactivo. */
+   Las semanas pasadas sin trabajos, o ya resueltas, se saltan — el cobro no es retroactivo.
+   Historial: así era hasta el 18-dic-2026; desde entonces ya no busca desde el inicio (abajo).
+   El próximo cobro es el del PAGO QUE VIENE: el de la semana pasada (la que se está pagando
+   ahora) o, si ya se pagó, la de esta semana. Juan, 18-dic-2026: «cuando yo pongo una pausa es
+   porque quiero pausar el próximo pago, que en este caso sería el pago que voy a hacer hoy».
+   Antes empezaba desde el inicio del adelanto y una semana vieja con un trabajo sin pagar
+   (22–28 nov de Jackeline) se llevaba la pausa y el «Próximo». Esas semanas viejas no son el
+   próximo pago: si algún día se terminan de pagar, cobran como siempre. */
 function nextChargeableWeek(adv, reps){
   var st=advanceState(adv, reps);
   var curMon=mondayOf(new Date());
   var curK=curMon.toISOString().slice(0,10);
-  var cursor=new Date(st.startMon);
+  var semPasada=new Date(curMon); semPasada.setDate(semPasada.getDate()-7);
+  var cursor=new Date(Math.max(st.startMon.getTime(), semPasada.getTime()));
   var limit=new Date(curMon); limit.setDate(limit.getDate()+7*5);
   while(cursor<=limit){
     var k=cursor.toISOString().slice(0,10);
@@ -19176,9 +19185,12 @@ function nextChargeableWeek(adv, reps){
   return null;
 }
 /* Cobro semanal de adelantos para un técnico (o "Todos") — respeta el filtro del dashboard */
-function advanceChargeFor(adelantos, reps, email){
+/* `semanas` (opcional): las semanas que se están pagando. Si TODAS están en pausa para ese
+   adelanto, ese pago no descuenta su cuota (Juan, 18-dic-2026: la pausa es del pago de hoy). */
+function advanceChargeFor(adelantos, reps, email, semanas){
   return (adelantos||[]).reduce(function(s,a){
     if(email && email!=="Todos" && a.vendorEmail!==email) return s;
+    if(semanas && semanas.length && semanas.every(function(k){ return (a.pausas||[]).indexOf(k)>=0; })) return s;
     return s + advanceState(a, reps).weeklyCharge;
   },0);
 }
@@ -19467,7 +19479,8 @@ function buildComprobante(repsPaid, opts){
   var tecnicos=Object.keys(groups).map(function(k){
     var g=groups[k];
     /* Descuento de adelanto: cuota semanal vigente del técnico (solo en pagos de lote/semana). */
-    var desc=opts.applyAdelanto ? advanceChargeFor(adelantos, allReps, g.vendorEmail) : 0;
+    var semanasG=g.trabajos.map(function(t){ return t.fecha?weekKeyOf(new Date(t.fecha+"T12:00:00")):""; }).filter(function(k,i,l){ return k&&l.indexOf(k)===i; });
+    var desc=opts.applyAdelanto ? advanceChargeFor(adelantos, allReps, g.vendorEmail, semanasG) : 0;   // semana en pausa: sin descuento
     desc=Math.min(desc, g.subtotal);
     g.trabajos.sort(function(a,b){return (a.fecha||"").localeCompare(b.fecha||"");});
     return Object.assign({},g,{adelanto:desc, neto:Math.max(0,g.subtotal-desc)});

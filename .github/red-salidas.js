@@ -78,6 +78,22 @@ const fila = (id, fecha, prop, x) => Object.assign({ id, fecha, propiedad: prop,
   ok(c.log.bit.some(b => /NO guardada/.test(b)), 'queda en la bitácora');
 })();
 
+/* 2b · la estancia larga (Ignacio 506, 22-dic-2026: 176 noches; entró hace más de 120 días y nadie vio su salida) */
+(() => {
+  const listings = [{ id: 'p0', name: 'Z10 - Ignacio - 506', bedrooms: 1 }, { id: 'p1', name: 'Z10 - Ignacio - 301', bedrooms: 2 }];
+  const larga = { id: 'larga', status: 'accepted', arrival_date: '2026-05-21', departure_date: '2026-11-13', property_id: 'p0' };
+  const corta = { id: 'corta', status: 'accepted', arrival_date: '2026-11-10', departure_date: '2026-11-13', property_id: 'p1' };
+  const D = { props: { HOSPITABLE_TOKEN: 'prueba' }, listings, cfg: { vendors: [TEC, ADM] } };
+  const dado = u => { const g = k => (new RegExp('[?&]' + k + '=([^&]*)').exec(u) || [])[1], por = g('date_query') || 'checkin', c = por === 'checkout' ? 'departure_date' : 'arrival_date';
+    return { code: 200, body: JSON.stringify({ data: [larga, corta].filter(r => r[c] >= g('start_date') && r[c] <= g('end_date')) }) }; };
+  const c = caja(Object.assign({ red: dado }, D)), r = c.ctx.syncReservas(21);
+  ok(r.ok && r.reservas.some(x => x.propiedad === 'Z10 - Ignacio - 506' && x.checkOut === '2026-11-13'), 'una estancia de más de 120 noches entra por su salida');
+  ok(r.reservas.filter(x => x.propiedad === 'Z10 - Ignacio - 301').length === 1, 'y la que sale en las dos lecturas queda una sola vez');
+  ok(c.ctx.SCHED.limpiezasRequeridas({ reservas: r.reservas, props: [], desde: '2026-11-13', hasta: '2026-11-13' }).length === 2, 'las dos salidas piden su limpieza');
+  const c2 = caja(Object.assign({}, D, { red: u => (/date_query=checkout/.test(u) ? { code: 500, body: '' } : dado(u)) }));
+  ok(c2.ctx.syncReservas(21).ok === false, 'si la lectura por salida no llega, la copia buena no se pisa');
+})();
+
 /* 3 · caída brusca */
 (() => {
   const prev = Array.from({ length: 12 }, (_, i) => res('Z' + i, '2026-11-13', '2026-11-1' + (4 + (i % 5))));
