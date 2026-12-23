@@ -192,12 +192,13 @@ function mantResponder_(of, vendorId, decision, fecha, ahora, idsTecnicos) {
   return { ok: false, error: "decision" };
 }
 
-/* Lo que ve el técnico: sin código de acceso hasta que lo toma, sin datos del huésped. */
+/* Lo que ve el técnico: nunca el código de acceso (lo ve en su Programa, como hoy, una vez que el trabajo es suyo: la
+   acción no lleva sesión firmada) ni datos del huésped. */
 function mantVistaTecnico_(of, vendorId) {
   return { id: of.id, estado: of.estado, propiedad: of.propiedad, zona: of.zona, edificio: of.edificio, unidad: of.unidad,
     fecha: of.fecha, hora: of.hora, horaFin: of.horaFin, salidas: of.salidas || [], urgente: !!of.urgente,
     especialidad: of.especialidad || "", venceEn: of.venceEn || 0, danos: of.danos || [],
-    tuya: of.tomadaPor === String(vendorId), codigoAcceso: of.tomadaPor === String(vendorId) ? (of.codigoAcceso || "") : "" };
+    tuya: of.tomadaPor === String(vendorId) };
 }
 
 /* ── Hoja «Ofertas» (una fila por oferta, con su JSON) ─────────────────────────────────────────────────── */

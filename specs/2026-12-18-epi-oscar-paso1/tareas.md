@@ -5,23 +5,23 @@ Una sola rama (`epi-oscar-paso1` en Epi-spacioam) y un PR. Un subagente por tick
 - [x] T0 [H2] El seguimiento de un daño se guarda (apps-script/Código.js: columna 28 «seguimiento», SEGUIMIENTO_KEYS,
   seguimientoUnir_; .github/seguimiento-reporte.js y su paso en revisar-apps-script.yml) · prueba: node .github/seguimiento-reporte.js apps-script ·
   Cómo probarlo: 1. Marca un daño «En proceso» en el panel de daños. Debería quedar así. 2. Recarga Epi. Debería seguir «En proceso».
-- [ ] T1 [H1] Instalar y permitir avisos, con push de prueba (manifest.webmanifest y metas, ya en la rama; pantalla
+- [x] T1 [H1] Instalar y permitir avisos, con push de prueba (manifest.webmanifest y metas, ya en la rama; pantalla
   «Instala Epi y activa los avisos» según la opción elegida; OneSignal Web SDK en sw.js; apps-script/pushepi.js con
   pushEpi_(vendorIds, titulo, cuerpo, url) y la acción pushPrueba; Ajustes › Equipo: columna «Avisos» y botón «Mandar prueba») ·
   prueba: .github/push-epi.js con dobles de UrlFetchApp ·
   Cómo probarlo: 1. Abre epi.spacioam.com en Safari del iPhone. Debería pedir «Instala Epi». 2. Agrégala a inicio y ábrela. Debería pedir «Activa los avisos». 3. Acepta. Debería salir «Avisos activos». 4. En Ajustes › Equipo toca «Mandar prueba» con el teléfono bloqueado. Debería llegar en menos de 1 min.
-- [ ] T2 [H2] Tentativas automáticas en la primera salida (apps-script: mantSalidas_ en el motor de las 6 pm
+- [x] T2 [H2] Tentativas automáticas en la primera salida (apps-script: mantSalidas_ en el motor de las 6 pm
   cronProgramar18, junto a redsalidas.js; schedules con tipo «Mantenimiento», origen «auto», estado «oferta», danoIds[]) ·
   prueba: .github/mant-salidas.js con dobles (salida en 2 días, sin salida, daño de 40 días, dos daños del mismo apto) ·
   Cómo probarlo: 1. Crea un daño de prueba en un apartamento con salida mañana. Debería aparecer a las 6 pm como trabajo de mañana 11:00-15:00. 2. Crea otro en el mismo apartamento. Debería sumarse al mismo trabajo.
-- [ ] T3 [H3] Oferta con reloj (app.jsx: OfertaTrabajo en VendorApp; apps-script: ofertaResponder {id, decision: toma|nopuedo, fecha?};
+- [x] T3 [H3] Oferta con reloj (app.jsx: OfertaTrabajo en VendorApp; apps-script: ofertaResponder {id, decision: toma|nopuedo, fecha?};
   avisos con pushEpi_; vencimiento en el activador de cada 5 min) · prueba: .github/oferta-reloj.js (toma, no puedo con otra salida, vence y pasa al siguiente) ·
   Cómo probarlo: 1. Ofrece un trabajo de ejemplo al técnico de prueba. Debería llegarle «Tienes un trabajo». 2. Toca «Quiero tomarlo». Debería verlo en su ruta. 3. Repite con «No puedo». Debería ver las otras salidas, la más pronto primero.
-- [ ] T4 [H4] Urgentes para todos (app.jsx: interruptor «Urgente» en el panel de daños; apps-script: oferta a todos, gana el primero con LockService) ·
+- [~] T4 (servidor y botón «Urgente» en el daño; falta probarlo con dos técnicos) [H4] Urgentes para todos (app.jsx: interruptor «Urgente» en el panel de daños; apps-script: oferta a todos, gana el primero con LockService) ·
   prueba: dobles de dos técnicos que toman a la vez · Cómo probarlo: 1. Marca urgente un trabajo. Debería llegarles a los dos. 2. El primero lo toma. Debería ver el segundo «Ya lo tomó otro».
-- [ ] T5 [H5] Detalle del trabajo (app.jsx: DetalleTrabajo dentro de la oferta: edificio, zona, 11:00-15:00, daños con fotos en grande, mapa por dirección) ·
+- [x] T5 [H5] Detalle del trabajo (app.jsx: DetalleTrabajo dentro de la oferta: edificio, zona, 11:00-15:00, daños con fotos en grande, mapa por dirección) ·
   Cómo probarlo: 1. Abre una oferta de ejemplo. Debería mostrar edificio, zona y horario. 2. Toca una foto. Debería verse grande.
-- [ ] T6 [H6] Proveedor especializado y aviso insistente a Juan (apps-script: especialidadDe_(texto) aire|refrigeradora|lavadora;
+- [~] T6 (especialidad en Equipo y el trabajo espera sin proveedor; falta el aviso insistente a Juan) [H6] Proveedor especializado y aviso insistente a Juan (apps-script: especialidadDe_(texto) aire|refrigeradora|lavadora;
   vendors.especialidad; si falta, aviso al Hub una vez al día por el puente de Epi al Hub, nunca a terceros) ·
   Cómo probarlo: 1. Crea un daño «la lavadora no centrifuga». Debería no ofrecerse a Selvin ni a Jorge. 2. Sin proveedor especializado. Debería llegarle a Juan «Falta el proveedor de lavadoras».
 

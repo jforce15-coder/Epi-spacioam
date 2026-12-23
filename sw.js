@@ -3,6 +3,10 @@
    librerías (React, Babel, Recharts…) se pedían a los CDN en cada carga y una
    petición fallida impedía arrancar. Aquí se cachea todo lo descargado la
    primera vez que sí hay señal; después el app abre aunque no haya conexión. */
+/* Avisos push (Epi como Oscar, paso 1 · T1): un solo service worker por sitio, así que este importa el de OneSignal.
+   Si no hay red al instalarse, la caché sin red sigue funcionando igual. */
+try { importScripts("https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js"); } catch (e) { }
+
 var CACHE = "epi-app-v2";
 
 self.addEventListener("install", function (e) { self.skipWaiting(); });

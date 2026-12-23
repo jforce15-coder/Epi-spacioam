@@ -7114,6 +7114,7 @@ function VendorsCfg({vendors, extCats, onSave, onSaveExtCats, props:cfgProps, re
             </div>
             {abV&&(
             <div style={{display:"flex",flexDirection:"column",gap:8}}>
+              <EquipoAvisosFila v={v} vendors={vendors} onSave={onSave}/>
               {EditRow("email",          "Email",       v.email)}
               {EditRow("password",       "Password",    v.password, "password")}
               {EditRow("phone",          "Tel.",        v.phone)}
@@ -8298,7 +8299,8 @@ function ProgramarMantenimiento({rep, vendors, props, reservas, schedules, onSvS
   }
 
   if(!abierto) return (
-    <div>
+    <div style={{display:"flex",flexDirection:"column",gap:8}}>
+      <EpiOfertaDelDano rep={rep} vendors={vendors}/>
       {enviado&&<div style={{fontSize:11.5,color:C.green,fontWeight:600,marginBottom:8}}>✓ Enviado a {enviado}</div>}
       <button onClick={function(){setAbierto(true); setFecha(salidas[0]||"");}} style={{width:"100%",padding:"12px",minHeight:46,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Programar mantenimiento →</button>
     </div>
@@ -8931,6 +8933,302 @@ function VendorInicio({vendor, schedules, allSchedules, reps, pnd, allVendors, p
   );
 }
 
+/* ═══ AVISOS PUSH Y OFERTAS DE MANTENIMIENTO (Epi como Oscar, paso 1; 23-dic-2026) ════════════════════════════
+   Spec: specs/2026-12-18-epi-oscar-paso1/spec.md. El técnico de mantenimiento instala Epi, activa los avisos y recibe
+   cada trabajo como una oferta con reloj. Cómo se ve la oferta lo eligió Juan en el banco: C · Aviso compacto (una
+   tarjeta baja, tipo notificación, con el reloj chico a la derecha; al tocarla se abre el detalle con las fotos).
+   El servidor es apps-script/mantoferta.js y apps-script/pushepi.js; todo queda apagado sin las llaves de OneSignal
+   de Epi y sin EPI_MANT_AUTO, así que antes de eso esta parte no dibuja nada. */
+function epiEsMant(v){
+  if(!v) return false;
+  if(v.especialidad) return true;
+  var cat=String(v.categoria||"").toLowerCase();
+  if(v.tipo==="externo") return cat.indexOf("fumig")<0;
+  return cat.indexOf("mantenimiento")>=0;
+}
+function epiStandalone(){ try{ return (window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true; }catch(_){ return false; } }
+function epiIOS(){ return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1); }
+function epiAlias(id){ var s=String(id==null?"":id).replace(/[^A-Za-z0-9_-]/g,""); return s?"epi_"+s:""; }
+function epiPushEstado(appId){
+  if(!appId) return "sin_config";
+  if(epiIOS()&&!epiStandalone()) return "instalar";
+  if(!("serviceWorker" in navigator)||!("Notification" in window)) return "no";
+  if(Notification.permission==="denied") return "bloqueado";
+  if(Notification.permission==="granted") return "activo";
+  return "soportado";
+}
+var EPI_OS=null;
+function epiPushCargar(appId, vendorId){
+  if(EPI_OS) return EPI_OS;
+  EPI_OS=new Promise(function(ok,ko){
+    window.OneSignalDeferred=window.OneSignalDeferred||[];
+    var s=document.createElement("script"); s.src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js"; s.defer=true;
+    s.onerror=function(e){ EPI_OS=null; ko(e); };
+    document.head.appendChild(s);
+    window.OneSignalDeferred.push(function(OS){
+      /* Un solo service worker: sw.js (caché sin red) importa el de OneSignal. */
+      OS.init({appId:appId, serviceWorkerPath:"sw.js", serviceWorkerParam:{scope:"./"}, notifyButton:{enable:false},
+        notificationClickHandlerMatch:"origin", notificationClickHandlerAction:"navigate"})
+        .then(function(){ return OS.login(epiAlias(vendorId)).catch(function(){}); })
+        .then(function(){ ok(OS); }, function(e){ EPI_OS=null; ko(e); });
+    });
+  });
+  return EPI_OS;
+}
+function epiPushRegistrar(vendorId, estado){
+  var k="epi:avisos:"+vendorId;
+  try{ if(sessionStorage.getItem(k)===estado) return; sessionStorage.setItem(k,estado); }catch(_){}
+  apiCall("pushRegistrar",{vendorId:vendorId, estado:estado},{tries:1}).catch(function(){});
+}
+/* Lo que el admin ve en Equipo y en el daño: ofertas vivas y quién tiene avisos (1 min en memoria). */
+var EPI_ADMIN_OF={t:0,p:null};
+function epiOfertasAdmin(forzar){
+  if(!forzar&&EPI_ADMIN_OF.p&&Date.now()-EPI_ADMIN_OF.t<60000) return EPI_ADMIN_OF.p;
+  EPI_ADMIN_OF.t=Date.now();
+  EPI_ADMIN_OF.p=apiCall("ofertasAdmin",{},{tries:2}).catch(function(){ EPI_ADMIN_OF.t=0; return {ofertas:[],avisos:{}}; });
+  return EPI_ADMIN_OF.p;
+}
+function epiReloj(ms){
+  if(ms<=0) return "0:00";
+  var s=Math.floor(ms/1000), m=Math.floor(s/60); s=s%60;
+  return m+":"+(s<10?"0":"")+s;
+}
+function epiDiaCorto(f){ return schedDiaNombre(f).slice(0,3)+" "+fmtDate(f); }
+
+/* Pide instalar Epi y activar los avisos: una franja baja, una sola vez por estado; «Ahora no» la calla 3 días. */
+function EpiAvisosFranja({vendor}){
+  const [appId,setAppId]=useState("");
+  const [est,setEst]=useState("");
+  const [msg,setMsg]=useState("");
+  const [oculta,setOculta]=useState(function(){ try{ return Number(localStorage.getItem("epi:avisosAhoraNo")||0)>Date.now(); }catch(_){ return false; } });
+  useEffect(function(){
+    var vivo=true;
+    apiCall("pushConfig",{},{tries:2}).then(function(r){
+      if(!vivo) return;
+      var id=(r&&r.appId)||""; setAppId(id);
+      var e=epiPushEstado(id); setEst(e);
+      if(id&&e!=="sin_config") epiPushRegistrar(vendor.id, e==="soportado"?"no":e);
+      if(e==="activo") epiPushCargar(id, vendor.id).catch(function(){});
+    }).catch(function(){});
+    return function(){ vivo=false; };
+  },[vendor.id]);
+  function activar(){
+    /* En iPhone el permiso se pide en el mismo toque, antes de cualquier carga o llamada de red. */
+    var pedido; try{ pedido=Notification.requestPermission(); }catch(_){ pedido=Promise.resolve(Notification.permission); }
+    Promise.resolve(pedido).then(function(p){
+      if(p!=="granted"){ setEst(p==="denied"?"bloqueado":"soportado"); if(p==="denied") epiPushRegistrar(vendor.id,"bloqueado"); return; }
+      setMsg("Activando…");
+      return epiPushCargar(appId, vendor.id).then(function(OS){
+        return Promise.resolve(OS.User.PushSubscription.optIn()).catch(function(){});
+      }).then(function(){ setEst("activo"); setMsg("Avisos activos"); epiPushRegistrar(vendor.id,"activo"); })
+        .catch(function(){ setMsg("No se pudo activar. Prueba otra vez con buena señal."); });
+    });
+  }
+  function ahoraNo(){ try{ localStorage.setItem("epi:avisosAhoraNo", String(Date.now()+3*86400000)); }catch(_){} setOculta(true); }
+  if(!appId||!est||oculta) return null;
+  if(est==="activo"&&msg!=="Avisos activos") return null;
+  var txt, sub, boton=null;
+  if(est==="activo"){ txt="Avisos activos"; sub="Aquí te van a llegar los trabajos."; }
+  else if(est==="instalar"){ txt="Instala Epi"; sub="Toca Compartir y luego «Agregar a inicio». Ábrela desde ahí para recibir tus trabajos."; }
+  else if(est==="bloqueado"){ txt="Los avisos están apagados"; sub="Actívalos en Ajustes del teléfono › Notificaciones › Epi."; }
+  else if(est==="no"){ txt="Este navegador no recibe avisos"; sub="Abre Epi en Safari (iPhone) o Chrome (Android)."; }
+  else { txt="Activa los avisos"; sub="Así te llega cada trabajo apenas sale."; boton=<button onClick={activar} style={{flexShrink:0,minHeight:44,padding:"0 16px",borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Activar</button>; }
+  return (
+    <div role="status" style={{margin:"10px 14px 0",background:"#fff",border:"1px solid "+C.line,borderRadius:14,padding:"10px 12px",display:"flex",alignItems:"center",gap:10}}>
+      <div style={{flex:1,minWidth:0}}>
+        <div style={{fontSize:13,fontWeight:600,color:C.black}}>{msg&&msg!=="Avisos activos"?msg:txt}</div>
+        <div style={{fontSize:11.5,color:C.earth,marginTop:2,lineHeight:1.5,textWrap:"pretty"}}>{sub}</div>
+      </div>
+      {boton}
+      {est!=="activo"&&<button onClick={ahoraNo} aria-label="Ahora no" style={{flexShrink:0,minWidth:44,minHeight:44,border:"none",background:"none",color:C.taupe,fontSize:12,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Ahora no</button>}
+    </div>
+  );
+}
+
+/* La oferta (C · Aviso compacto): una fila baja con el lugar, el día y el reloj; al tocarla, el detalle y los botones. */
+function EpiOfertas({vendor}){
+  const [lista,setLista]=useState([]);
+  const [desfase,setDesfase]=useState(0);
+  const [abierta,setAbierta]=useState(function(){ try{ return new URLSearchParams(location.search).get("oferta")||""; }catch(_){ return ""; } });
+  const [otroDia,setOtroDia]=useState("");
+  const [ocupado,setOcupado]=useState("");
+  const [aviso,setAviso]=useState("");
+  const [foto,setFoto]=useState("");
+  const [ahora,setAhora]=useState(Date.now());
+  var esMant=epiEsMant(vendor);
+  function cargar(){
+    if(!esMant) return;
+    apiCall("ofertasMias",{vendorId:vendor.id},{tries:2}).then(function(r){
+      if(!r||!r.ok) return;
+      setLista(r.ofertas||[]);
+      if(r.ahora) setDesfase(r.ahora-Date.now());   // el reloj es el del servidor, no el del teléfono
+    }).catch(function(){});
+  }
+  useEffect(function(){
+    if(!esMant) return;
+    cargar();
+    var iv=setInterval(function(){ if(document.visibilityState==="visible") cargar(); },60000);
+    function vis(){ if(document.visibilityState==="visible") cargar(); }
+    document.addEventListener("visibilitychange",vis);
+    return function(){ clearInterval(iv); document.removeEventListener("visibilitychange",vis); };
+  },[vendor.id]);
+  var vivas=lista.filter(function(o){ return o.estado==="oferta"; });
+  /* Un solo reloj por pantalla, y solo mientras hay una oferta viva. */
+  useEffect(function(){
+    if(!vivas.length) return;
+    var t=setInterval(function(){ setAhora(Date.now()); },1000);
+    return function(){ clearInterval(t); };
+  },[vivas.length]);
+  if(!esMant||!lista.length) return null;
+  function responder(o, decision, fecha){
+    setOcupado(o.id); setAviso("");
+    apiCall("ofertaResponder",{id:o.id, vendorId:vendor.id, decision:decision, fecha:fecha||""},{tries:1}).then(function(r){
+      setOcupado("");
+      if(!r||!r.ok){
+        var e=r&&r.error;
+        setAviso(e==="ya_lo_tomo_otro"?"Ya lo tomó otro.":e==="vencida"?"Se acabó el tiempo de esta oferta.":e==="ya_no_esta"||e==="no_es_tuya"?"Esta oferta ya no está.":"No se pudo. Prueba otra vez.");
+        cargar(); return;
+      }
+      setAviso(r.oferta&&r.oferta.estado==="tomada"?"Listo: quedó en tu programa.":"Listo: se la pasamos a otro.");
+      setOtroDia(""); setAbierta(""); cargar();
+    }).catch(function(){ setOcupado(""); setAviso("Sin conexión. Prueba otra vez."); });
+  }
+  var BTN={minHeight:44,padding:"0 16px",borderRadius:"var(--sa-pill)",fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"};
+  return (
+    <div style={{margin:"10px 14px 0",display:"flex",flexDirection:"column",gap:8}}>
+      {aviso&&<div role="status" style={{fontSize:12,color:C.green,fontWeight:600}}>{aviso}</div>}
+      {lista.map(function(o){
+        var resta=o.venceEn?o.venceEn-(ahora+desfase):0, viva=o.estado==="oferta"&&resta>0, ab=abierta===o.id;
+        if(o.estado==="oferta"&&!viva) return null;
+        var lugar=[o.edificio,o.unidad].filter(Boolean).join(" ")||o.propiedad;
+        var pocas=viva&&resta<5*60000;
+        return (
+          <div key={o.id} style={{background:"#fff",border:"1px solid "+(o.urgente&&viva?C.attention:C.line),borderRadius:14,overflow:"hidden",boxShadow:viva?"0 4px 14px rgba(62,63,63,.08)":"none"}}>
+            <button onClick={function(){ setAbierta(ab?"":o.id); setOtroDia(""); }} aria-expanded={ab}
+              style={{width:"100%",display:"flex",alignItems:"center",gap:10,padding:"10px 12px",minHeight:56,background:"none",border:"none",textAlign:"left",cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>
+              <span aria-hidden="true" style={{width:8,height:8,borderRadius:4,flexShrink:0,background:viva?(o.urgente?C.attention:C.black):C.green}}/>
+              <span style={{flex:1,minWidth:0}}>
+                <span style={{display:"block",fontSize:9.5,fontWeight:700,letterSpacing:".12em",textTransform:"uppercase",color:viva?(o.urgente?C.attentionText:C.earth):C.green}}>{viva?(o.urgente?"Trabajo urgente":"Tienes un trabajo"):"Tomado"}</span>
+                <span style={{display:"block",fontSize:13.5,fontWeight:600,color:C.black,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{lugar}</span>
+                <span style={{display:"block",fontSize:11.5,color:C.earth}}>{epiDiaCorto(o.fecha)} · {o.hora} a {o.horaFin}</span>
+              </span>
+              {viva&&<span aria-label={"Quedan "+epiReloj(resta)} style={{flexShrink:0,fontSize:14,fontWeight:700,fontVariantNumeric:"tabular-nums",color:pocas?C.attentionText:C.black,background:pocas?C.attentionTint:C.surfaceWarm,borderRadius:"var(--sa-pill)",padding:"6px 10px"}}>{epiReloj(resta)}</span>}
+            </button>
+            {ab&&(
+              <div style={{padding:"0 12px 12px",display:"flex",flexDirection:"column",gap:10}}>
+                <div style={{fontSize:11.5,color:C.earth,lineHeight:1.6}}>
+                  {[o.zona,o.edificio,o.unidad].filter(Boolean).join(" · ")||o.propiedad} · el apartamento queda vacío ese día de {o.hora} a {o.horaFin}.
+                  {o.tuya?<span> Ya está en tu Programa, con el código de entrada.</span>:null}
+                </div>
+                {(o.danos||[]).map(function(d,i){
+                  return (
+                    <div key={d.id||i} style={{borderTop:"1px solid "+C.line,paddingTop:8}}>
+                      <div style={{fontSize:12.5,color:C.black,lineHeight:1.5,textWrap:"pretty"}}>{d.desc}</div>
+                      {(d.fotos||[]).length>0&&(
+                        <div style={{display:"flex",gap:6,marginTop:6}}>
+                          {d.fotos.map(function(u){ return <button key={u} onClick={function(){setFoto(u);}} aria-label="Ver foto grande" style={{padding:0,border:"none",background:"none",cursor:"zoom-in"}}><img src={u} alt="Foto del daño" loading="lazy" style={{width:64,height:64,objectFit:"cover",borderRadius:8,display:"block"}}/></button>; })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {viva&&!otroDia&&(
+                  <div style={{display:"flex",gap:8}}>
+                    <button disabled={ocupado===o.id} onClick={function(){responder(o,"toma");}} style={Object.assign({},BTN,{flex:1,border:"none",background:C.black,color:"#fff"})}>{ocupado===o.id?"…":"Quiero tomarlo"}</button>
+                    <button disabled={ocupado===o.id} onClick={function(){ setOtroDia("elegir"); }} style={Object.assign({},BTN,{border:"1.5px solid "+C.gray,background:"#fff",color:C.black})}>No puedo</button>
+                  </div>
+                )}
+                {viva&&otroDia&&(
+                  <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                    <div style={{fontSize:11.5,color:C.earth}}>¿Puedes otro día de salida?</div>
+                    <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>
+                      {(o.salidas||[]).filter(function(f){ return f!==o.fecha; }).map(function(f,i){
+                        return <button key={f} disabled={ocupado===o.id} onClick={function(){responder(o,"nopuedo",f);}} style={Object.assign({},BTN,{border:"1.5px solid "+(i===0?C.black:C.gray),background:"#fff",color:C.black})}>{epiDiaCorto(f)}{i===0?" · La más pronto":""}</button>;
+                      })}
+                    </div>
+                    <button disabled={ocupado===o.id} onClick={function(){responder(o,"nopuedo");}} style={Object.assign({},BTN,{border:"none",background:"none",color:C.earth,textDecoration:"underline",alignSelf:"flex-start",padding:0})}>Ningún día: pásalo a otro</button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {foto&&(
+        <div role="dialog" aria-label="Foto del daño" onClick={function(){setFoto("");}} style={{position:"fixed",inset:0,zIndex:9000,background:"rgba(20,20,20,.88)",display:"flex",alignItems:"center",justifyContent:"center",padding:16,cursor:"zoom-out"}}>
+          <img src={foto} alt="Foto del daño" style={{maxWidth:"100%",maxHeight:"100%",borderRadius:10}}/>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* En Equipo (admin): si el técnico tiene los avisos activos, el aviso de prueba y su especialidad (aires,
+   refrigeradoras, lavadoras: esos trabajos van solo a quien la tenga). */
+function EquipoAvisosFila({v, vendors, onSave}){
+  const [info,setInfo]=useState(null);
+  const [msg,setMsg]=useState("");
+  useEffect(function(){ var vivo=true; epiOfertasAdmin().then(function(r){ if(vivo) setInfo(r||{}); }); return function(){ vivo=false; }; },[]);
+  if(!epiEsMant(v)) return null;
+  var a=info&&info.avisos&&info.avisos[v.id];
+  var est=a?a.estado:"";
+  var etq=est==="activo"?"Activos":est==="bloqueado"?"Apagados en su teléfono":est==="instalar"?"Falta instalar Epi":est?"Sin activar":"Sin activar";
+  function prueba(){
+    setMsg("Enviando…");
+    apiCall("pushPrueba",{vendorId:v.id},{tries:1}).then(function(r){
+      setMsg(r&&r.ok?"Enviada: debería llegarle en menos de 1 min.":r&&r.error==="sin_llaves"?"Faltan las llaves de OneSignal de Epi.":r&&r.error==="espera_un_minuto"?"Espera un minuto para otra.":"No salió ("+((r&&r.error)||"error")+").");
+    }).catch(function(){ setMsg("Sin conexión."); });
+  }
+  function setEsp(e){ onSave(vendors.map(function(x){ if(x.id!==v.id) return x; var r=Object.assign({},x); if(e) r.especialidad=e; else delete r.especialidad; return r; })); }
+  var LBL={fontSize:9.5,fontWeight:700,color:C.earth,letterSpacing:".1em",textTransform:"uppercase",minWidth:72};
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:8,paddingBottom:8,borderBottom:"1px solid "+C.line}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+        <span style={LBL}>Avisos</span>
+        <span style={{fontSize:12,color:est==="activo"?C.green:C.earth,fontWeight:600}}>{info?etq:"…"}</span>
+        {info&&info.llaves&&<button onClick={prueba} style={{minHeight:36,padding:"0 12px",borderRadius:"var(--sa-pill)",border:"1px solid "+C.gray,background:"#fff",color:C.black,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Mandar prueba</button>}
+      </div>
+      {msg&&<div style={{fontSize:11,color:C.earth}}>{msg}</div>}
+      <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+        <span style={LBL}>Especialidad</span>
+        <select value={v.especialidad||""} onChange={function(e){setEsp(e.target.value);}} style={{minHeight:36,border:"1px solid "+C.gray,borderRadius:8,padding:"0 8px",fontSize:12,fontFamily:"Montserrat,sans-serif",background:"#fff",color:C.black}}>
+          <option value="">General</option>
+          <option value="aire">Aires acondicionados</option>
+          <option value="refrigeradora">Refrigeradoras</option>
+          <option value="lavadora">Lavadoras y secadoras</option>
+        </select>
+      </div>
+    </div>
+  );
+}
+
+/* En el daño (admin): si ya está en una oferta, a quién y cuándo, y el botón «Urgente» (se ofrece a todos). */
+function EpiOfertaDelDano({rep, vendors}){
+  const [of,setOf]=useState(null);
+  const [msg,setMsg]=useState("");
+  useEffect(function(){
+    var vivo=true;
+    epiOfertasAdmin().then(function(r){
+      if(!vivo) return;
+      setOf(((r&&r.ofertas)||[]).find(function(o){ return (o.danos||[]).some(function(d){ return String(d.id)===String(rep.id); }); })||null);
+    });
+    return function(){ vivo=false; };
+  },[rep.id]);
+  if(!of) return null;
+  var quien=(vendors||[]).find(function(x){ return String(x.id)===String(of.tomadaPor||of.vendorId); });
+  var txt=of.estado==="tomada"?"Tomado por "+(quien?vendorDisplay(quien):"un técnico"):of.estado==="oferta"?(of.vendorId==="*"?"Ofrecido a todos (urgente)":"Ofrecido a "+(quien?vendorDisplay(quien):"un técnico")):of.estado==="espera_proveedor"?"Espera proveedor de "+of.especialidad:"Nadie lo tomó";
+  function urgente(){
+    setMsg("…");
+    apiCall("ofertaUrgente",{id:of.id},{tries:1}).then(function(r){ setMsg(r&&r.ok?"Ofrecido a todos.":"No se pudo."); epiOfertasAdmin(true); }).catch(function(){ setMsg("Sin conexión."); });
+  }
+  return (
+    <div style={{background:C.surfaceWarm,border:"1px solid "+C.line,borderRadius:10,padding:"10px 12px",display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+      <div style={{flex:1,minWidth:0,fontSize:12,color:C.black}}><b>{txt}</b> · {epiDiaCorto(of.fecha)}, {of.hora} a {of.horaFin}{msg?" · "+msg:""}</div>
+      {(of.estado==="oferta"&&of.vendorId!=="*"||of.estado==="nadie")&&<button onClick={urgente} style={{minHeight:40,padding:"0 14px",borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Urgente</button>}
+    </div>
+  );
+}
+
 function VendorApp({vendor,allVendors,allReps,reps,props,company,schedules,codigos,ausencias,onSvAusencias,swaps,onSvSwaps,allSchedules,onSvSchedules,hospUrlDay,hospUrlWeek,adelantos,onSvAdelantos,pagos,onSvPagos,onSubmit,onUpdate,onSvV,onSvFeedback,onLogout,reviews,rvCasos,onSvRvCasos,rvIA,reservas}) {
   /* Lo primero que abre cualquiera del equipo —limpieza, mantenimiento o
      proveedor externo— es su ruta: es la pregunta con la que entran al app. */
@@ -8998,6 +9296,8 @@ function VendorApp({vendor,allVendors,allReps,reps,props,company,schedules,codig
       <TutorialSystem enabled={true} role="vendor"/>
       <GaleriaAviso vendor={vendor}/>
       <BounceGate vendor={vendor} allVendors={allVendors} onSvV={onSvV}/>
+      <EpiAvisosFranja vendor={vendor}/>
+      <EpiOfertas vendor={vendor}/>
       {vendor.tipo==="interno"&&<QAPopupGate reps={cleaningReps} onRespond={vendorRespond} onGoCalidad={function(){setView("hist");}}/>}
       <div style={{display:view==="inicio" ?"block":"none"}}><VendorInicio vendor={vendor} schedules={schedules} allSchedules={allSchedules} reps={reps} pnd={pnd} allVendors={allVendors} props={props} pendingCorrections={pendingCorrections} isInternal={vendor.tipo==="interno"} onIr={function(v){ setView(v); try{ window.scrollTo({top:0,behavior:"auto"}); }catch(_){} }}/></div>
       <div style={{display:view==="jobs"   ?"block":"none"}}><VendorJobsView reps={reps} tot={tot} cob={cob} pnd={pnd} adelantos={adelantos} pendingCorrections={pendingCorrections} onNew={function(){setView("new");}} onGoAccount={function(){setView("account");}} vendor={vendor} allVendors={allVendors} reviews={reviews} allReps={allReps} rvCasos={rvCasos} rvIA={rvIA} onGoCalidad={vendor.tipo==="interno"?function(){setView("hist");}:null}/></div>

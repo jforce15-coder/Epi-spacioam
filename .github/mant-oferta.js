@@ -93,9 +93,9 @@ t('urgente: el primero que lo toma se lo queda', ua.ok && urg.tomadaPor === 'v2'
 t('urgente: el segundo ve «ya lo tomó otro»', c.mantResponder_(urg, 'v1', 'toma', '', T0 + 6, ['v1', 'v2']).error === 'ya_lo_tomo_otro');
 
 const conCodigo = J(gen); conCodigo.codigoAcceso = '1234'; conCodigo.estado = 'oferta';
-t('sin código de acceso hasta tomarlo', c.mantVistaTecnico_(conCodigo, 'v1').codigoAcceso === '');
+t('la oferta nunca lleva el código de acceso', !('codigoAcceso' in c.mantVistaTecnico_(conCodigo, 'v1')));
 conCodigo.tomadaPor = 'v1';
-t('con el trabajo tomado sí ve el código', c.mantVistaTecnico_(conCodigo, 'v1').codigoAcceso === '1234');
+t('tampoco ya tomada (lo ve en su Programa)', !JSON.stringify(c.mantVistaTecnico_(conCodigo, 'v1')).includes('1234'));
 
 t('carga: cuenta lo tomado en la misma semana', JSON.stringify(c.mantCargas_('2026-12-25', [{ estado: 'tomada', tomadaPor: 'v1', fecha: '2026-12-21' }, { estado: 'tomada', tomadaPor: 'v1', fecha: '2026-12-30' }], [])) === '{"v1":1}');
 
