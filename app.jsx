@@ -3580,6 +3580,7 @@ function DashView({props,reservas,nomAjustes,onSvNomAjustes,canNom,meEmails,onSv
   },[]);
   return (
     <div>
+      {esNavidadGT(SCHED.hoyGT())&&<div style={{maxWidth:860,margin:"0 auto",padding:"22px 16px 0"}}><SaludoNavidad/></div>}
       {/* La alerta de pagos pendientes se movió al centro de notificaciones (item "pagos-pend"). */}
       {/* Sub-navegación estilo TabNav de mi-spacioam: subrayado peach, mayúsculas con tracking */}
       <div ref={pd.bar} style={{position:"relative",background:C.surface||"#fff",borderBottom:"1px solid "+C.line,padding:"0 22px",display:"flex",gap:4,overflowX:"auto"}}>
@@ -8958,6 +8959,49 @@ function VinAnillo({hechas,total,size}){
     </svg>
   );
 }
+/* ─── Saludo de Navidad (Juan, 24-dic-2026): sale arriba del inicio el 24 y el 25 de diciembre, hora de Guatemala, y se
+   quita solo. Es un aviso dentro de Epi: no manda correos ni mensajes. */
+function esNavidadGT(hoy){ return /-12-2[45]$/.test(String(hoy||"")); }
+var NAV_RAMA=(function(){
+  var hojas=[], y=function(x){ var u=((x%240)/240)*2-1; return 30-22*u*u; };
+  for(var x=-4;x<=964;x+=5){
+    var b=y(x), i=Math.round(x/5);
+    [-1,1].forEach(function(l){ var a=((i*37)%17)-8, g=13+((i*53)%8); hojas.push("M"+x+" "+b.toFixed(1)+"l"+(a+6)+" "+(l*g)); });
+  }
+  return {claras:hojas.filter(function(_,i){return i%3===0;}).join(""), oscuras:hojas.filter(function(_,i){return i%3!==0;}).join("")};
+})();
+function SaludoNavidad({nombre}){
+  const [hoy,setHoy]=useState(SCHED.hoyGT());
+  useEffect(function(){
+    function ver(){ setHoy(SCHED.hoyGT()); }
+    var t=setInterval(ver,60000); document.addEventListener("visibilitychange",ver);
+    return function(){ clearInterval(t); document.removeEventListener("visibilitychange",ver); };
+  },[]);
+  if(!esNavidadGT(hoy)) return null;
+  var quien=String(nombre||"").trim();
+  return (
+    <section className="nav-c" aria-label={epiT("Saludo de Navidad","Christmas greeting")}>
+      <svg className="nav-rama" viewBox="0 0 960 120" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+        <path d={NAV_RAMA.oscuras} stroke="#5B8A70" strokeWidth="2.4" strokeLinecap="round" fill="none"/>
+        <path d={NAV_RAMA.claras} stroke="#A9C6B2" strokeWidth="1.8" strokeLinecap="round" fill="none"/>
+        {[[372,34,11,"#E9826A"],[438,64,14,"#F3E3D3"],[480,40,10,"#E9826A"],[534,58,12,"#D9B27C"],[588,30,11,"#F3E3D3"],[318,54,12,"#D9B27C"],[642,52,12,"#E9826A"],[264,34,10,"#F3E3D3"],[696,40,10,"#D9B27C"],[120,52,13,"#E9826A"],[840,56,13,"#F3E3D3"]].map(function(b,i){
+          var u=((b[0]%240)/240)*2-1, y0=30-22*u*u;
+          return <g key={i} className="nav-bola" style={{transformOrigin:b[0]+"px "+y0+"px",animationDelay:(-i*0.7)+"s"}}>
+            <path d={"M"+b[0]+" "+y0+"V"+(y0+b[1]-b[2])} stroke="rgba(250,250,250,.45)" strokeWidth="1"/>
+            <circle cx={b[0]} cy={y0+b[1]} r={b[2]} fill={b[3]}/>
+            <circle cx={b[0]-b[2]*0.32} cy={y0+b[1]-b[2]*0.35} r={b[2]*0.22} fill="rgba(255,255,255,.55)"/>
+          </g>;
+        })}
+      </svg>
+      {[8,19,31,44,57,69,81,92].map(function(x,i){ return <i key={x} className="nav-copo" aria-hidden="true" style={{left:x+"%",width:3+i%3,height:3+i%3,animationDuration:(11+(i*5)%7)+"s",animationDelay:(-i*2.3)+"s"}}/>; })}
+      <div className="nav-txt">
+        <h2>{epiT("Feliz Navidad","Merry Christmas")}{quien?", "+quien:""}</h2>
+        <p>{epiT("Gracias por el cariño que pones en cada espacio. Te deseamos lo mejor en estas fiestas: que Dios te bendiga y que las pases en familia.","Thank you for the care you put into every space. We wish you the very best this season: may God bless you, and may you spend it with your family.")}</p>
+        <span>{epiT("Con cariño, Spacio AM","With love, Spacio AM")}</span>
+      </div>
+    </section>
+  );
+}
 function VendorInicio({vendor, schedules, allSchedules, reps, pnd, allVendors, props, pendingCorrections, isInternal, onIr}){
   useEPIPrefs();
   var hoy=SCHED.hoyGT();
@@ -8993,6 +9037,7 @@ function VendorInicio({vendor, schedules, allSchedules, reps, pnd, allVendors, p
   }
   return (
     <div className="vin" style={{maxWidth:640,margin:"0 auto",padding:"22px 16px calc(120px + env(safe-area-inset-bottom))"}}>
+      <SaludoNavidad nombre={nombre}/>
       <div style={{padding:"0 4px 16px"}}>
         <div style={{fontSize:10.5,letterSpacing:".24em",textTransform:"uppercase",color:C.taupe}}>{fechaTxt}</div>
         <div style={{fontFamily:serif,fontSize:34,lineHeight:1.05,color:C.black,marginTop:6}}>{epiT("Hola","Hi")}, {nombre}.</div>
@@ -19668,9 +19713,9 @@ function nom_seed(list){
     return v;
   });
 }
-function pgTipoLabel(t){ return t==="nomina"?"Planilla":t==="bono14"?"Bono 14":t==="aguinaldo"?"Aguinaldo":t==="individual"?"Individual":"Lote"; }
-function pgTipoBg(t){ return t==="nomina"?"#EFEAF3":t==="bono14"||t==="aguinaldo"?"#FBEDE8":t==="individual"?"#EDEAE3":"#E8F2ED"; }
-function pgTipoFg(t){ return t==="nomina"?"#5d4b78":t==="bono14"||t==="aguinaldo"?"#b25a3c":t==="individual"?"#7a7050":C.green; }
+function pgTipoLabel(t){ return t==="nomina"?"Planilla":t==="bono14"?"Bono 14":t==="aguinaldo"?"Aguinaldo":t==="individual"?"Individual":t==="bono"?"Bono navideño":"Lote"; }
+function pgTipoBg(t){ return t==="nomina"?"#EFEAF3":t==="bono14"||t==="aguinaldo"||t==="bono"?"#FBEDE8":t==="individual"?"#EDEAE3":"#E8F2ED"; }
+function pgTipoFg(t){ return t==="nomina"?"#5d4b78":t==="bono14"||t==="aguinaldo"||t==="bono"?"#b25a3c":t==="individual"?"#7a7050":C.green; }
 
 /* Campo numérico editable en línea (planilla) */
 function NomCampo({label, value, onSave}){
@@ -20438,7 +20483,7 @@ function pgComprobanteCardHTML(pago, company, focusEmail){
   var gNeto =techs.reduce(function(s,t){return s+t.neto;},0);
   var rango=(pago.rangoDesde||pago.rangoHasta)?(fmtDate(pago.rangoDesde)+(pago.rangoHasta&&pago.rangoHasta!==pago.rangoDesde?" — "+fmtDate(pago.rangoHasta):"")):"—";
   var title=((focusEmail||techs.length===1)&&techs[0])?techs[0].vendorName:"Pago a técnicos";
-  var meta=[["Folio",pago.folio],["Fecha de pago",fmtDate(pago.fechaPago)],["Período",rango],["Tipo",pago.tipo==="individual"?"Individual":"Lote"]];
+  var meta=[["Folio",pago.folio],["Fecha de pago",fmtDate(pago.fechaPago)],["Período",rango],["Tipo",pgTipoLabel(pago.tipo)]];
   var metaHtml=meta.map(function(m){return "<div><div style=\"font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#938B8A;margin-bottom:3px\">"+pgEsc(m[0])+"</div><div style=\"font-size:13px;font-weight:600;color:#3E3F3F\">"+pgEsc(m[1])+"</div></div>";}).join("");
   var groups=techs.map(function(t){
     var rows=t.trabajos.map(function(w){
@@ -20573,7 +20618,7 @@ function PagoComprobanteModal({pago, company, isAdmin, focusEmail, onClose, onSv
     r.readAsDataURL(file);
   }
 
-  var META=[["Folio",pago.folio],["Fecha de pago",fmtDate(pago.fechaPago)],["Período",rango],["Tipo",pago.tipo==="individual"?"Individual":"Lote"]];
+  var META=[["Folio",pago.folio],["Fecha de pago",fmtDate(pago.fechaPago)],["Período",rango],["Tipo",pgTipoLabel(pago.tipo)]];
 
   return (
     <Overlay onClick={onClose}>
@@ -21839,6 +21884,17 @@ function GS() {
     + "input[type=date]{min-height:44px;}"
     + ".ops-ficha{transition:transform .14s cubic-bezier(.22,.61,.36,1),box-shadow .2s;-webkit-tap-highlight-color:transparent;}"
     + ".ops-ficha:active{transform:scale(.98);background:#FCFBFA!important;}"
+    + ".nav-c{position:relative;overflow:hidden;background:#24392F;border-radius:22px;color:#FAFAFA;text-align:center;padding:112px 24px 26px;margin-bottom:22px;}"
+    + ".nav-rama{position:absolute;top:0;left:0;width:100%;height:120px;}"
+    + ".nav-txt{position:relative;max-width:440px;margin:0 auto;}"
+    + ".nav-txt h2{font-family:'Valky','Cormorant Garamond',serif;font-weight:400;font-size:32px;line-height:1.08;margin:0 0 12px;text-wrap:balance;}"
+    + ".nav-txt p{font-size:14.5px;line-height:1.6;margin:0 0 14px;text-wrap:pretty;}"
+    + ".nav-txt span{font-size:13px;color:#F0B7A6;}"
+    + ".nav-bola{animation:nav-bola 5s ease-in-out infinite alternate;}"
+    + ".nav-copo{position:absolute;top:0;border-radius:50%;background:#fff;opacity:.5;animation:nav-copo 12s linear infinite;}"
+    + "@keyframes nav-bola{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}"
+    + "@keyframes nav-copo{from{transform:translate(0,-10px)}to{transform:translate(18px,420px)}}"
+    + "@media (prefers-reduced-motion:reduce){.nav-bola{animation:none}.nav-copo{display:none}}"
     + ".vin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}"
     + ".vin-tile{all:unset;box-sizing:border-box;cursor:pointer;border-radius:22px;padding:16px;min-height:132px;display:flex;flex-direction:column;justify-content:space-between;gap:12px;-webkit-tap-highlight-color:transparent;transition:transform .16s cubic-bezier(.22,.61,.36,1),box-shadow .2s;animation:vin-in .5s cubic-bezier(.22,.61,.36,1) backwards;font-family:Montserrat,sans-serif;}"
     + ".vin-tile:active{transform:scale(.97);}"
