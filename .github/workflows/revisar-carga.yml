@@ -10,6 +10,7 @@ on:
       - "index.html"
       - "app.jsx"
       - ".github/carga-perezosa.js"
+      - ".github/instante.js"
       - ".github/workflows/revisar-carga.yml"
 
 jobs:
@@ -24,3 +25,6 @@ jobs:
 
       - name: Epi arranca sin gráficas, imagen ni PDF
         run: node .github/carga-perezosa.js .
+
+      - name: Fotos adelantadas y ruta de la última vez
+        run: node .github/instante.js .
