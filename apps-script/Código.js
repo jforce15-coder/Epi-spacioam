@@ -540,7 +540,7 @@ var COLS = [
 /* Las fotos de una limpieza son todos los campos «foto…» o «fotos…» del reporte (la misma regla que camposDeFoto en app.jsx),
    menos las que tienen su propia columna. Con una lista escrita a mano se perdían ocho fotos obligatorias (24-dic-2026). */
 function camposDeFoto_(rep) {
-  return Object.keys(rep || {}).filter(function (k) { return /^fotos?[A-Z]/.test(k) && COLS.indexOf(k) < 0; });
+  return Object.keys(rep || {}).filter(function (k) { return /^fotos?[A-Z]\w*$/.test(k) && COLS.indexOf(k) < 0; });
 }
 /* Una foto completa no cabe en una celda: solo se guarda su enlace. */
 function sinFotoCompleta_(v) {

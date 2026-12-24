@@ -1763,14 +1763,15 @@ var SubidaAdelantada = (function(){
     if(v&&typeof v==="object"){ var o=Object.assign({},v); ["ducha","inodoro"].forEach(function(k){ if(o[k]) o[k]=cada(o[k],fn); }); return o; }
     return v;
   }
+  var turno=0;   // al salir cambia: lo que estaba subiendo ya no se anota
   function correr(){
-    while(activas<2 && cola.length){ (function(it){
+    while(activas<2 && cola.length){ (function(it,mio){
       activas++;
       enCurso[it.h]=apiCall("uploadFile",{b64:it.b64,name:it.nombre,mime:"image/jpeg",subfolder:""},{timeout:45000,tries:1})
-        .then(function(r){ if(!r||!r.url) return ""; hechas[it.h]={u:r.url,t:Date.now()}; guardar(); return r.url; })
+        .then(function(r){ if(!r||!r.url||mio!==turno) return ""; hechas[it.h]={u:r.url,t:Date.now()}; guardar(); return r.url; })
         .catch(function(){ return ""; })
-        .then(function(u){ delete enCurso[it.h]; activas--; correr(); return u; });
-    })(cola.shift()); }
+        .then(function(u){ if(mio===turno) delete enCurso[it.h]; activas--; correr(); return u; });
+    })(cola.shift(),turno); }
   }
   return {
     pedir:function(form){
@@ -1799,7 +1800,7 @@ var SubidaAdelantada = (function(){
     },
     olvidar:function(){ huellas.clear(); cola=[]; },
     /* Al salir de la cuenta: ni lo que falta subir ni los enlaces quedan para quien entre después. */
-    borrar:function(){ huellas.clear(); cola=[]; hechas={}; try{ localStorage.removeItem(LLAVE); }catch(_){} }
+    borrar:function(){ turno++; huellas.clear(); cola=[]; hechas={}; enCurso={}; try{ localStorage.removeItem(LLAVE); }catch(_){} }
   };
 })();
 /* Segundo y medio de calma antes de subir: si la persona repite la foto, la primera no llega a Drive. */
@@ -1817,7 +1818,7 @@ function useSubidaAdelantada(form, done){
    cada paso y ocho fotos obligatorias no estaban en ninguna: no subían ni se guardaban (24-dic-2026). La misma regla está en
    el Apps Script (camposDeFoto_). fotoAntes y fotoDespues tienen su propia columna. */
 function camposDeFoto(rep){
-  return Object.keys(rep||{}).filter(function(k){ return /^fotos?[A-Z]/.test(k)&&k!=="fotoAntes"&&k!=="fotoDespues"&&k!=="fotosLimpieza"; });
+  return Object.keys(rep||{}).filter(function(k){ return /^fotos?[A-Z]\w*$/.test(k)&&k!=="fotoAntes"&&k!=="fotoDespues"&&k!=="fotosLimpieza"; });
 }
 /* Lo que cada vista del reporte ya pinta en su lugar; cualquier otra foto que traiga el reporte sale al final con su nombre. */
 var FOTOS_CON_LUGAR = ["fotoUniforme","fotoPisoGeneral","fotosHabitaciones","fotosBanos","fotosDrenajes","fotosVentanas","fotosGavetas",
@@ -2777,7 +2778,7 @@ function Login({vendors, adminPin, onLogin, sheetsOk}) {
     var r = window.SASesion.perfilRapido && window.SASesion.perfilRapido();
     if(r && global_SAAuth() && global_SAAuth().roleFor(r,"epi")){
       finalizeSA(r, r.email); setSso(false);
-      window.SASesion.confirmar("epi", function(){ try{localStorage.removeItem("sam_sess");}catch(e){} location.reload(); });
+      window.SASesion.confirmar("epi", function(){ try{localStorage.removeItem("sam_sess"); SubidaAdelantada.borrar(); RutaCopia.limpiar("");}catch(e){} location.reload(); });
       return;
     }
     window.SASesion.verificar().then(function(p){
@@ -11717,7 +11718,7 @@ function ExecSummary({rep, vendors}) {
       if(rep.fotosGavetas)photoHtml+=cleanSlot("Gavetas",rep.fotosGavetas,true);
       if(rep.fotosDrenajes)rep.fotosDrenajes.forEach(function(f,i){photoHtml+=cleanSlot("Drenaje baño "+(i+1),f,false);});
       if(rep.fotosDetalle)photoHtml+=cleanSlot("Detalle extra",rep.fotosDetalle,true);
-      fotosDeMas(rep).forEach(function(x){ photoHtml+=cleanSlot(x.t,x.v,Array.isArray(x.v)); });
+      fotosDeMas(rep).filter(function(x){ return x.k!=="fotosTarjetas"; }).forEach(function(x){ photoHtml+=cleanSlot(x.t,x.v,Array.isArray(x.v)); });
       if(photoHtml) L.push(sec("Evidencia fotográfica de limpieza",gallery(photoHtml)));
     }
 

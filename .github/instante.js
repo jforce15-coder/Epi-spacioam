@@ -49,7 +49,7 @@ const f = (x) => 'data:image/jpeg;base64,' + x.repeat(50), espera = () => new Pr
   vm.runInContext('var TRAD_SINGLE_PHOTOS=[["fotosTarjetas","Tarjetas"]],TRAD_EXTRA_PHOTOS=[];' + trozo('function photoFilled', '/* Lista de fotos ESPERADAS'), cx);
   vm.runInContext('var CON=FOTOS_CON_LUGAR', cx);
   const vistas = campos.filter((k) => !cx.CON.includes(k)), demas = cx.fotosDeMas(guardado).map((x) => x.k);
-  ok(vistas.every((k) => demas.includes(k)) && (t.match(/fotosDeMas\((rep|r)\)\.forEach/g) || []).length === 3, 'las tres vistas del reporte pintan todas las fotos (' + demas.length + ' que antes no salían)');
+  ok(vistas.every((k) => demas.includes(k)) && (t.match(/fotosDeMas\((rep|r)\)\.(forEach|filter)/g) || []).length === 3, 'las tres vistas del reporte pintan todas las fotos (' + demas.length + ' que antes no salían)');
   const v = { email: 'a@b.c' }, ruta = [{ fecha: '2026-01-10', hora: '12:00', propiedad: 'Casa 1', tipo: 'Limpieza', codigoAcceso: 'SECRETO', notas: 'SECRETO', tarifa: 'SECRETO' }, { fecha: '2026-01-11', propiedad: 'Otro día' }];
   mem.sam_sess = JSON.stringify({ role: rol, vendor: v }); mem['sa_foto:epi:1:otra@b.c'] = '{}';
   cx.RutaCopia.guardar(v, ruta); const c = cx.RutaCopia.leer();
@@ -57,6 +57,8 @@ const f = (x) => 'data:image/jpeg;base64,' + x.repeat(50), espera = () => new Pr
   ok(!('sa_foto:epi:1:otra@b.c' in mem), 'la copia de otra persona se borra');
   perfil = null; ok(!cx.RutaCopia.leer(), 'con la sesión vencida no sale la ruta'); perfil = { email: 'otra@b.c' }; ok(!cx.RutaCopia.leer(), 'con la sesión de otra persona, tampoco');
   perfil = { email: 'a@b.c' }; mem.sam_sess = JSON.stringify({ role: rol, vendor: v }); cx.RutaCopia.guardar(v, ruta);
+  const antesSalir = subidas.length; cx.SubidaAdelantada.pedir({ fotosCloset: f('Z') }); const iban = subidas.length; cx.SubidaAdelantada.borrar(); await new Promise((r) => setTimeout(r, 120));
+  ok(iban > antesSalir && !mem.epi_subidas, 'lo que estaba subiendo al salir tampoco deja su enlace');
   cx.SubidaAdelantada.borrar(); ok(!mem.epi_subidas && /SubidaAdelantada\.borrar\(\); RutaCopia\.limpiar\(""\)/.test(t), 'al salir se borran los enlaces y la ruta');
   cx.SCHED.hoyGT = () => '2026-01-11'; ok(!cx.RutaCopia.leer(), 'al día siguiente ya no vale');
   mem.sam_sess = JSON.stringify({ role: 'admin', vendor: v }); cx.RutaCopia.guardar(v, ruta); ok(!Object.keys(mem).some((k) => k.startsWith('sa_foto')), 'un administrador no guarda copia');
