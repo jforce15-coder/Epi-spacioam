@@ -1721,8 +1721,119 @@ async function fetchReportFull(id) {
   return (r && r.report) ? r.report : null;
 }
 
+/* ─── SUBIDA ADELANTADA (Hub, ds/velocidad.md, regla 5 · dic-2026)
+   Las fotos de la limpieza empiezan a subir apenas se toman, mientras la persona llena lo demás; al tocar Enviar casi todas
+   ya están en Drive y solo falta guardar el reporte. El formulario no cambia: sigue con su foto local y su borrador.
+   · Solo fotos de espacios (SUBIDA_CAMPOS). Nunca el uniforme, los daños, el inventario, facturas ni documentos: esas suben
+     al enviar, como siempre.
+   · Nada se da por enviado: es solo la foto. El reporte se manda con el botón. Si una falla, sube al enviar.
+   · La dirección de cada foto subida se recuerda 24 h por su huella: si el teléfono recarga la página al volver de la
+     cámara, el borrador no la sube otra vez.
+   · El nombre no lleva un número de 13 cifras: así recoverPhotos (Apps Script) nunca la toma por la de otro reporte. */
+var SUBIDA_CAMPOS = ["fotosHabitaciones","fotosBanos","fotoPisoGeneral","fotosMicroondas","fotosCafetera","fotosEcofiltro",
+  "fotosLavatrastos","fotosRefrigerador","fotosTv","fotosSillon","fotosInsumos","fotosDebajoCama","fotosCloset",
+  "fotosRegadera","fotosDucha","fotosDrenajes","fotosVentanas","fotosEstufa","fotosFregadero","fotosMicroondas2","fotosPlatos",
+  "fotosGavetas","fotosDetrasElect","fotosDetalle","fotosCocinaGeneral","fotosInsumosLimpieza","fotosSalaGeneral",
+  "fotosComedorGeneral","fotosVasos","fotosPrimeraImpresion","fotosPisoComun","fotosTrapeadores","fotosDebajoCamaArr"];
+var SubidaAdelantada = (function(){
+  var LLAVE="epi_subidas", DIA=86400000, huellas=new Map(), cola=[], enCurso={}, activas=0, hechas={};
+  try{
+    var g=JSON.parse(localStorage.getItem(LLAVE)||"{}")||{};
+    Object.keys(g).forEach(function(h){ if(g[h]&&g[h].u&&Date.now()-g[h].t<DIA) hechas[h]=g[h]; });
+  }catch(_){}
+  function guardar(){
+    var ks=Object.keys(hechas).sort(function(a,b){ return hechas[b].t-hechas[a].t; });
+    ks.slice(80).forEach(function(k){ delete hechas[k]; });
+    try{ localStorage.setItem(LLAVE,JSON.stringify(hechas)); }catch(_){}
+  }
+  /* Huella de TODA la foto (53 bits + largo): dos fotos distintas no pueden cambiarse de lugar. */
+  function huella(s){
+    var ya=huellas.get(s); if(ya) return ya;
+    var a=0xdeadbeef, b=0x41c6ce57;
+    for(var i=0;i<s.length;i++){ var c=s.charCodeAt(i); a=Math.imul(a^c,2654435761); b=Math.imul(b^c,1597334677); }
+    a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);
+    b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);
+    var h=s.length.toString(36)+"."+(4294967296*(2097151&b)+(a>>>0)).toString(36);
+    huellas.set(s,h); return h;
+  }
+  function esFoto(s){ return typeof s==="string" && s.indexOf("data:image/")===0; }
+  function cada(v,fn){   /* recorre una foto, una lista o los baños ({ducha, inodoro}) y devuelve lo mismo con fn aplicada */
+    if(esFoto(v)) return fn(v);
+    if(Array.isArray(v)) return v.map(function(x){ return cada(x,fn); });
+    if(v&&typeof v==="object"){ var o=Object.assign({},v); ["ducha","inodoro"].forEach(function(k){ if(o[k]) o[k]=cada(o[k],fn); }); return o; }
+    return v;
+  }
+  var turno=0;   // al salir cambia: lo que estaba subiendo ya no se anota
+  function correr(){
+    while(activas<2 && cola.length){ (function(it,mio){
+      activas++;
+      enCurso[it.h]=apiCall("uploadFile",{b64:it.b64,name:it.nombre,mime:"image/jpeg",subfolder:""},{timeout:45000,tries:1})
+        .then(function(r){ if(!r||!r.url||mio!==turno) return ""; hechas[it.h]={u:r.url,t:Date.now()}; guardar(); return r.url; })
+        .catch(function(){ return ""; })
+        .then(function(u){ if(mio===turno) delete enCurso[it.h]; activas--; correr(); return u; });
+    })(cola.shift(),turno); }
+  }
+  return {
+    pedir:function(form){
+      if(IS_CLAUDE_SANDBOX||navigator.onLine===false) return;
+      SUBIDA_CAMPOS.forEach(function(campo){ cada(form[campo],function(b64){
+        var h=huella(b64);
+        if(!hechas[h] && !enCurso[h] && !cola.some(function(x){ return x.h===h; }))
+          cola.push({h:h,b64:b64,nombre:"Adelantada_"+campo+"_"+Math.random().toString(36).slice(2,12)+".jpg"});
+        return b64;
+      }); });
+      correr();
+    },
+    /* La dirección de esta foto si ya subió (o cuando termine de subir); "" si le toca subir ahora. */
+    tomar:function(b64){
+      if(!esFoto(b64)) return Promise.resolve("");
+      var h=huella(b64);
+      if(hechas[h]) return Promise.resolve(hechas[h].u);
+      cola=cola.filter(function(x){ return x.h!==h; });
+      return enCurso[h]||Promise.resolve("");
+    },
+    /* El reporte con las fotos que ya subieron puestas: así el primer guardado ya las lleva. */
+    aplicar:function(rep){
+      var r=Object.assign({},rep);
+      SUBIDA_CAMPOS.forEach(function(k){ if(r[k]) r[k]=cada(r[k],function(b64){ var s=hechas[huella(b64)]; return s?s.u:b64; }); });
+      return r;
+    },
+    olvidar:function(){ huellas.clear(); cola=[]; },
+    /* Al salir de la cuenta: ni lo que falta subir ni los enlaces quedan para quien entre después. */
+    borrar:function(){ turno++; huellas.clear(); cola=[]; hechas={}; enCurso={}; try{ localStorage.removeItem(LLAVE); }catch(_){} }
+  };
+})();
+/* Segundo y medio de calma antes de subir: si la persona repite la foto, la primera no llega a Drive. */
+function useSubidaAdelantada(form, done){
+  useEffect(function(){
+    if(done){ SubidaAdelantada.olvidar(); return; }
+    var pedir=function(){ SubidaAdelantada.pedir(form); };
+    var t=setTimeout(pedir,1500);
+    window.addEventListener("online",pedir);
+    return function(){ clearTimeout(t); window.removeEventListener("online",pedir); };
+  },[form,done]);
+}
+
+/* Las fotos de una limpieza son todos los campos «foto…» o «fotos…» del reporte. Antes había una lista escrita a mano en
+   cada paso y ocho fotos obligatorias no estaban en ninguna: no subían ni se guardaban (24-dic-2026). La misma regla está en
+   el Apps Script (camposDeFoto_). fotoAntes y fotoDespues tienen su propia columna. */
+function camposDeFoto(rep){
+  return Object.keys(rep||{}).filter(function(k){ return /^fotos?[A-Z]\w*$/.test(k)&&k!=="fotoAntes"&&k!=="fotoDespues"&&k!=="fotosLimpieza"; });
+}
+/* Lo que cada vista del reporte ya pinta en su lugar; cualquier otra foto que traiga el reporte sale al final con su nombre. */
+var FOTOS_CON_LUGAR = ["fotoUniforme","fotoPisoGeneral","fotosHabitaciones","fotosBanos","fotosDrenajes","fotosVentanas","fotosGavetas",
+  "fotosDetalle","fotosMicroondas","fotosCafetera","fotosEcofiltro","fotosLavatrastos","fotosRefrigerador","fotosEstufa","fotosTv","fotosSillon",
+  "fotosInsumos","fotosDebajoCama","fotosCloset","fotosMicroondas2","fotosPlatos","fotosDetrasElect","fotosRegadera","fotosDucha"];
+function fotosDeMas(rep){
+  var nombres={fotosDebajoCamaArr:"Debajo de la cama", fotosFregadero:"Cocina — fregadero"};
+  TRAD_SINGLE_PHOTOS.concat(TRAD_EXTRA_PHOTOS).forEach(function(p){ nombres[p[0]]=p[1]; });
+  return camposDeFoto(rep).filter(function(k){ return FOTOS_CON_LUGAR.indexOf(k)<0 && photoFilled(rep[k]); })
+    .map(function(k){ return {k:k, t:nombres[k]||k.replace(/^fotos?/,"").replace(/([a-z])([A-Z])/g,"$1 $2"), v:rep[k]}; });
+}
 async function uploadMedia(b64, name, mime, subfolder) {
   if (!b64||typeof b64!=="string"||!b64.startsWith("data:")) return b64;
+  var adelantada = await SubidaAdelantada.tomar(b64);
+  if (adelantada) return adelantada;
   var r = await apiCall("uploadFile", {b64:b64, name:name, mime:mime, subfolder:subfolder||""});
   return r.url;
 }
@@ -1773,20 +1884,10 @@ async function processMedia(rep) {
     r.factura = {name:r.factura.name, type:r.factura.type, data:fu};
   }
 
-  /* Upload single fields in parallel */
-  var singleFields = ["fotoUniforme","fotoPisoGeneral","fotosRegadera","fotosDucha","fotosEstufa","fotosFregadero",
-    "fotosMicroondas","fotosCafetera","fotosEcofiltro","fotosLavatrastos","fotosRefrigerador",
-    "fotosTv","fotosSillon","fotosInsumos","fotosDebajoCama","fotosCloset",
-    "fotosMicroondas2","fotosPlatos","fotosDetrasElect"];
-  await Promise.all(singleFields.map(async function(sf){
-    if(r[sf]&&r[sf].startsWith&&r[sf].startsWith("data:"))
-      r[sf] = await upOne(r[sf],sf);
-  }));
-
-  /* Upload array fields in parallel */
-  var arrFields = ["fotosHabitaciones","fotosDrenajes","fotosVentanas","fotosGavetas","fotosDetalle"];
-  await Promise.all(arrFields.map(async function(af){
-    if(r[af]) r[af]=await upArr(r[af],af);
+  /* Toda foto de la limpieza, por su nombre (camposDeFoto): una suelta o una lista. */
+  await Promise.all(camposDeFoto(r).filter(function(k){ return k!=="fotosBanos"; }).map(async function(k){
+    if(Array.isArray(r[k])) r[k]=await upArr(r[k],k);
+    else if(r[k]) r[k]=await upOne(r[k],k);
   }));
 
   if (r.fotosBanos&&r.fotosBanos.length) {
@@ -1835,6 +1936,7 @@ async function saveReportFull(rep) {
     ls_saveReport(r);
     return r;
   }
+  rep = SubidaAdelantada.aplicar(rep);
   /* STEP 1: Save report immediately without photos (fast, ensures record exists) */
   /* Strip ALL base64 photo fields — they're too large for Sheets and will be uploaded in step 2 */
   function stripBase64(v) {
@@ -1844,16 +1946,15 @@ async function saveReportFull(rep) {
     if(typeof v==="object"){var c=Object.assign({},v);Object.keys(c).forEach(function(k){c[k]=stripBase64(c[k]);});return c;}
     return v;
   }
-  var photoFields=["fotoAntes","fotoDespues","factura","fotoUniforme","fotoPisoGeneral",
-    "fotosHabitaciones","fotosBanos","fotosDrenajes","fotosVentanas","fotosGavetas","fotosDetalle",
-    "fotosMicroondas","fotosCafetera","fotosEcofiltro","fotosLavatrastos","fotosRefrigerador",
-    "fotosEstufa","fotosTv","fotosSillon","fotosInsumos","fotosDebajoCama","fotosCloset",
-    "fotosMicroondas2","fotosPlatos","fotosDetrasElect","fotosRegadera","fotosDucha","fotosFregadero","inventario","danios"];
+  var photoFields=["fotoAntes","fotoDespues","factura","inventario","danios"].concat(camposDeFoto(rep));
   var stub = Object.assign({},rep,{_uploading:true});
   photoFields.forEach(function(k){if(stub[k]!==undefined)stub[k]=stripBase64(stub[k]);});
   /* Also clear simple array fields */
   stub.fotoAntes=[]; stub.fotoDespues=[]; stub.factura=null;
-  try { await apiCall("saveReport",{data:stub}); } catch(e) { console.error("Stub save failed:",e); throw e; }
+  /* Ninguna foto en base64 viaja dentro del reporte, venga de donde venga: iban completas
+     en cada guardado (1 a 2 MB) y con poca señal el envío no terminaba nunca. */
+  function sinBase64(r){ var o={}; Object.keys(r).forEach(function(k){ o[k]=stripBase64(r[k]); }); return o; }
+  try { await apiCall("saveReport",{data:sinBase64(stub)}); } catch(e) { console.error("Stub save failed:",e); throw e; }
 
   /* STEP 2: Subir fotos y actualizar el reporte.
      RESUMIBLE: las fotos ya subidas (URL) no se vuelven a subir; solo se reintentan
@@ -1874,7 +1975,7 @@ async function saveReportFull(rep) {
   final._photoError = pendingPhotos;
   for (var sAt=0; sAt<3; sAt++) {
     try {
-      await apiCall("saveReport",{data:final});
+      await apiCall("saveReport",{data:sinBase64(final)});
       if (pendingPhotos) { try{ rq_add(working); }catch(_){} } /* reintenta solo lo que faltó */
       return final;
     } catch(e) {
@@ -2016,6 +2117,37 @@ var DEF_P = [
   {id:"p6",name:"Edificio Principal – Apto 1508",cuartos:2,banos:2},
   {id:"p7",name:"Edificio Principal – Apto 210",cuartos:1,banos:1},
 ];
+
+/* ─── LA RUTA DE LA ÚLTIMA VEZ (Hub, ds/velocidad.md, regla 8 · dic-2026)
+   Mientras llega la hoja, el técnico ve en la carga su ruta de HOY tal como la vio la última vez, y dice que se está
+   actualizando. Solo se guarda lo suyo y lo mínimo: hora, propiedad y tipo. Nunca códigos de acceso, notas, montos,
+   huéspedes ni la ruta de otra persona. Vale solo el mismo día; se borra al cerrar sesión (SASesion borra sa_foto:*). */
+var RutaCopia = {
+  PRE:"sa_foto:epi:1:",
+  correo:function(){
+    try{
+      var p=window.SASesion&&window.SASesion.perfilRapido&&window.SASesion.perfilRapido();   // null con la sesión vencida
+      if(!p) return "";
+      var s=JSON.parse(localStorage.getItem("sam_sess")||"null");
+      return (s&&s.role==="vendor"&&s.vendor&&s.vendor.email&&vendorEmailSet(s.vendor).indexOf(emailKey(p.email))>=0) ? emailKey(s.vendor.email) : "";
+    }catch(_){ return ""; }
+  },
+  guardar:function(vendor, ruta){
+    var q=this.correo(); if(!q){ this.limpiar(""); return; } if(!vendor||vendorEmailSet(vendor).indexOf(q)<0) return;
+    var hoy=SCHED.hoyGT();
+    var lista=(ruta||[]).filter(function(s){ return String(s.fecha).slice(0,10)===hoy; }).slice(0,12).map(function(s){
+      return {hora:horaOk(s.hora,SCHED.HORA_INI), propiedad:String(s.propiedad||"").slice(0,80), profunda:!!SCHED.esProfunda(s.tipo)};
+    });
+    try{ this.limpiar(q); localStorage.setItem(this.PRE+q, JSON.stringify({at:Date.now(), dia:hoy, ruta:lista})); }catch(_){}
+  },
+  leer:function(){
+    var q=this.correo(); this.limpiar(q); if(!q) return null;
+    try{ var o=JSON.parse(localStorage.getItem(this.PRE+q)||"null"); return (o&&o.dia===SCHED.hoyGT()&&Array.isArray(o.ruta)&&o.ruta.length)?o:null; }catch(_){ return null; }
+  },
+  limpiar:function(menos){
+    try{ var p=this.PRE; Object.keys(localStorage).forEach(function(k){ if(k.indexOf("sa_foto:epi:")===0&&k!==p+menos) localStorage.removeItem(k); }); }catch(_){}
+  }
+};
 
 /* ═══ ROOT */
 function App() {
@@ -2253,6 +2385,12 @@ function App() {
      los correos de cada técnico (incluye los anteriores tras un cambio de correo). */
   useEffect(function(){ ADV_VENDORS = vendors || []; },[vendors]);
   useEffect(function(){ ADV_PAGOS = pagos || []; },[pagos]);
+  /* Con lo fresco de la hoja, se renueva la copia de la ruta de hoy del técnico (RutaCopia). */
+  useEffect(function(){
+    if(!ready||sheetsOk!==true||!sess||sess.role!=="vendor"||!sess.vendor) return;
+    var v=vendors.find(function(x){return x.id===sess.vendor.id;})||vendors.find(function(x){return x.email===sess.vendor.email;});
+    if(v) RutaCopia.guardar(v, vinRuta(v, schedules, schedules));
+  },[ready,sheetsOk,sess,vendors,schedules]);
   useEffect(function(){ NOTIF_PREFS = notifPrefs || {}; },[notifPrefs]);
 
   /* Unificación automática (una sola vez tras la carga): si un técnico tiene ≥2 adelantos
@@ -2296,7 +2434,7 @@ function App() {
       }
     } catch(e) {
       console.error("Upsert failed, adding to retry queue:", e);
-      rq_add(r);
+      rq_add(SubidaAdelantada.aplicar(r));   // con las fotos que ya subieron como enlace, el reporte sí cabe en la cola
       /* Still show locally so the user sees it */
       setReps(function(prev){
         var i=prev.findIndex(function(x){return x.id===r.id;});
@@ -2426,6 +2564,7 @@ function App() {
      no hacía nada. */
   function logout() {
     try { localStorage.removeItem("sam_sess"); } catch(e){}
+    try { SubidaAdelantada.borrar(); RutaCopia.limpiar(""); } catch(e){}
     try { if(window.SASesion&&window.SASesion.borrar) window.SASesion.borrar(); } catch(e){}
     try { if(window.SAAuth&&window.SAAuth.clearSession) window.SAAuth.clearSession(); } catch(e){}
     setVerComo(null);
@@ -2639,7 +2778,7 @@ function Login({vendors, adminPin, onLogin, sheetsOk}) {
     var r = window.SASesion.perfilRapido && window.SASesion.perfilRapido();
     if(r && global_SAAuth() && global_SAAuth().roleFor(r,"epi")){
       finalizeSA(r, r.email); setSso(false);
-      window.SASesion.confirmar("epi", function(){ try{localStorage.removeItem("sam_sess");}catch(e){} location.reload(); });
+      window.SASesion.confirmar("epi", function(){ try{localStorage.removeItem("sam_sess"); SubidaAdelantada.borrar(); RutaCopia.limpiar("");}catch(e){} location.reload(); });
       return;
     }
     window.SASesion.verificar().then(function(p){
@@ -5468,6 +5607,7 @@ function LimpiezaTradForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
     return function(){clearTimeout(t);};
   },[form,step,done,draftReady,resumeData]);
   useEffect(function(){ if(done) draftDel(draftKey); },[done]);
+  useSubidaAdelantada(form, done);
   function doResume(){ var d=resumeData; if(d){ setForm(d.form); setStep(d.step); } setResumeData(null); }
   function doFresh(){ draftDel(draftKey); setResumeData(null); }
 
@@ -6034,6 +6174,7 @@ function LimpiezaProfForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
     return function(){clearTimeout(t);};
   },[form,step,done,draftReadyP,resumeDataP]);
   useEffect(function(){ if(done) draftDel(draftKeyP); },[done]);
+  useSubidaAdelantada(form, done);
   function doResumeP(){ var d=resumeDataP; if(d){ setForm(d.form); setStep(d.step); } setResumeDataP(null); }
   function doFreshP(){ draftDel(draftKeyP); setResumeDataP(null); }
 
@@ -11577,6 +11718,7 @@ function ExecSummary({rep, vendors}) {
       if(rep.fotosGavetas)photoHtml+=cleanSlot("Gavetas",rep.fotosGavetas,true);
       if(rep.fotosDrenajes)rep.fotosDrenajes.forEach(function(f,i){photoHtml+=cleanSlot("Drenaje baño "+(i+1),f,false);});
       if(rep.fotosDetalle)photoHtml+=cleanSlot("Detalle extra",rep.fotosDetalle,true);
+      fotosDeMas(rep).filter(function(x){ return x.k!=="fotosTarjetas"; }).forEach(function(x){ photoHtml+=cleanSlot(x.t,x.v,Array.isArray(x.v)); });
       if(photoHtml) L.push(sec("Evidencia fotográfica de limpieza",gallery(photoHtml)));
     }
 
@@ -11716,6 +11858,8 @@ function CleaningPhotoGallery({rep}) {
   /* Detail */
   slot("Debajo de la cama",      rep.fotosDebajoCama,    false);
   slot("Clóset / Blancos",       rep.fotosCloset,        false);
+
+  fotosDeMas(rep).forEach(function(x){ slot(x.t, x.v, Array.isArray(x.v)); });
 
   /* Prof-only */
   slot("Regadera",               rep.fotosRegadera,      false);
@@ -17461,6 +17605,8 @@ function repSlots(r){
   add("closet","Clóset y blancos",r.fotosCloset);
   add("ventanas","Ventanas",r.fotosVentanas);
   add("detalle","Detalle extra",r.fotosDetalle);
+  var SITIO={fotosDebajoCamaArr:"cama",fotosPisoComun:"piso",fotosFregadero:"lavatrastos"};
+  fotosDeMas(r).forEach(function(x){ add(SITIO[x.k]||"otras",x.t,x.v); });
   return out;
 }
 /* Qué foto sirve para juzgar cada tipo de falla. */
@@ -21782,6 +21928,8 @@ function Overlay({onClick,children}) { return <div onClick={onClick} style={{pos
 function Err({msg}) { return <div style={{fontSize:12,color:C.red,background:"#F7E7E4",padding:"9px 12px",borderRadius:8,lineHeight:1.4}}>{msg}</div>; }
 function Loader() {
   const [secs, setSecs] = useState(0);
+  const copia = useState(function(){ return RutaCopia.leer(); })[0];
+  var horaCopia = copia?new Date(copia.at).toLocaleTimeString(epiT("es-GT","en-US"),{timeZone:"America/Guatemala",hour:"numeric",minute:"2-digit"}):"";
   /* Antes de pintar, no después: con useEffect el navegador ya alcanzó a
      dibujar los dos loaders encimados. */
   React.useLayoutEffect(function(){
@@ -21794,13 +21942,24 @@ function Loader() {
   /* Rápido de sentir (hub ds/velocidad.md, regla 2): la forma del app en gris
      (esqueleto del Hub, cargado en index.html), igual que el #__splash. */
   return (
-    <div style={{position:"fixed",inset:0,background:C.alabaster,fontFamily:"Montserrat,sans-serif",zIndex:9998,overflow:"hidden"}}>
+    <div style={{position:"fixed",inset:0,background:C.alabaster,fontFamily:"Montserrat,sans-serif",zIndex:9998,overflow:copia?"auto":"hidden"}}>
       <div style={{maxWidth:560,margin:"0 auto",padding:"40px 16px 0"}}>
         <img src={LOGO_WORDMARK} alt="Spacio AM" style={{width:132,height:"auto",display:"block",marginBottom:26}}/>
         <div style={{fontSize:12,color:C.earth,letterSpacing:".18em",textTransform:"uppercase",marginBottom:18}}>
-          {secs<8?"Conectando con tu información…":"Esto puede tardar unos segundos…"}
+          {copia?epiT("Actualizando","Updating"):secs<8?"Conectando con tu información…":"Esto puede tardar unos segundos…"}
         </div>
-        <div className="sa-esq" aria-label="Cargando tu información"><i className="t"/><i className="corta"/><div className="sa-esq dos"><i className="c"/><i className="c"/><i className="c"/><i className="c"/></div><i className="g"/><i className="c"/><i className="c"/></div>
+        {copia
+          ? <div className="epi-copia" aria-live="polite">
+              <div style={{fontSize:21,fontWeight:500,lineHeight:1.2,color:C.black,marginBottom:6}}>{epiT("Tu ruta de hoy","Your route today")}</div>
+              <div style={{fontSize:12.5,color:C.earth,lineHeight:1.5,marginBottom:16}}>{epiT("Así estaba a las ","As of ")+horaCopia+epiT(" · actualizando… Puede cambiar: espera un momento."," · updating… It may change: hold on.")}</div>
+              {copia.ruta.map(function(s,i){ return (
+                <div key={i} style={{background:"#fff",borderRadius:14,border:"1px solid "+C.gray,padding:"15px 16px",marginBottom:10,opacity:.72}}>
+                  <div style={{fontSize:15,fontWeight:600,color:C.black,lineHeight:1.3}}>{(i+1)+". "+s.propiedad}</div>
+                  <div style={{fontSize:12,color:C.earth,marginTop:4}}>{s.hora}{s.profunda?epiT(" · Limpieza profunda"," · Deep cleaning"):""}</div>
+                </div>); })}
+              <div className="sa-esq" aria-hidden="true"><i className="c"/></div>
+            </div>
+          : <div className="sa-esq" aria-label="Cargando tu información"><i className="t"/><i className="corta"/><div className="sa-esq dos"><i className="c"/><i className="c"/><i className="c"/><i className="c"/></div><i className="g"/><i className="c"/><i className="c"/></div>}
       </div>
     </div>
   );
