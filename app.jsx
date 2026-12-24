@@ -1733,7 +1733,8 @@ async function fetchReportFull(id) {
 var SUBIDA_CAMPOS = ["fotosHabitaciones","fotosBanos","fotoPisoGeneral","fotosMicroondas","fotosCafetera","fotosEcofiltro",
   "fotosLavatrastos","fotosRefrigerador","fotosTv","fotosSillon","fotosInsumos","fotosDebajoCama","fotosCloset",
   "fotosRegadera","fotosDucha","fotosDrenajes","fotosVentanas","fotosEstufa","fotosFregadero","fotosMicroondas2","fotosPlatos",
-  "fotosGavetas","fotosDetrasElect","fotosDetalle"];
+  "fotosGavetas","fotosDetrasElect","fotosDetalle","fotosCocinaGeneral","fotosInsumosLimpieza","fotosSalaGeneral",
+  "fotosComedorGeneral","fotosVasos","fotosPrimeraImpresion","fotosPisoComun","fotosTrapeadores","fotosDebajoCamaArr"];
 var SubidaAdelantada = (function(){
   var LLAVE="epi_subidas", DIA=86400000, huellas=new Map(), cola=[], enCurso={}, activas=0, hechas={};
   try{
@@ -1774,11 +1775,10 @@ var SubidaAdelantada = (function(){
   return {
     pedir:function(form){
       if(IS_CLAUDE_SANDBOX||navigator.onLine===false) return;
-      var apto=String(form.propiedad||"espacio").replace(/[^a-zA-Z0-9]/g,"").slice(0,30), dia=String(form.fecha||"").replace(/-/g,"");
       SUBIDA_CAMPOS.forEach(function(campo){ cada(form[campo],function(b64){
         var h=huella(b64);
         if(!hechas[h] && !enCurso[h] && !cola.some(function(x){ return x.h===h; }))
-          cola.push({h:h,b64:b64,nombre:"Adelantada_"+apto+"_"+dia+"_"+campo+"_"+Math.random().toString(36).slice(2,8)+".jpg"});
+          cola.push({h:h,b64:b64,nombre:"Adelantada_"+campo+"_"+Math.random().toString(36).slice(2,12)+".jpg"});
         return b64;
       }); });
       correr();
@@ -1797,7 +1797,9 @@ var SubidaAdelantada = (function(){
       SUBIDA_CAMPOS.forEach(function(k){ if(r[k]) r[k]=cada(r[k],function(b64){ var s=hechas[huella(b64)]; return s?s.u:b64; }); });
       return r;
     },
-    olvidar:function(){ huellas.clear(); cola=[]; }
+    olvidar:function(){ huellas.clear(); cola=[]; },
+    /* Al salir de la cuenta: ni lo que falta subir ni los enlaces quedan para quien entre después. */
+    borrar:function(){ huellas.clear(); cola=[]; hechas={}; try{ localStorage.removeItem(LLAVE); }catch(_){} }
   };
 })();
 /* Segundo y medio de calma antes de subir: si la persona repite la foto, la primera no llega a Drive. */
@@ -1811,6 +1813,22 @@ function useSubidaAdelantada(form, done){
   },[form,done]);
 }
 
+/* Las fotos de una limpieza son todos los campos «foto…» o «fotos…» del reporte. Antes había una lista escrita a mano en
+   cada paso y ocho fotos obligatorias no estaban en ninguna: no subían ni se guardaban (24-dic-2026). La misma regla está en
+   el Apps Script (camposDeFoto_). fotoAntes y fotoDespues tienen su propia columna. */
+function camposDeFoto(rep){
+  return Object.keys(rep||{}).filter(function(k){ return /^fotos?[A-Z]/.test(k)&&k!=="fotoAntes"&&k!=="fotoDespues"&&k!=="fotosLimpieza"; });
+}
+/* Lo que cada vista del reporte ya pinta en su lugar; cualquier otra foto que traiga el reporte sale al final con su nombre. */
+var FOTOS_CON_LUGAR = ["fotoUniforme","fotoPisoGeneral","fotosHabitaciones","fotosBanos","fotosDrenajes","fotosVentanas","fotosGavetas",
+  "fotosDetalle","fotosMicroondas","fotosCafetera","fotosEcofiltro","fotosLavatrastos","fotosRefrigerador","fotosEstufa","fotosTv","fotosSillon",
+  "fotosInsumos","fotosDebajoCama","fotosCloset","fotosMicroondas2","fotosPlatos","fotosDetrasElect","fotosRegadera","fotosDucha"];
+function fotosDeMas(rep){
+  var nombres={fotosDebajoCamaArr:"Debajo de la cama", fotosFregadero:"Cocina — fregadero"};
+  TRAD_SINGLE_PHOTOS.concat(TRAD_EXTRA_PHOTOS).forEach(function(p){ nombres[p[0]]=p[1]; });
+  return camposDeFoto(rep).filter(function(k){ return FOTOS_CON_LUGAR.indexOf(k)<0 && photoFilled(rep[k]); })
+    .map(function(k){ return {k:k, t:nombres[k]||k.replace(/^fotos?/,"").replace(/([a-z])([A-Z])/g,"$1 $2"), v:rep[k]}; });
+}
 async function uploadMedia(b64, name, mime, subfolder) {
   if (!b64||typeof b64!=="string"||!b64.startsWith("data:")) return b64;
   var adelantada = await SubidaAdelantada.tomar(b64);
@@ -1865,20 +1883,10 @@ async function processMedia(rep) {
     r.factura = {name:r.factura.name, type:r.factura.type, data:fu};
   }
 
-  /* Upload single fields in parallel */
-  var singleFields = ["fotoUniforme","fotoPisoGeneral","fotosRegadera","fotosDucha","fotosEstufa","fotosFregadero",
-    "fotosMicroondas","fotosCafetera","fotosEcofiltro","fotosLavatrastos","fotosRefrigerador",
-    "fotosTv","fotosSillon","fotosInsumos","fotosDebajoCama","fotosCloset",
-    "fotosMicroondas2","fotosPlatos","fotosDetrasElect"];
-  await Promise.all(singleFields.map(async function(sf){
-    if(r[sf]&&r[sf].startsWith&&r[sf].startsWith("data:"))
-      r[sf] = await upOne(r[sf],sf);
-  }));
-
-  /* Upload array fields in parallel */
-  var arrFields = ["fotosHabitaciones","fotosDrenajes","fotosVentanas","fotosGavetas","fotosDetalle"];
-  await Promise.all(arrFields.map(async function(af){
-    if(r[af]) r[af]=await upArr(r[af],af);
+  /* Toda foto de la limpieza, por su nombre (camposDeFoto): una suelta o una lista. */
+  await Promise.all(camposDeFoto(r).filter(function(k){ return k!=="fotosBanos"; }).map(async function(k){
+    if(Array.isArray(r[k])) r[k]=await upArr(r[k],k);
+    else if(r[k]) r[k]=await upOne(r[k],k);
   }));
 
   if (r.fotosBanos&&r.fotosBanos.length) {
@@ -1937,16 +1945,12 @@ async function saveReportFull(rep) {
     if(typeof v==="object"){var c=Object.assign({},v);Object.keys(c).forEach(function(k){c[k]=stripBase64(c[k]);});return c;}
     return v;
   }
-  var photoFields=["fotoAntes","fotoDespues","factura","fotoUniforme","fotoPisoGeneral",
-    "fotosHabitaciones","fotosBanos","fotosDrenajes","fotosVentanas","fotosGavetas","fotosDetalle",
-    "fotosMicroondas","fotosCafetera","fotosEcofiltro","fotosLavatrastos","fotosRefrigerador",
-    "fotosEstufa","fotosTv","fotosSillon","fotosInsumos","fotosDebajoCama","fotosCloset",
-    "fotosMicroondas2","fotosPlatos","fotosDetrasElect","fotosRegadera","fotosDucha","fotosFregadero","inventario","danios"];
+  var photoFields=["fotoAntes","fotoDespues","factura","inventario","danios"].concat(camposDeFoto(rep));
   var stub = Object.assign({},rep,{_uploading:true});
   photoFields.forEach(function(k){if(stub[k]!==undefined)stub[k]=stripBase64(stub[k]);});
   /* Also clear simple array fields */
   stub.fotoAntes=[]; stub.fotoDespues=[]; stub.factura=null;
-  /* Ninguna foto en base64 viaja dentro del reporte, esté o no en photoFields: las que la hoja no guarda iban completas
+  /* Ninguna foto en base64 viaja dentro del reporte, venga de donde venga: iban completas
      en cada guardado (1 a 2 MB) y con poca señal el envío no terminaba nunca. */
   function sinBase64(r){ var o={}; Object.keys(r).forEach(function(k){ o[k]=stripBase64(r[k]); }); return o; }
   try { await apiCall("saveReport",{data:sinBase64(stub)}); } catch(e) { console.error("Stub save failed:",e); throw e; }
@@ -2121,9 +2125,10 @@ var RutaCopia = {
   PRE:"sa_foto:epi:1:",
   correo:function(){
     try{
-      if(!(window.SASesion&&window.SASesion.leer())) return "";
+      var p=window.SASesion&&window.SASesion.perfilRapido&&window.SASesion.perfilRapido();   // null con la sesión vencida
+      if(!p) return "";
       var s=JSON.parse(localStorage.getItem("sam_sess")||"null");
-      return (s&&s.role==="vendor"&&s.vendor&&s.vendor.email) ? emailKey(s.vendor.email) : "";
+      return (s&&s.role==="vendor"&&s.vendor&&s.vendor.email&&vendorEmailSet(s.vendor).indexOf(emailKey(p.email))>=0) ? emailKey(s.vendor.email) : "";
     }catch(_){ return ""; }
   },
   guardar:function(vendor, ruta){
@@ -2558,6 +2563,7 @@ function App() {
      no hacía nada. */
   function logout() {
     try { localStorage.removeItem("sam_sess"); } catch(e){}
+    try { SubidaAdelantada.borrar(); RutaCopia.limpiar(""); } catch(e){}
     try { if(window.SASesion&&window.SASesion.borrar) window.SASesion.borrar(); } catch(e){}
     try { if(window.SAAuth&&window.SAAuth.clearSession) window.SAAuth.clearSession(); } catch(e){}
     setVerComo(null);
@@ -11711,6 +11717,7 @@ function ExecSummary({rep, vendors}) {
       if(rep.fotosGavetas)photoHtml+=cleanSlot("Gavetas",rep.fotosGavetas,true);
       if(rep.fotosDrenajes)rep.fotosDrenajes.forEach(function(f,i){photoHtml+=cleanSlot("Drenaje baño "+(i+1),f,false);});
       if(rep.fotosDetalle)photoHtml+=cleanSlot("Detalle extra",rep.fotosDetalle,true);
+      fotosDeMas(rep).forEach(function(x){ photoHtml+=cleanSlot(x.t,x.v,Array.isArray(x.v)); });
       if(photoHtml) L.push(sec("Evidencia fotográfica de limpieza",gallery(photoHtml)));
     }
 
@@ -11850,6 +11857,8 @@ function CleaningPhotoGallery({rep}) {
   /* Detail */
   slot("Debajo de la cama",      rep.fotosDebajoCama,    false);
   slot("Clóset / Blancos",       rep.fotosCloset,        false);
+
+  fotosDeMas(rep).forEach(function(x){ slot(x.t, x.v, Array.isArray(x.v)); });
 
   /* Prof-only */
   slot("Regadera",               rep.fotosRegadera,      false);
@@ -17595,6 +17604,8 @@ function repSlots(r){
   add("closet","Clóset y blancos",r.fotosCloset);
   add("ventanas","Ventanas",r.fotosVentanas);
   add("detalle","Detalle extra",r.fotosDetalle);
+  var SITIO={fotosDebajoCamaArr:"cama",fotosPisoComun:"piso",fotosFregadero:"lavatrastos"};
+  fotosDeMas(r).forEach(function(x){ add(SITIO[x.k]||"otras",x.t,x.v); });
   return out;
 }
 /* Qué foto sirve para juzgar cada tipo de falla. */

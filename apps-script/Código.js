@@ -537,17 +537,18 @@ var COLS = [
   "fotosLimpieza"
 ];
 
-var CLEANING_PHOTO_KEYS = [
-  "fotoUniforme", "fotoPisoGeneral",
-  "fotosHabitaciones", "fotosBanos", "fotosDrenajes",
-  "fotosVentanas", "fotosGavetas", "fotosDetalle",
-  "fotosMicroondas", "fotosCafetera", "fotosEcofiltro",
-  "fotosLavatrastos", "fotosRefrigerador", "fotosEstufa",
-  "fotosTv", "fotosSillon", "fotosInsumos",
-  "fotosDebajoCama", "fotosCloset",
-  "fotosMicroondas2", "fotosPlatos", "fotosDetrasElect",
-  "fotosRegadera", "fotosDucha", "fotosFregadero"
-];
+/* Las fotos de una limpieza son todos los campos «foto…» o «fotos…» del reporte (la misma regla que camposDeFoto en app.jsx),
+   menos las que tienen su propia columna. Con una lista escrita a mano se perdían ocho fotos obligatorias (24-dic-2026). */
+function camposDeFoto_(rep) {
+  return Object.keys(rep || {}).filter(function (k) { return /^fotos?[A-Z]/.test(k) && COLS.indexOf(k) < 0; });
+}
+/* Una foto completa no cabe en una celda: solo se guarda su enlace. */
+function sinFotoCompleta_(v) {
+  if (typeof v === "string") return v.indexOf("data:") === 0 ? null : v;
+  if (Array.isArray(v)) return v.map(sinFotoCompleta_);
+  if (v && typeof v === "object") { var o = {}; Object.keys(v).forEach(function (k) { o[k] = sinFotoCompleta_(v[k]); }); return o; }
+  return v;
+}
 
 /* Columnas pesadas: las que guardan fotos, facturas y daños en JSON. En modo
    "light" ni se leen de la hoja — son las que hacían que el arranque tardara
@@ -670,8 +671,9 @@ function saveReport__base(rep) {
   if (sheet.getLastRow() === 0) sheet.appendRow(COLS);
 
   var fotosBlob = {};
-  CLEANING_PHOTO_KEYS.forEach(function (k) {
-    if (rep[k] !== undefined && rep[k] !== null) fotosBlob[k] = rep[k];
+  camposDeFoto_(rep).forEach(function (k) {
+    var v = sinFotoCompleta_(rep[k]);
+    if (v !== undefined && v !== null) fotosBlob[k] = v;
   });
   var repToSave = Object.assign({}, rep);
   repToSave.fotosLimpieza = Object.keys(fotosBlob).length > 0 ? fotosBlob : null;
