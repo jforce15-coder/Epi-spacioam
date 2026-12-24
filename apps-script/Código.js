@@ -58,6 +58,7 @@ function route(e) {
     else if (p.action === "testDrive")      r = testDrive();
     else if (p.action === "recoverPhotos")  r = recoverPhotos();
     else if (p.action === "notify")         r = notify(p);
+    else if (p.action === "saludoNavidad")  r = saludoNavidad_(p);   // solo el robot; vence el 26-dic-2026 (saludo.js)
     else if (p.action === "getBitacora")    r = bitLeer_(p.limit || 150);
     else if (p.action === "logEvento")      r = bitLog_(p.tipo, p.detalle, p.usuario, p.extra);
     else if (p.action === "ai")             r = aiSummary(p);
