@@ -5781,7 +5781,7 @@ function LimpiezaTradForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
             <div style={{fontSize:24,fontWeight:400,color:C.black,marginBottom:14,lineHeight:1.4}}>Bienvenido al Reporte de Limpieza</div>
             <div style={{fontSize:14,color:C.earth,lineHeight:1.7,marginBottom:32}}>Gracias por tu dedicación. Vamos a guiarte paso a paso para completar el control de calidad de esta limpieza.</div>
             <button onClick={function(){ setStep(form.pais&&form.ciudad?STEPS.indexOf(defaultVendor?"Propiedad":"Responsable"):1); }} style={{padding:"14px 36px",borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:14,fontWeight:600,cursor:"pointer",letterSpacing:".08em"}}>Empezar →</button>
-            <div style={{marginTop:16}}><button onClick={onBack} style={{background:"none",border:"none",color:C.earth,fontSize:12,cursor:"pointer",textDecoration:"underline"}}>← Volver al formulario general</button></div>
+            <div style={{marginTop:16}}><button onClick={onBack} className="toque44" style={{background:"none",border:"none",color:C.earth,fontSize:12,cursor:"pointer",textDecoration:"underline"}}>← Volver al formulario general</button></div>
           </div>
         )}
 
@@ -6261,7 +6261,7 @@ function LimpiezaProfForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
               Duchas · Regaderas · Drenajes · Ventanas · Cocina profunda · Organización
             </div>
             <button onClick={next} style={{padding:"14px 36px",borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:14,fontWeight:600,cursor:"pointer"}}>Empezar →</button>
-            <div style={{marginTop:16}}><button onClick={onBack} style={{background:"none",border:"none",color:C.earth,fontSize:12,cursor:"pointer",textDecoration:"underline"}}>← Volver al formulario general</button></div>
+            <div style={{marginTop:16}}><button onClick={onBack} className="toque44" style={{background:"none",border:"none",color:C.earth,fontSize:12,cursor:"pointer",textDecoration:"underline"}}>← Volver al formulario general</button></div>
           </div>
         )}
 
@@ -6406,8 +6406,8 @@ function WizStep({title,step,total,onPrev,onNext,canNext,children,color,pendingH
         </div>
       )}
       <div style={{display:"flex",gap:10,marginTop:8}}>
-        {step>1&&<button onClick={onPrev} style={{flex:1,padding:"13px",borderRadius:12,border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:13,fontWeight:600,cursor:"pointer"}}>← Anterior</button>}
-        <button onClick={go} aria-disabled={!canNext} style={{flex:2,padding:"13px",borderRadius:12,border:"none",background:canNext?ac:"#D8CFC8",color:"#fff",fontSize:13,fontWeight:600,cursor:"pointer",transition:"background .2s"}}>Siguiente →</button>
+        {step>1&&<button onClick={onPrev} style={{flex:1,padding:"13px",minHeight:48,borderRadius:12,border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:13,fontWeight:600,cursor:"pointer"}}>← Anterior</button>}
+        <button onClick={go} aria-disabled={!canNext} style={{flex:2,padding:"13px",minHeight:48,borderRadius:12,border:"none",background:canNext?ac:"#D8CFC8",color:canNext?"#fff":C.earth,fontSize:13,fontWeight:600,cursor:"pointer",transition:"background .2s"}}>Siguiente →</button>
       </div>
     </div>
   );
@@ -8572,7 +8572,7 @@ function DetailModal(p) {
     <Overlay>
       <div style={{background:"#fff",borderRadius:16,padding:"28px 24px",width:"100%",maxWidth:420,display:"flex",flexDirection:"column",gap:14}}>
         <div className="sa-esq" aria-label="Cargando el detalle del reporte"><i className="t"/><i className="corta"/><i className="c"/><i className="g"/></div>
-        <button onClick={p.onClose} style={{alignSelf:"flex-start",padding:"9px 16px",minHeight:40,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12,fontWeight:700,cursor:"pointer"}}>Cerrar</button>
+        <button onClick={p.onClose} style={{alignSelf:"flex-start",padding:"9px 16px",minHeight:44,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12,fontWeight:700,cursor:"pointer"}}>Cerrar</button>
       </div>
     </Overlay>
   );
@@ -9239,7 +9239,7 @@ function VendorJobsView({reps, tot, cob, pnd, adelantos, pendingCorrections, onN
   var shown  = showAll ? fReps : fReps.slice(0,15);
   var actF   = [fCat!=="Todos",fStatus!=="Todos",!!fDesde,!!fHasta].filter(Boolean).length;
 
-  var IS  = {border:"1px solid "+C.gray,borderRadius:6,padding:"7px 10px",fontSize:12.5,fontFamily:"Montserrat,sans-serif",outline:"none",background:"#fff",color:C.black,width:"100%",minHeight:40};
+  var IS  = {border:"1px solid "+C.gray,borderRadius:6,padding:"7px 10px",fontSize:12.5,fontFamily:"Montserrat,sans-serif",outline:"none",background:"#fff",color:C.black,width:"100%",minHeight:44};
   var ISA = Object.assign({},IS,{border:"1.5px solid "+C.black,fontWeight:600});
   var LBL = {fontSize:9,fontWeight:600,color:C.earth,letterSpacing:".2em",textTransform:"uppercase",display:"block",marginBottom:5};
 
@@ -9327,10 +9327,10 @@ function VendorJobsView({reps, tot, cob, pnd, adelantos, pendingCorrections, onN
         {fReps.length===0&&(
           <div style={{textAlign:"center",padding:"48px 20px",color:C.earth,fontSize:13}}>
             Sin resultados.{actF>0&&<><br/><button onClick={reset} style={{marginTop:12,padding:"9px 20px",borderRadius:6,border:"1px solid "+C.gray,background:"#fff",color:C.black,fontSize:12.5,fontWeight:600,cursor:"pointer"}}>Limpiar filtros</button></>}
-            {!actF&&reps.length===0&&<><br/><button onClick={onNew} style={{marginTop:14,padding:"10px 24px",borderRadius:6,border:"none",background:C.black,color:"#fff",fontSize:13,fontWeight:600,cursor:"pointer"}}>Crear primer reporte →</button>
+            {!actF&&reps.length===0&&<><br/><button onClick={onNew} style={{marginTop:14,padding:"10px 24px",minHeight:44,borderRadius:6,border:"none",background:C.black,color:"#fff",fontSize:13,fontWeight:600,cursor:"pointer"}}>Crear primer reporte →</button>
             <div style={{marginTop:22,paddingTop:18,borderTop:"1px solid "+C.line,maxWidth:380,marginLeft:"auto",marginRight:"auto"}}>
               <div style={{fontSize:12.5,color:C.earth,lineHeight:1.6,marginBottom:10}}>¿Cambiaste de correo hace poco? Tus reportes anteriores pueden estar ligados a tu correo viejo.</div>
-              {onGoAccount&&<button onClick={onGoAccount} style={{padding:"9px 18px",borderRadius:8,border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:12.5,fontWeight:600,cursor:"pointer"}}>Recuperar mis registros →</button>}
+              {onGoAccount&&<button onClick={onGoAccount} style={{padding:"9px 18px",minHeight:44,borderRadius:8,border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:12.5,fontWeight:600,cursor:"pointer"}}>Recuperar mis registros →</button>}
             </div></>}
           </div>
         )}
@@ -10020,7 +10020,7 @@ function PillFilter({value,options,onChange,icon,minWidth,multi,searchable,place
   pop[align]=0;
   return (
     <div ref={ref} style={{position:"relative"}}>
-      <button onClick={function(){setOpen(function(o){return !o;});}} style={{display:"inline-flex",alignItems:"center",gap:9,cursor:"pointer",width:"100%",boxSizing:"border-box",justifyContent:"space-between",background:activeTrigger?C.black:"#fff",border:"1px solid "+(activeTrigger?C.black:C.gray),borderRadius:"var(--sa-pill)",padding:"9px 13px",minHeight:40,fontFamily:"Montserrat,sans-serif",fontSize:12,letterSpacing:".02em",color:activeTrigger?"#fff":C.black}}>
+      <button onClick={function(){setOpen(function(o){return !o;});}} style={{display:"inline-flex",alignItems:"center",gap:9,cursor:"pointer",width:"100%",boxSizing:"border-box",justifyContent:"space-between",background:activeTrigger?C.black:"#fff",border:"1px solid "+(activeTrigger?C.black:C.gray),borderRadius:"var(--sa-pill)",padding:"9px 13px",minHeight:44,fontFamily:"Montserrat,sans-serif",fontSize:12,letterSpacing:".02em",color:activeTrigger?"#fff":C.black}}>
         <span style={{display:"inline-flex",alignItems:"center",gap:8,minWidth:0}}>
           {icon&&<Icon name={icon} size={14} stroke={activeTrigger?"#fff":C.taupe}/>}
           <span style={{fontWeight:500,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{triggerLabel}</span>
@@ -10149,7 +10149,7 @@ function DateRangePicker({from,to,onChange,activeStyle,baseStyle}){
   /* Si el calendario no cabe hacia la derecha (filtro en la columna derecha del teléfono), se abre alineado a la derecha. */
   var alDerecha = open && ref.current && (ref.current.getBoundingClientRect().left + 268 > window.innerWidth - 8);
   var active=!!(from||to);
-  var btnStyle = {display:"inline-flex",alignItems:"center",gap:9,cursor:"pointer",width:"100%",boxSizing:"border-box",justifyContent:"space-between",background:active?C.black:"#fff",border:"1px solid "+(active?C.black:C.gray),borderRadius:"var(--sa-pill)",padding:"9px 13px",minHeight:40,fontFamily:"Montserrat,sans-serif",fontSize:12,letterSpacing:".02em",color:active?"#fff":C.black};
+  var btnStyle = {display:"inline-flex",alignItems:"center",gap:9,cursor:"pointer",width:"100%",boxSizing:"border-box",justifyContent:"space-between",background:active?C.black:"#fff",border:"1px solid "+(active?C.black:C.gray),borderRadius:"var(--sa-pill)",padding:"9px 13px",minHeight:44,fontFamily:"Montserrat,sans-serif",fontSize:12,letterSpacing:".02em",color:active?"#fff":C.black};
   return (
     <div ref={ref} style={{position:"relative"}}>
       <button onClick={function(){setOpen(function(p){return !p;});}} style={btnStyle}>
@@ -10162,9 +10162,9 @@ function DateRangePicker({from,to,onChange,activeStyle,baseStyle}){
       {open&&(
         <div style={{position:"absolute",top:"calc(100% + 8px)",left:alDerecha?"auto":0,right:alDerecha?0:"auto",zIndex:80,background:"#fff",border:"1px solid "+C.line,borderRadius:16,boxShadow:"var(--sa-shadow-md)",padding:14,width:268}}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
-            <button onClick={function(){setMonth(new Date(yr,mo-1,1));}} style={{background:C.surfaceWarm,border:"none",borderRadius:8,width:30,height:30,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="chevronLeft" size={16} stroke={C.black}/></button>
+            <button onClick={function(){setMonth(new Date(yr,mo-1,1));}} aria-label="Mes anterior" className="toque44" style={{background:C.surfaceWarm,border:"none",borderRadius:8,width:30,height:30,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="chevronLeft" size={16} stroke={C.black}/></button>
             <span style={{fontSize:12.5,fontWeight:600,color:C.black,textTransform:"capitalize"}}>{month.toLocaleDateString("es-GT",{month:"long",year:"numeric"})}</span>
-            <button onClick={function(){setMonth(new Date(yr,mo+1,1));}} style={{background:C.surfaceWarm,border:"none",borderRadius:8,width:30,height:30,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="chevronRight" size={16} stroke={C.black}/></button>
+            <button onClick={function(){setMonth(new Date(yr,mo+1,1));}} aria-label="Mes siguiente" className="toque44" style={{background:C.surfaceWarm,border:"none",borderRadius:8,width:30,height:30,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="chevronRight" size={16} stroke={C.black}/></button>
           </div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:2,marginBottom:4}}>
             {["L","M","M","J","V","S","D"].map(function(w,i){return <div key={i} style={{textAlign:"center",fontSize:9.5,fontWeight:700,color:C.earth,padding:"3px 0"}}>{w}</div>;})}
@@ -10791,7 +10791,11 @@ function TipsPlayer({items, mobile, forced, onClose}){
   function prev(){ if(i>0) setI(i-1); }
   return (
     <div style={{position:"fixed",inset:0,zIndex:9800,background:"rgba(62,63,63,.55)",backdropFilter:"blur(4px)",WebkitBackdropFilter:"blur(4px)",display:"flex",alignItems:mobile?"flex-end":"center",justifyContent:"center",padding:mobile?0:16,fontFamily:"Montserrat,sans-serif"}}>
-      <div style={{width:"100%",maxWidth:mobile?"none":440,background:C.surface,borderRadius:mobile?"28px 28px 0 0":28,padding:"22px 22px 20px",boxShadow:"var(--sa-shadow-lg)",maxHeight:"94vh",overflowY:"auto"}}>
+      {/* Los botones (Atrás · Siguiente) quedan siempre a la vista: antes iban al final de una hoja que se desplazaba
+          entera y en el iPhone SE quedaban debajo del borde y de la roca (ronda Epi, 25-dic-2026). Ahora solo se desplaza
+          el contenido y, en el teléfono, el pie deja libre el espacio de la roca, que siempre está visible. */}
+      <div style={{width:"100%",maxWidth:mobile?"none":440,background:C.surface,borderRadius:mobile?"28px 28px 0 0":28,padding:mobile?"22px 0 calc(92px + env(safe-area-inset-bottom))":"22px 0 20px",boxShadow:"var(--sa-shadow-lg)",maxHeight:"94vh",display:"flex",flexDirection:"column",overflow:"hidden",boxSizing:"border-box"}}>
+        <div key={"c"+i} className="epi-tips-cuerpo" style={{flex:1,minHeight:0,overflowY:"auto",WebkitOverflowScrolling:"touch",overscrollBehavior:"contain",padding:"0 22px 4px"}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
           <span style={{fontSize:9.5,fontWeight:700,color:C.earth,letterSpacing:".2em",textTransform:"uppercase",display:"flex",alignItems:"center",gap:7}}><span style={{width:7,height:7,borderRadius:"50%",background:C.peach}}/>{forced?"Novedades":"Cómo se hace"}</span>
           <button onClick={function(){ if(forced) markTipsSeen(); onClose(); }} aria-label="Cerrar" style={{width:44,height:44,borderRadius:"50%",border:"none",background:C.beige,color:C.earth,fontSize:16,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",lineHeight:1}}>✕</button>
@@ -10814,7 +10818,8 @@ function TipsPlayer({items, mobile, forced, onClose}){
             <span style={{fontSize:12.5,color:C.earth,lineHeight:1.6,textWrap:"pretty"}}>¿Quieres verlos otra vez? Toca el botón <b style={{color:C.black}}>?</b> del costado derecho — ahí viven estos y más tutoriales.</span>
           </div>
         )}
-        <div style={{display:"flex",alignItems:"center",gap:12,marginTop:18}}>
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:12,paddingTop:14,margin:"0 22px",flexShrink:0,borderTop:"1px solid "+C.line}}>
           <div style={{display:"flex",gap:6,flex:1}}>
             {items.map(function(_,k){ return <span key={k} style={{width:k===i?18:7,height:7,borderRadius:"var(--sa-pill)",background:k===i?C.peach:C.gray,transition:"width .18s"}}/>; })}
           </div>
@@ -12666,7 +12671,7 @@ function VerComoCfg({vendors, onVerComo}){
         {lista.map(function(v){
           return (
             <button key={v.id} onClick={function(){ onVerComo(v.id); try{window.scrollTo(0,0);}catch(_){} }}
-              style={{padding:"8px 14px",minHeight:40,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif",display:"flex",alignItems:"center",gap:7}}>
+              style={{padding:"8px 14px",minHeight:44,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif",display:"flex",alignItems:"center",gap:7}}>
               {vendorDisplay(v)}
               {v.isAdmin&&<span style={{fontSize:8.5,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",color:C.taupe}}>Admin</span>}
             </button>
@@ -14147,7 +14152,7 @@ function ConciliacionGate({reservas, schedules, props, vendors, adminVendor, hoy
     setRes(Object.assign({}, hospConciliar(lista, schedules, reservas, fecha), {leidos:lista.length}));
   }
   var IN={width:"100%",boxSizing:"border-box",border:"1.5px solid "+C.gray,borderRadius:12,padding:"11px 13px",fontSize:12.5,fontFamily:"Montserrat,sans-serif",outline:"none",background:"#fff",color:C.black,resize:"vertical"};
-  var tabBtn=function(on){ return {flex:1,padding:"9px 12px",minHeight:40,borderRadius:"var(--sa-pill)",border:"1.5px solid "+(on?C.black:C.gray),background:on?C.black:"#fff",color:on?"#fff":C.earth,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}; };
+  var tabBtn=function(on){ return {flex:1,padding:"9px 12px",minHeight:44,borderRadius:"var(--sa-pill)",border:"1.5px solid "+(on?C.black:C.gray),background:on?C.black:"#fff",color:on?"#fff":C.earth,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}; };
 
   return (
     <Overlay>
@@ -15696,7 +15701,7 @@ function ProgramacionAdmin({activo, schedVers, schedules, onSvSchedules, vendors
                 {faltantes.length} checkout{faltantes.length===1?"":"s"} sin limpieza programada
               </div>
             </div>
-            {resto.length>0&&<button onClick={function(){proponer(false, !tarde&&deHoy.length>0);}} disabled={busy==="gen"} style={{padding:"9px 15px",minHeight:40,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:11.5,fontWeight:700,cursor:busy==="gen"?"wait":"pointer",fontFamily:"Montserrat,sans-serif",flexShrink:0}}>{busy==="gen"?"Calculando…":"Repartir "+resto.length}</button>}
+            {resto.length>0&&<button onClick={function(){proponer(false, !tarde&&deHoy.length>0);}} disabled={busy==="gen"} style={{padding:"9px 15px",minHeight:44,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:11.5,fontWeight:700,cursor:busy==="gen"?"wait":"pointer",fontFamily:"Montserrat,sans-serif",flexShrink:0}}>{busy==="gen"?"Calculando…":"Repartir "+resto.length}</button>}
           </div>
 
           {/* Los de hoy, pasada la hora de corte */}
@@ -23752,7 +23757,7 @@ function DanosAnalisis({reps, props, vendors, reservas, schedules, onSvSchedules
                   <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:9}}>
                     {salidas.map(function(f){
                       var act=fecha===f;
-                      return <button key={f} onClick={function(){setFecha(f);}} style={{padding:"0 13px",minHeight:40,borderRadius:"var(--sa-pill)",border:"1.5px solid "+(act?C.black:C.gray),background:act?C.black:"#fff",color:act?"#fff":C.earth,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>{fmtDate(f)}</button>;
+                      return <button key={f} onClick={function(){setFecha(f);}} style={{padding:"0 13px",minHeight:44,borderRadius:"var(--sa-pill)",border:"1.5px solid "+(act?C.black:C.gray),background:act?C.black:"#fff",color:act?"#fff":C.earth,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>{fmtDate(f)}</button>;
                     })}
                   </div>
                 )}
