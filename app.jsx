@@ -2216,7 +2216,9 @@ function App() {
   /* opts.borrar = ids que se quitan a propósito (eliminar o unificar). Sin eso, el
      servidor no deja que desaparezca un adelanto sin pagar. */
   /* opts.confirmar: la lista cambia en la pantalla solo cuando el servidor dijo que la guardó. Devuelve si se guardó. */
+  advUsarLeida=function(d){ var c=adv_desdeCarga(d, vendors); if(c) setAdelantos(c.list); };
   async function svAdelantos(v, opts){
+    v=adv_sinRepetir(v);
     if(!(opts&&opts.confirmar)){ setAdelantos(v); return adv_persist(v, opts); }
     var ok=await adv_persist(v, opts); if(ok) setAdelantos(v); return ok;
   }
@@ -18747,6 +18749,11 @@ function adv_load(){ try{var v=localStorage.getItem("sam_adelantos");return v?JS
    el 25-oct una carga sin adelantos sembró la lista de arranque encima y se perdió un adelanto activo. */
 var ADV_LEIDOS=false;
 function adv_avisar(msg){ try{ apiCall("logEvento",{tipo:"error",detalle:msg,usuario:"app"}).catch(function(){}); }catch(_){} }
+/* El mismo adelanto con el mismo contrato va una sola vez (al reintentar puede venir también en la lista recién leída). */
+function adv_sinRepetir(list){
+  if(!Array.isArray(list)) return list;
+  var ya={}; return list.filter(function(a){ var k=a&&a.docs&&a.docs.id?a.id+"|"+a.docs.id:""; if(!k) return true; if(ya[k]) return false; ya[k]=1; return true; });
+}
 /* opts.borrar = [ids] que se quitan a propósito. El servidor rechaza cualquier otro adelanto sin pagar que desaparezca.
    Devuelve (cuando el servidor contesta) si se guardó. Con opts.confirmar, la copia del teléfono espera esa respuesta. */
 async function adv_persist(list, opts){
@@ -20779,6 +20786,18 @@ function docsPorque(r, que){
 }
 /* Contratos que Docs no confirmó, por correo del técnico. Solo en memoria: el siguiente intento pregunta primero por ellos. */
 var docsEnDuda={};
+var DOCS_YA_EN_LISTA="El adelanto anterior sí quedó guardado y ya está en la lista. No se creó otro. Revísalo antes de pedir uno distinto.";
+/* ¿Epi tiene guardado un adelanto con este contrato? Se lo pregunta al servidor; si lo tiene, la pantalla usa esa lista.
+   leido:false = no contestó, así que no se sabe. */
+var advUsarLeida=null;
+async function docsEnEpi(id){
+  var d=null; try{ d=await apiCall("getConfig",{slim:1},{timeout:45000,tries:2}); }catch(_){}
+  var l=d&&Array.isArray(d.adelantos)?d.adelantos:(d&&d.adelantosExiste===false?[]:null);
+  if(!l) return {leido:false, lista:[], adv:null};
+  var a=l.filter(function(x){ return x&&x.docs&&x.docs.id===id; })[0]||null;
+  if(a&&advUsarLeida) try{ advUsarLeida(d); }catch(_){}
+  return {leido:true, lista:l, adv:a};
+}
 /* Crea el contrato en Docs, sin correo todavía. Devuelve el documento y el
    vínculo (docs) que se guarda en el adelanto. Si Docs no confirma que guardó el documento, falla: un enlace de
    firma que no abre es peor que no mandar nada. Si la respuesta se perdió, se
@@ -20801,11 +20820,22 @@ async function docsCrearAdelanto(adv){
   /* Folio propio de EPI: el contador de Docs vive en cada navegador y el de EPI
      empezaría desde cero — chocaría con un folio real y pisaría su fila. */
   doc.folio="SAM-E"+Date.now().toString(36).toUpperCase(); doc.epiAdelantoId=adv.id;
-  var mismo=JSON.stringify([doc.firmantes[0].nombre,doc.data,doc.edits]), duda=docsEnDuda[email], hecho=null;
+  var mismo=JSON.stringify([doc.firmantes[0].nombre,doc.data,doc.edits]), duda=docsEnDuda[email], hecho=null, enEpi=null;
+  if(duda&&duda.epi){
+    var ya=await docsEnEpi(duda.id);
+    if(!ya.leido) throw new Error("Todavía no sabemos si Epi guardó el adelanto anterior. No se creó otro. Revisa la conexión e intenta de nuevo.");
+    /* Ese contrato ya es de otro adelanto. Si este es nuevo, es el mismo pedido otra vez; si ya estaba en la lista, lleva su propio contrato. */
+    if(ya.adv&&ya.adv.id!==adv.id){
+      if(ya.lista.some(function(x){ return x&&x.id===adv.id; })){ delete docsEnDuda[email]; duda=null; }
+      else if(duda.mismo===mismo) enEpi=ya.adv;
+      else { delete docsEnDuda[email]; throw new Error(DOCS_YA_EN_LISTA); }
+    }
+  }
   if(duda){
     var g=await S.getDoc(duda.id);
     if(g&&g.ok&&g.doc){
       if(duda.mismo===mismo&&g.doc.estado==="enviado") hecho=g.doc;
+      else if(enEpi){ delete docsEnDuda[email]; throw new Error(DOCS_YA_EN_LISTA); }
       else if(g.doc.estado!=="cancelado"&&await docsCancelar({docs:{id:duda.id}}, "Se reemplazó por otro", true)==="firmado") throw new Error("El contrato anterior de este técnico ya está firmado. Revísalo en Docs antes de crear otro.");
     } else if(!(g&&g.noExiste)) throw new Error("No sabemos si el contrato anterior quedó guardado. "+docsPorque(g));
     delete docsEnDuda[email];
@@ -20819,16 +20849,26 @@ async function docsCrearAdelanto(adv){
     if(!hecho) throw new Error("Docs no confirmó que guardó el contrato. "+docsPorque(w));
     delete docsEnDuda[email];
   }
-  return {mismo:mismo, doc:hecho, docs:{id:hecho.id, folio:hecho.folio, url:docsLinkFirma(hecho.id), estado:hecho.estado, enviadoEn:Date.now()}};
+  return {mismo:mismo, enEpi:enEpi, doc:hecho, docs:{id:hecho.id, folio:hecho.folio, url:docsLinkFirma(hecho.id), estado:hecho.estado, enviadoEn:Date.now()}};
 }
 /* Un adelanto con su contrato, en orden: Docs crea el contrato, Epi guarda el adelanto (guardar devuelve true) y solo
    entonces sale el correo de firma. Si Epi no lo guardó, el contrato se cancela: no queda uno suelto que se pueda firmar. */
 async function docsAdelanto(adv, guardar){
   var c=await docsCrearAdelanto(adv), docs=adv.docs=c.docs, ok=false;
-  try{ ok=(await guardar(adv))===true; }catch(_){}
+  if(c.enEpi){ Object.assign(adv, c.enEpi, {docs:docs}); ok=true; }   /* ya estaba guardado: solo falta el correo */
+  else try{ ok=(await guardar(adv))===true; }catch(_){}
+  if(!ok){
+    /* Que no lo confirme no quiere decir que no lo guardó: se lee la lista antes de cancelar. */
+    var ya=await docsEnEpi(docs.id);
+    if(!ya.leido){
+      docsEnDuda[String(adv.vendorEmail||"").trim().toLowerCase()]={id:docs.id, mismo:c.mismo, epi:true};
+      throw new Error("No sabemos si Epi guardó el adelanto. El contrato sigue en Docs y no salió ningún correo. Revisa la conexión e intenta de nuevo: primero vemos si ya quedó.");
+    }
+    ok=!!ya.adv;
+  }
   if(!ok){
     var fuera=false; try{ fuera=(await docsCancelar(adv, "Epi no guardó el adelanto", true))!=="firmado"; }catch(_){}
-    if(!fuera) docsEnDuda[String(adv.vendorEmail||"").trim().toLowerCase()]={id:docs.id, mismo:c.mismo};
+    if(!fuera) docsEnDuda[String(adv.vendorEmail||"").trim().toLowerCase()]={id:docs.id, mismo:c.mismo, epi:true};
     throw new Error("Epi no pudo guardar el adelanto y no salió ningún correo. "+(fuera?"El contrato quedó cancelado. ":"")+"Revisa la conexión e intenta de nuevo.");
   }
   var m=null; try{ m=await window.SpacioSync.correo("solicitudFirma",c.doc); }catch(_){}
@@ -20870,6 +20910,7 @@ function docsFirmaTs(d){
   var f=(d&&d.firmantes||[]).map(function(x){ return x&&x.firma&&x.firma.ts; }).filter(Boolean).sort().pop();
   return f?new Date(f).getTime():Date.now();
 }
+var DOCS_FALTA_TECNICO="Firmado en Docs, pero falta la firma del técnico";
 var DOCS_ESTADO_LBL={enviado:"Enviado a firma", visto:"Abierto por el técnico", parcial:"Firma en curso", firmado:"Firmado", cancelado:"Cancelado en Docs", anulado:"Anulado en Docs", programado:"Envío programado", borrador:"Borrador"};
 /* Revisa en Docs los adelantos que esperan firma. Cuando el documento está
    firmado y trae la firma del técnico, el adelanto pasa solo a «por depositar» y se avisa a administración. Corre en el app del admin
@@ -20885,18 +20926,21 @@ function useDocsFirmas(adelantos, onSvAdelantos, vendors, soloEmails){
     try{
       var lista=(ref.current||[]).filter(function(a){ return a.status==="por_firmar"&&a.docs&&a.docs.id&&(!soloEmails||soloEmails.indexOf(String(a.vendorEmail||"").toLowerCase().trim())>=0); });
       if(!lista.length) return;
-      var cambios={}, firmados=[];
+      var cambios={}, firmados=[], sinFirma=[];
       for(var i=0;i<lista.length;i++){
         var a=lista[i], d=null;
         try{ d=await docsLeer(a.docs.id); }catch(_){ d=null; }
         if(!d) continue;
         var st=String(d.estado||"");
         if(st==="firmado"){
-          if(!docsFirmoTecnico(d,a.vendorEmail)) continue;
-          cambios[a.id]={status:"por_depositar", firmadoEn:docsFirmaTs(d), docs:Object.assign({},a.docs,{estado:"firmado", certificado:d.certificado||"", revisadoEn:Date.now()})};
+          if(!docsFirmoTecnico(d,a.vendorEmail)){   /* no pasa a «por depositar»: se le dice a administración, una vez */
+            if(!a.docs.faltaFirma){ cambios[a.id]={docs:Object.assign({},a.docs,{faltaFirma:true, revisadoEn:Date.now()})}; sinFirma.push(a); }
+            continue;
+          }
+          cambios[a.id]={status:"por_depositar", firmadoEn:docsFirmaTs(d), docs:Object.assign({},a.docs,{estado:"firmado", faltaFirma:false, certificado:d.certificado||"", revisadoEn:Date.now()})};
           firmados.push(a);
-        } else if(st!==(a.docs.estado||"")){
-          cambios[a.id]={docs:Object.assign({},a.docs,{estado:st, revisadoEn:Date.now()})};
+        } else if(st!==(a.docs.estado||"")||a.docs.faltaFirma){
+          cambios[a.id]={docs:Object.assign({},a.docs,{estado:st, faltaFirma:false, revisadoEn:Date.now()})};
         }
       }
       try{ window.SpacioSync&&window.SpacioSync.flush&&window.SpacioSync.flush(); }catch(_){}
@@ -20904,6 +20948,7 @@ function useDocsFirmas(adelantos, onSvAdelantos, vendors, soloEmails){
       var cur=ref.current||[];
       /* Se relee la lista actual: solo se toca lo que sigue esperando firma. */
       var guardado=await onSvAdelantos(cur.map(function(x){ return cambios[x.id]&&x.status==="por_firmar"?Object.assign({},x,cambios[x.id]):x; }));
+      if(guardado) sinFirma.forEach(function(a){ adv_avisar(DOCS_FALTA_TECNICO+": "+(a.vendorName||"")+" · "+((a.docs&&a.docs.folio)||"")); });   /* a la bitácora */
       if(guardado) firmados.forEach(function(a){
         try{ notifyTemplate(resolveNotifRecipients("adelantoFirmado", vendors||ADV_VENDORS, [a.vendorEmail]), "adelantoFirmado", {tecnico:a.vendorName, monto:"Q"+advQ(a.monto||0), cuota:advCuotaLabel(a), folio:(a.docs&&a.docs.folio)||""}); }catch(_){}
       });
@@ -20923,12 +20968,12 @@ function useDocsFirmas(adelantos, onSvAdelantos, vendors, soloEmails){
 function DocsFirmaEstado({adv, compact}){
   var d=adv.docs||{};
   var st=d.estado||"enviado";
-  var malo=st==="cancelado"||st==="anulado";
+  var malo=st==="cancelado"||st==="anulado"||!!d.faltaFirma;
   var dot=st==="firmado"?C.green:(malo?C.red:C.attention);
   return (
     <div style={{display:"flex",alignItems:"center",gap:9,flexWrap:"wrap",fontSize:compact?11:11.5,color:C.earth,lineHeight:1.5}}>
       <span style={{width:7,height:7,borderRadius:"50%",background:dot,flexShrink:0}}/>
-      <span style={{fontWeight:700,color:malo?C.red:C.black}}>{DOCS_ESTADO_LBL[st]||st}</span>
+      <span style={{fontWeight:700,color:malo?C.red:C.black}}>{d.faltaFirma?DOCS_FALTA_TECNICO:(DOCS_ESTADO_LBL[st]||st)}</span>
       {d.folio&&<span>· {d.folio}</span>}
       {d.enviadoEn&&<span>· enviado {fmtDate(new Date(d.enviadoEn).toISOString().slice(0,10))}</span>}
       {d.correo===false&&<span style={{color:C.red,fontWeight:600}}>· el correo no salió</span>}
