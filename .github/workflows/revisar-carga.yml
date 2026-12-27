@@ -29,3 +29,6 @@ jobs:
 
       - name: Fotos adelantadas y ruta de la última vez
         run: node .github/instante.js .
+
+      - name: El correo cambia solo cuando el login lo acepta
+        run: node .github/correo-cuenta.js .

@@ -8843,30 +8843,49 @@ function bounceCountFor(email){
   var n=0; for(var i=0;i<mine.length;i++){ if(mine[i].ok) break; n++; }
   return n;
 }
+/* El correo es del login unificado: se cambia allá primero. Devuelve "" si quedó, o el motivo para la persona. */
+async function epiCambiarCorreo(actual, nuevo){
+  var r=null;
+  try{ r=await window.SAAuth.setEmail(actual, nuevo); }catch(_){}
+  if(r&&r.ok) return "";
+  var e=r&&r.error;
+  if(e==="forbidden") return "El correo de acceso lo cambia un administrador. Pídeselo. No se guardó nada.";
+  if(e==="email_taken") return "Ese correo ya está en uso por otro usuario.";
+  if(e==="bad_email") return "Escribe un correo válido.";
+  return "No se pudo cambiar el correo. No se guardó nada; intenta de nuevo.";
+}
 function BounceGate({vendor, allVendors, onSvV}){
   const [mode,setMode] = useState("ask");   /* ask | edit | done */
   const [nuevo,setNuevo] = useState("");
   const [err,setErr] = useState("");
   const [ack,setAck] = useState(false);
+  const [enviando,setEnviando] = useState(false);
+  const lista = useRef(allVendors); lista.current=allVendors;   /* la lista de ahora, no la de antes de esperar al login */
   var em=String(vendor&&vendor.email||"").toLowerCase().trim();
   var fallos=bounceCountFor(em);
   var ackKey="epi_bounce_ack_"+em+"_"+fallos;
   useEffect(function(){ try{ if(localStorage.getItem(ackKey)==="1") setAck(true); }catch(_){} },[ackKey]);
   if(fallos<2 || ack) return null;
   function confirmar(){ try{ localStorage.setItem(ackKey,"1"); }catch(_){} setAck(true); }
-  function guardar(){
+  async function guardar(){
+    if(enviando) return;
     var ne=nuevo.trim(); setErr("");
     if(!ne||ne.indexOf("@")<1){ setErr("Escribe un correo válido."); return; }
     var conflict=(allVendors||[]).find(function(v){return v.id!==vendor.id&&String(v.email||"").toLowerCase()===ne.toLowerCase();});
     if(conflict){ setErr("Ese correo ya está en uso por otro usuario."); return; }
-    onSvV&&onSvV((allVendors||[]).map(function(v){
+    if(ne.toLowerCase()!==em){
+      setEnviando(true);
+      var mal=await epiCambiarCorreo(em, ne);
+      setEnviando(false);
+      if(mal){ setErr(mal); return; }
+    }
+    onSvV&&onSvV((lista.current||[]).map(function(v){
       if(v.id!==vendor.id) return v;
       var prev=(v.prevEmails||[]).slice();
       if(v.email&&String(v.email).toLowerCase()!==ne.toLowerCase()&&prev.indexOf(v.email)<0) prev.push(v.email);
       return Object.assign({},v,{email:ne,prevEmails:prev});
     }));
     vendor.email=ne;
-    try{ if(window.SAAuth) window.SAAuth.setEmail(em, ne); }catch(_){}
     try{ localStorage.setItem("epi_bounce_ack_"+ne.toLowerCase()+"_"+fallos,"1"); }catch(_){}
     setMode("done");
   }
@@ -8891,7 +8910,7 @@ function BounceGate({vendor, allVendors, onSvV}){
                 style={{width:"100%",boxSizing:"border-box",marginTop:14,border:"1.5px solid "+(err?C.red:C.gray),borderRadius:12,padding:"12px 14px",fontSize:14,fontFamily:"Montserrat,sans-serif",outline:"none",minHeight:48}}/>
               {err&&<div style={{fontSize:12,color:C.red,marginTop:7,fontWeight:600}}>{err}</div>}
               <div style={{display:"flex",gap:9,flexWrap:"wrap",marginTop:16}}>
-                <button onClick={guardar} style={{flex:1,minWidth:150,padding:"13px",minHeight:48,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Guardar correo</button>
+                <button onClick={guardar} disabled={enviando} style={{flex:1,minWidth:150,padding:"13px",minHeight:48,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"Montserrat,sans-serif",opacity:enviando?.5:1}}>{enviando?"Guardando…":"Guardar correo"}</button>
                 <button onClick={function(){setMode("ask");}} style={{padding:"13px 18px",minHeight:48,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:C.surface,color:C.earth,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Atrás</button>
               </div>
             </>
@@ -9702,6 +9721,8 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
   const [phone,   setPhone]   = useState(vendor.phone||"");
   const [email,   setEmail]   = useState(vendor.email||"");
   const [ctMsg,   setCtMsg]   = useState(null);
+  const [enviando,setEnviando]= useState(false);
+  const lista = useRef(allVendors); lista.current=allVendors;   /* la lista de ahora, no la de antes de esperar al login */
 
   /* Password change */
   const [cur,  setCur]  = useState("");
@@ -9742,12 +9763,20 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
     e.target.value="";
   }
 
-  function saveContact() {
+  async function saveContact() {
+    if (enviando) return;
     if (!email.trim()) { setCtMsg({ok:false,t:"El correo no puede estar vacío."}); return; }
     /* Check email not used by another vendor */
     var conflict = allVendors.find(function(v){return v.id!==vendor.id&&v.email.toLowerCase()===email.toLowerCase().trim();});
     if (conflict) { setCtMsg({ok:false,t:"Ese correo ya está en uso por otro usuario."}); return; }
-    onSvV(allVendors.map(function(v){
+    var actual=String(vendor.email||vendor.notifEmail||"").trim();
+    if (actual && actual.toLowerCase()!==email.trim().toLowerCase()) {
+      setCtMsg(null); setEnviando(true);
+      var mal=await epiCambiarCorreo(actual, email.trim());
+      setEnviando(false);
+      if (mal) { setCtMsg({ok:false,t:mal}); return; }
+    }
+    onSvV(lista.current.map(function(v){
       if(v.id!==vendor.id) return v;
       var ne=email.trim();
       /* Conservar el correo anterior para no perder el historial de reportes */
@@ -9756,7 +9785,6 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
       return Object.assign({},v,{phone:phone.trim(),email:ne,prevEmails:prev});
     }));
     vendor.phone=phone.trim(); vendor.email=email.trim();
-    saMirror("setEmail", email.trim());
     setCtMsg({ok:true,t:"✓ Datos de contacto actualizados."}); setTimeout(function(){setCtMsg(null);},3000);
   }
 
@@ -9808,7 +9836,7 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
             <input type="tel" placeholder="+502 9999 9999" value={phone} onChange={function(e){setPhone(e.target.value);}}/>
           </F>
           {ctMsg&&<div style={{padding:"10px 13px",borderRadius:8,fontSize:13,fontWeight:600,background:ctMsg.ok?"#E8F2ED":"#F7E7E4",color:ctMsg.ok?C.green:C.red}}>{ctMsg.t}</div>}
-          <BigBtn onClick={saveContact} dis={!email.trim()}>Guardar datos de contacto →</BigBtn>
+          <BigBtn onClick={saveContact} dis={!email.trim()||enviando}>{enviando?"Guardando…":"Guardar datos de contacto →"}</BigBtn>
         </div>
       </Card>
 
