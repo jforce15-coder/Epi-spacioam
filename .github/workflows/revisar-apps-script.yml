@@ -12,6 +12,8 @@ on:
       - ".github/entrar-sin-cupo.js"
       - ".clasp.json"
       - ".github/red-salidas.js"
+      - ".github/permisos-equipo.js"
+      - ".github/lecturas-equipo.js"
       - ".github/workflows/revisar-apps-script.yml"
 
 jobs:
@@ -84,3 +86,9 @@ jobs:
       # 16-nov-2026 (Narama 623, 15-nov): una salida nunca se queda sin limpieza en silencio.
       - name: Red de salidas (con dobles)
         run: node .github/red-salidas.js apps-script
+
+      - name: La lista del equipo se guarda según el papel de la sesión (con dobles)
+        run: node .github/permisos-equipo.js .
+
+      - name: Cada papel lee lo suyo y no borra lo que no ve (con dobles)
+        run: node .github/lecturas-equipo.js .

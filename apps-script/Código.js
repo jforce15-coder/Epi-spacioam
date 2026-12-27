@@ -26,6 +26,7 @@ function route(e) {
     var __diag = accesosDiag_(p) || cupoDiag_(p) || loginSecretoDiag_(p) || (typeof epiTrasladoDiag_ === 'function' && epiTrasladoDiag_(p)); if (__diag) return __diag;   // fase 1b: resumen de accesos (robot)
     var __ses = sesionDe_(p); registrarAcceso_(p.action, __ses ? true : esRobot_(p) ? 'r' : false);
     var __bloq = (typeof p.action === 'string' && p.action.indexOf('.') > 0) ? null : exigirSesion_(p.action, !!__ses, p, ['ping', 'nuevaClaveTecnico', 'loginEpi', 'loginAdminEpi', 'cambiarClaveEpi', 'cambiarPinEpi', '']); if (__bloq) return __bloq;   // fase 1c: públicas = webhooks de Hospitable, ping, entrar y cambio de clave (el servidor comprueba la contraseña)
+    if (epiPideSesion_(p, __ses)) return out({ ok: false, error: "session" });   // la lista del equipo siempre pide sesión (permisos.js)
     var r = {};
     /* Webhooks de Hospitable: su payload trae action = "review.created",
        "reservation.changed", etc. (con punto). Se atiende ANTES del router
@@ -36,11 +37,12 @@ function route(e) {
     else if (p.action === "getReport")      r = getReport_(p.id);
     else if (p.action === "saveReport")     r = saveReport(p.data);
     else if (p.action === "deleteReport")   r = deleteReport(p.id);
-    else if (p.action === "getConfig")      r = getConfig({ slim: truthy_(p.slim) });
+    else if (p.action === "getConfig")      { var __cfg = getConfig({ slim: truthy_(p.slim) }); epiRecordarFicha_(__ses, __cfg); r = epiCfgPara_(__cfg, p, __ses); if (__ses) r.yo = epiYo_(__ses, epiListaDe_(__cfg)); }   // según quién lee (lecturas.js); «yo»: con qué papel lo ve el servidor
+    else if (p.action === "miPapel")        r = epiMiPapel_(p);   // lo mismo, preguntado al login en ese momento (permisos.js)
     else if (p.action === "listaDashboard") r = listaDashboard_();
     else if (p.action === "getHeavy")       r = getHeavy_();
-    else if (p.action === "saveConfig")     r = saveConfig(p.key, p.value, { borrar: p.borrar });
-    else if (p.action === "guardarPagos")   r = pggGuardar_(p.lista, { borrar: p.borrar, quitarSoporte: p.quitarSoporte });   // historial de pagos sin pisar (pagosguardar.js)
+    else if (p.action === "saveConfig")     r = saveConfigDe_(p, __ses);   // la lista del equipo, según el papel de la sesión (permisos.js)
+    else if (p.action === "guardarPagos")   r = epiPagosDe_(p, __ses);   // historial de pagos sin pisar (pagosguardar.js)
     else if (p.action === "uploadFile")     r = uploadFile(p.b64, p.name, p.mime, p.subfolder);
     else if (p.action === "syncHospitable") r = syncHospitable(p.days || 14);
     else if (p.action === "syncReservas")    r = syncReservas(p.days || 21);
@@ -57,9 +59,9 @@ function route(e) {
     else if (p.action === "fixEscalas")     r = corregirEscalas();
     else if (p.action === "testDrive")      r = testDrive();
     else if (p.action === "recoverPhotos")  r = recoverPhotos();
-    else if (p.action === "notify")         r = notify(p);
+    else if (p.action === "notify")         r = epiAviso_(p, __ses);   // solo al equipo, con sesión y tope (lecturas.js)
     else if (p.action === "saludoNavidad")  r = saludoNavidad_(p);   // solo el robot; vence el 26-dic-2026 (saludo.js)
-    else if (p.action === "getBitacora")    r = bitLeer_(p.limit || 150);
+    else if (p.action === "getBitacora")    r = epiBitacora_(p, __ses);   // solo administradores (lecturas.js)
     else if (p.action === "logEvento")      r = bitLog_(p.tipo, p.detalle, p.usuario, p.extra);
     else if (p.action === "ai")             r = aiSummary(p);
     else if (p.action === "nuevaClaveTecnico") r = nuevaClaveTecnico_(p.email, p.actual, p.nueva);
@@ -538,6 +540,13 @@ var COLS = [
   "fotosLimpieza"
 ];
 
+/* ── Lo que se escribe en las hojas ──
+   Una celda que empieza con = + - @ o apóstrofo no se guarda como texto si se escribe tal cual. hojaTexto_ le pone el
+   apóstrofo que la hoja quita al leer, así se lee igual que se mandó. Los números (también negativos) y las fechas siguen
+   como siempre. Toda fila con texto que venga de una pantalla pasa por aquí. */
+function hojaTexto_(v) { return typeof v === "string" && /^\s*[=+\-'@]/.test(v) && !/^-\d+(\.\d+)?$/.test(v) ? "'" + v : v; }
+function hojaFila_(fila) { return fila.map(hojaTexto_); }
+
 /* Las fotos de una limpieza son todos los campos «foto…» o «fotos…» del reporte (la misma regla que camposDeFoto en app.jsx),
    menos las que tienen su propia columna. Con una lista escrita a mano se perdían ocho fotos obligatorias (24-dic-2026). */
 function camposDeFoto_(rep) {
@@ -688,12 +697,12 @@ function saveReport__base(rep) {
   });
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0]) === String(rep.id)) {
-      sheet.getRange(i + 1, 1, 1, row.length).setValues([row]);
+      sheet.getRange(i + 1, 1, 1, row.length).setValues([hojaFila_(row)]);
       cacheBump_();
       return { saved: true, action: "updated" };
     }
   }
-  sheet.appendRow(row);
+  sheet.appendRow(hojaFila_(row));
   cacheBump_();
   return { saved: true, action: "created" };
 }
@@ -733,6 +742,7 @@ function getConfig(opts) {
     if (typeof val === "string" && (val.charAt(0) === "[" || val.charAt(0) === "{")) {
       try { val = JSON.parse(val); } catch (e) {}
     }
+    if (EPI_RX_LISTA_.test(String(row[0])) && row[0] in cfg) return;   // fila repetida de la lista del equipo: vale la primera, como en todas las lecturas
     cfg[row[0]] = val;
   });
   /* Las reviews ya NO viven en Config: viven en la hoja "Reviews", una fila
@@ -792,6 +802,7 @@ function saveConfig(key, value, opts) {
 
 function saveConfigPlano_(key, value, opts) {
   opts = opts || {};
+  hojaClave_(key);
   /* La programación ya no cabe en una celda: vive en su propia hoja. Todos los
      que llamaban saveConfig("schedules", …) siguen funcionando igual. */
   cacheBump_();
@@ -804,6 +815,7 @@ function saveConfigPlano_(key, value, opts) {
   var ss    = SpreadsheetApp.openById(SPREADSHEET_ID);
   var sheet = ss.getSheetByName("Config");
   if (!sheet) sheet = ss.insertSheet("Config");
+  if (EPI_RX_LISTA_.test(key)) epiSinRepetidas_(sheet.getDataRange().getValues());
   var esLista = EPI_RX_VENDORS_.test(String(key));
   if (esLista) {
     /* Antes de escribir una lista sin contraseñas, se mueven las que aún estén en la hoja (si no, se perderían).
@@ -862,12 +874,12 @@ function saveConfigPlano_(key, value, opts) {
             "Si es intencional, edita la celda del Sheet directamente.");
         }
       }
-      sheet.getRange(i + 1, 2).setValue(val);
+      sheet.getRange(i + 1, 2).setValue(hojaTexto_(val));
       cacheBump_();
       return { saved: true };
     }
   }
-  sheet.appendRow([key, val]);
+  sheet.appendRow([key, hojaTexto_(val)]);
   cacheBump_();
   return { saved: true };
 }
@@ -913,7 +925,7 @@ function advCandado_(prev, next, borrar) {
     var id = a.id != null ? String(a.id) : null;
     if (id && quitar[id]) { explicados++; return; }
     if (id && nuevos[id]) { if (!abierto(nuevos[id])) explicados++; return; }
-    if (id) perdidos.push((a.vendorName || "sin nombre") + " (" + id + ")");
+    if (id) perdidos.push(id);
   });
   if (perdidos.length) return "desaparecería(n) " + perdidos.length + " adelanto(s) sin pagar: " + perdidos.join(", ");
   var abiertosDespues = next.filter(abierto).length;
@@ -1344,7 +1356,7 @@ function rvWriteSheet_(list) {
   });
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, RV_COLS.length).clearContent();
   if (!list.length) return sh;
-  sh.getRange(2, 1, list.length, RV_COLS.length).setValues(list.map(rvRow_));
+  sh.getRange(2, 1, list.length, RV_COLS.length).setValues(list.map(rvRow_).map(hojaFila_));
   sh.getRange(2, 15, list.length, 1).setWrap(false);
   return sh;
 }
@@ -1455,7 +1467,7 @@ function saveCasos___base(list) {
               c.estado || "pendiente", c.decision || "", c.reasignadaA || "",
               c.resueltaPor || "", c.fechaResol || "",
               c.analisis || "", c.veredicto || "", c.automatica || ""];
-    }));
+    }).map(hojaFila_));
   }
   return { total: list.length };
 }
@@ -1503,7 +1515,7 @@ function corregirEscalas() {
     if (cambio) tocadas++;
   }
 
-  sh.getRange(2, 1, n, RV_COLS.length).setValues(vals);
+  sh.getRange(2, 1, n, RV_COLS.length).setValues(vals.map(hojaFila_));
   var r = "OK · " + selladas + " filas revisadas · " + tocadas +
           " corregidas · " + ceros + " ceros vaciados.";
   console.log(r);
@@ -2076,7 +2088,7 @@ function schedFilas_(sh, list) {
       /* Apóstrofo delante: si no, Sheets convierte "11:00" en una hora de 1899 y
          el técnico terminaba viendo "Sat Dec 30 1899 11:00:00 GMT-0602". */
       if (k === "hora" || k === "horaFin") return "'" + String(v);
-      return v;
+      return hojaTexto_(v);
     }));
   });
   var ultima = sh.getLastRow();
@@ -2183,7 +2195,7 @@ function svWrite___base(hist) {
 
     var ultima = sh.getLastRow();
     if (ultima > 1) sh.getRange(2, 1, ultima - 1, 7).clearContent();
-    if (filas.length) sh.getRange(2, 1, filas.length, 7).setValues(filas);
+    if (filas.length) sh.getRange(2, 1, filas.length, 7).setValues(filas.map(hojaFila_));
 
     /* Se devuelve el mapa ya mezclado para que el app adopte lo que él no tenía
        —la versión que escribió el motor mientras su pestaña estaba abierta— sin
@@ -2296,11 +2308,11 @@ function bitSheet_() {
 function bitLog_(tipo, detalle, usuario, extra) {
   try {
     var sh = bitSheet_();
-    sh.appendRow([
+    sh.appendRow(hojaFila_([
       Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd HH:mm:ss"),
       String(tipo || ""), String(detalle || ""), String(usuario || "sistema"),
       (extra && typeof extra === "object") ? JSON.stringify(extra) : String(extra || "")
-    ]);
+    ]));
     var n = sh.getLastRow();
     if (n > BIT_MAX + 200) sh.deleteRows(2, n - BIT_MAX);
     return { ok: true };
@@ -5175,7 +5187,11 @@ function epiLimpiarCfg_(cfg) {
 /* Lista completa del equipo (todas las partes vendors, vendors_2…, como la arma la app). */
 function epiVendors_() {
   var sh = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Config"), m = {};
-  (sh ? sh.getDataRange().getValues() : []).forEach(function (row) { if (row[0]) m[String(row[0])] = row[1]; });
+  (sh ? sh.getDataRange().getValues() : []).forEach(function (row) { var k = String(row[0] || ""); if (k && !(k in m)) m[k] = row[1]; });   // si una fila está repetida, vale la primera
+  return epiListaDe_(m);
+}
+/* La lista completa a partir de un mapa clave → valor (las celdas de Config o lo que devuelve getConfig). */
+function epiListaDe_(m) {
   function arr(x) { try { var a = typeof x === "string" ? JSON.parse(x || "[]") : x; return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   var lista = arr(m.vendors), n = parseInt(m.vendors_n, 10) || 1;
   for (var i = 2; i <= n; i++) lista = lista.concat(arr(m["vendors_" + i]));
@@ -5189,6 +5205,7 @@ function epiMoverClaves_() {
   try {
     var sh = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Config"); if (!sh) return 0;
     var data = sh.getDataRange().getValues(), props = PropertiesService.getScriptProperties(), n = 0;
+    if (epiRepetida_(data)) return 0;   // con una fila repetida no se toca la hoja
     for (var i = 0; i < data.length; i++) {
       var k = String(data[i][0] || "");
       if (k === "adminpin") {
@@ -5242,7 +5259,7 @@ function loginEpi_(usuario, clave) {
   })[0];
   if (!v) { epiFallo_(kf); return { ok: false, error: "bad_pass" }; }
   CacheService.getScriptCache().remove(kf);
-  return { ok: true, role: v.isAdmin ? "admin" : "vendor", vendor: epiSinClave_(v) };
+  return { ok: true, role: v.isAdmin ? "admin" : "vendor", vendor: epiSolo_(v, EPI_FICHA_TODOS_) };
 }
 function epiPinOk_(pin) {
   var h = PropertiesService.getScriptProperties().getProperty("EPI_ADMIN_PIN");
