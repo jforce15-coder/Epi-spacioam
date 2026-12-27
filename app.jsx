@@ -2028,6 +2028,7 @@ async function saveConfigItem(key, value) {
     }catch(e){
       console.error("saveConfig vendors failed:", e&&e.message);
       try{ ls_set("c:v",v_sinClave(value)); }catch(_){}
+      return false;
     }
     return;
   }
@@ -2461,9 +2462,9 @@ function App() {
        puede borrar a todos los técnicos del Sheet. */
     if (!VENDORS_SAFE) {
       try { alert("⚠ No se guardaron los cambios de usuarios.\n\nLa app todavía no cargó la lista real de usuarios desde Google Sheets (puede estar sin conexión o cargando). Para proteger tus técnicos de borrarse, no se guarda nada hasta que la conexión muestre “● SHEETS” en verde.\n\nRecarga la página hasta ver “● SHEETS” y vuelve a intentar."); } catch(_){}
-      return;
+      return false;
     }
-    setVendors(v); saveConfigItem("vendors",v);
+    setVendors(v); return (await saveConfigItem("vendors",v))!==false;   /* true solo si quedó en la hoja */
   }
   async function svP(v) { setProps(v);   saveConfigItem("props",v); }
   async function svPin(v) { setPin(v);     saveConfigItem("pin",v); }
@@ -8843,17 +8844,22 @@ function bounceCountFor(email){
   var n=0; for(var i=0;i<mine.length;i++){ if(mine[i].ok) break; n++; }
   return n;
 }
-/* El correo es del login unificado: se cambia allá primero. Devuelve "" si quedó, o el motivo para la persona. */
+/* El correo es del login unificado: se cambia allá primero (30 s de espera), y solo si la lista del equipo ya cargó y se puede
+   guardar después. Devuelve "" si quedó, o el motivo para la persona. */
 async function epiCambiarCorreo(actual, nuevo){
+  if(!VENDORS_SAFE) return EPI_SIN_LISTA;
   var r=null;
-  try{ r=await window.SAAuth.setEmail(actual, nuevo); }catch(_){}
+  try{ r=await Promise.race([window.SAAuth.setEmail(actual, nuevo), new Promise(function(s){ setTimeout(function(){ s({tarde:true}); },30000); })]); }catch(_){}
   if(r&&r.ok) return "";
+  if(r&&r.tarde) return "Tardó demasiado y no sabemos si el correo cambió. Vuelve a abrir Epi antes de intentarlo de nuevo.";
   var e=r&&r.error;
   if(e==="forbidden") return "El correo de acceso lo cambia un administrador. Pídeselo. No se guardó nada.";
   if(e==="email_taken") return "Ese correo ya está en uso por otro usuario.";
   if(e==="bad_email") return "Escribe un correo válido.";
   return "No se pudo cambiar el correo. No se guardó nada; intenta de nuevo.";
 }
+var EPI_SIN_LISTA="La lista del equipo todavía no carga. Espera un momento e intenta de nuevo. No se guardó nada.";
+var EPI_FALTA_LISTA="Tu correo de acceso ya cambió, pero faltó guardarlo en la lista del equipo. Toca Guardar otra vez.";
 function BounceGate({vendor, allVendors, onSvV}){
   const [mode,setMode] = useState("ask");   /* ask | edit | done */
   const [nuevo,setNuevo] = useState("");
@@ -8861,11 +8867,12 @@ function BounceGate({vendor, allVendors, onSvV}){
   const [ack,setAck] = useState(false);
   const [enviando,setEnviando] = useState(false);
   const lista = useRef(allVendors); lista.current=allVendors;   /* la lista de ahora, no la de antes de esperar al login */
+  const aceptado = useRef("");   /* el correo que el login ya aceptó: si falta guardar la lista, no se pide otra vez */
   var em=String(vendor&&vendor.email||"").toLowerCase().trim();
   var fallos=bounceCountFor(em);
   var ackKey="epi_bounce_ack_"+em+"_"+fallos;
   useEffect(function(){ try{ if(localStorage.getItem(ackKey)==="1") setAck(true); }catch(_){} },[ackKey]);
-  if(fallos<2 || ack) return null;
+  if(ack || (fallos<2 && mode==="ask")) return null;   /* al cambiar el correo la cuenta vuelve a cero: el aviso sigue hasta terminar */
   function confirmar(){ try{ localStorage.setItem(ackKey,"1"); }catch(_){} setAck(true); }
   async function guardar(){
     if(enviando) return;
@@ -8873,18 +8880,22 @@ function BounceGate({vendor, allVendors, onSvV}){
     if(!ne||ne.indexOf("@")<1){ setErr("Escribe un correo válido."); return; }
     var conflict=(allVendors||[]).find(function(v){return v.id!==vendor.id&&String(v.email||"").toLowerCase()===ne.toLowerCase();});
     if(conflict){ setErr("Ese correo ya está en uso por otro usuario."); return; }
-    if(ne.toLowerCase()!==em){
-      setEnviando(true);
-      var mal=await epiCambiarCorreo(em, ne);
-      setEnviando(false);
-      if(mal){ setErr(mal); return; }
+    if(!VENDORS_SAFE){ setErr(EPI_SIN_LISTA); return; }
+    var actual=aceptado.current||em;
+    setEnviando(true);
+    if(ne.toLowerCase()!==actual){
+      var mal=await epiCambiarCorreo(actual, ne);
+      if(mal){ setEnviando(false); setNuevo(""); setErr(mal); return; }
+      aceptado.current=ne.toLowerCase();
     }
-    onSvV&&onSvV((lista.current||[]).map(function(v){
+    var bien=await onSvV((lista.current||[]).map(function(v){
       if(v.id!==vendor.id) return v;
       var prev=(v.prevEmails||[]).slice();
       if(v.email&&String(v.email).toLowerCase()!==ne.toLowerCase()&&prev.indexOf(v.email)<0) prev.push(v.email);
       return Object.assign({},v,{email:ne,prevEmails:prev});
     }));
+    setEnviando(false);
+    if(bien===false){ setErr(aceptado.current&&aceptado.current!==em?EPI_FALTA_LISTA:"No se guardó. Intenta de nuevo en un momento."); return; }
     vendor.email=ne;
     try{ localStorage.setItem("epi_bounce_ack_"+ne.toLowerCase()+"_"+fallos,"1"); }catch(_){}
     setMode("done");
@@ -9723,6 +9734,7 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
   const [ctMsg,   setCtMsg]   = useState(null);
   const [enviando,setEnviando]= useState(false);
   const lista = useRef(allVendors); lista.current=allVendors;   /* la lista de ahora, no la de antes de esperar al login */
+  const aceptado = useRef("");   /* el correo que el login ya aceptó: si falta guardar la lista, no se pide otra vez */
 
   /* Password change */
   const [cur,  setCur]  = useState("");
@@ -9769,14 +9781,15 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
     /* Check email not used by another vendor */
     var conflict = allVendors.find(function(v){return v.id!==vendor.id&&v.email.toLowerCase()===email.toLowerCase().trim();});
     if (conflict) { setCtMsg({ok:false,t:"Ese correo ya está en uso por otro usuario."}); return; }
-    var actual=String(vendor.email||vendor.notifEmail||"").trim();
+    var enLista=String(vendor.email||vendor.notifEmail||"").trim(), actual=aceptado.current||enLista;
+    if (!VENDORS_SAFE) { setCtMsg({ok:false,t:EPI_SIN_LISTA}); return; }
+    setCtMsg(null); setEnviando(true);
     if (actual && actual.toLowerCase()!==email.trim().toLowerCase()) {
-      setCtMsg(null); setEnviando(true);
       var mal=await epiCambiarCorreo(actual, email.trim());
-      setEnviando(false);
-      if (mal) { setCtMsg({ok:false,t:mal}); return; }
+      if (mal) { setEnviando(false); setEmail(actual); setCtMsg({ok:false,t:mal}); return; }
+      aceptado.current=email.trim().toLowerCase();
     }
-    onSvV(lista.current.map(function(v){
+    var bien=await onSvV(lista.current.map(function(v){
       if(v.id!==vendor.id) return v;
       var ne=email.trim();
       /* Conservar el correo anterior para no perder el historial de reportes */
@@ -9784,6 +9797,8 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
       if(v.email&&String(v.email).toLowerCase()!==ne.toLowerCase()&&prev.indexOf(v.email)<0) prev.push(v.email);
       return Object.assign({},v,{phone:phone.trim(),email:ne,prevEmails:prev});
     }));
+    setEnviando(false);
+    if (bien===false) { setCtMsg({ok:false,t:aceptado.current&&aceptado.current!==enLista.toLowerCase()?EPI_FALTA_LISTA:"No se guardó. Intenta de nuevo en un momento."}); return; }
     vendor.phone=phone.trim(); vendor.email=email.trim();
     setCtMsg({ok:true,t:"✓ Datos de contacto actualizados."}); setTimeout(function(){setCtMsg(null);},3000);
   }
