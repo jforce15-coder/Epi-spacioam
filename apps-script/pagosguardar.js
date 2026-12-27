@@ -179,6 +179,7 @@ function pggGuardar_(lista, o) {
     lista = lista.filter(function (p) { if (p && p._r) return false; var g = ya[pggClave_(p)]; return !g || (!o.parcial && !(p.nomKey && String(g.id) !== String(p.id))); });
     var rep = pggRepetidos_(lista, guardados, { borrar: o.borrar, anulados: anul, porPagar: o.porPagar });
     if (rep.ids.length) lista = lista.filter(function (p) { return !rep.no[pggClave_(p)]; });
+    var rev = o.revisa ? o.revisa(lista, ya) : { lista: lista, marcados: [] }; lista = rev.lista;   // montos contra reporte y tarifa (dinero.js)
     var r = pggUnir_(lista, guardados, { borrar: o.borrar, quitarSoporte: o.quitarSoporte, extra: o.extra, anulados: anul, foliosAnulados: folAnul });
     var shards = pggShards_(r.lista), porKey = {};
     shards.forEach(function (sh, n) { porKey[n === 0 ? 'pagos' : 'pagos_' + (n + 1)] = JSON.stringify(sh); });
@@ -203,7 +204,7 @@ function pggGuardar_(lista, o) {
       } catch (e) { }
     }
     if (rep.parte.length) bitLog_('pagos', 'Para revisar: comprobante con trabajos que ya estaban en otro · ' + rep.parte.map(function (x) { return x.folio + ' (' + x.n + ')'; }).join(', '), 'servidor');
-    var fin = { guardado: true, n: r.lista.length, recuperados: r.recuperados, renumerados: r.renumerados, soportes: r.soportes, ya: o.parcial ? ya : undefined };   // ya: solo para epiPagosDe_
+    var fin = { guardado: true, n: r.lista.length, recuperados: r.recuperados, renumerados: r.renumerados, soportes: r.soportes, revisar: rev.marcados, ya: o.parcial ? ya : undefined };   // ya: solo para epiPagosDe_
     if (rep.ids.length) { fin.guardado = false; fin.descartados = rep.ids; fin.motivo = pggRepetidosDice_(rep.trabajos, rep.dobles); }
     SpreadsheetApp.flush();   // antes de soltar el candado: quien sigue lee esto ya escrito
     return fin;

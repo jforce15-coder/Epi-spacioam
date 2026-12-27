@@ -5,7 +5,7 @@
    · Cada persona: su propia ficha completa, sus adelantos y sus comprobantes de pago.
    · Administrador secundario: de los demás, además, teléfono, correos de avisos y tarifa (Programa y pagos), los
      comprobantes de trabajos y los montos de los adelantos (el descuento al pagar).
-   · Sin sesión: lo que la pantalla necesita para pintar el programa. Ni adelantos, ni pagos, ni solicitudes.
+   · Sin sesión: nada (epiPideSesion_ responde antes, permisos.js).
    Una ficha recortada lleva «_r». Si vuelve en una lista que sí se puede guardar, se completa con la ficha viva
    (epiCompletar_): lo que una pantalla no recibió, no lo borra. Lo mismo con adelantos, pagos y solicitudes.
    El recorte va después de la caché: la copia guardada es la completa y nunca sale sin pasar por aquí.
@@ -23,10 +23,12 @@ var EPI_CFG_TODOS_ = ["props", "company", "extcats", "schedules", "schedvers", "
 var EPI_ADV_VE_ = ["id", "vendorEmail", "vendorName", "monto", "cuotas", "modo", "cobroSemanal", "cobroQuincenal", "fechaInicio", "fechaDeposito", "status", "pausas", "ajustes",
   "frozenDebited", "frozenWeeks", "createdAt", "unified", "legacy", "origen", "fechaLiquidacion"];
 
-/* Quién lee: { nivel, propias, otras }. nivel: 4 principal o robot · 3 secundario · 2 supervisión · 1 equipo · 0 sin sesión o fuera de Epi. */
+/* Quién lee: { nivel, propias, otras }. nivel: 4 principal o robot · 3 secundario · 2 supervisión · 1 equipo · 0 sin sesión, fuera de Epi o con todas
+   sus fichas de baja (epiDeBaja_), diga lo que diga su papel. */
 function epiLector_(p, ses, lista) {
   if (esRobot_(p)) return { nivel: 4, propias: [], otras: [] };
   if (!ses) return { nivel: 0, propias: [], otras: [] };
+  if (epiDeBaja_(ses, lista)) return { nivel: 0, propias: [], otras: [], baja: true, correo: epiCorreo_(ses.email) };
   var propias = epiMisFichas_(ses, lista), otras = propias.length ? [] : epiFichasPorOtroCorreo_(ses, lista), rol = epiRol_(ses);
   var nivel = epiEsPrincipal_(ses, lista) ? 4 : rol === "admin_secundario" || propias.some(function (v) { return v.isAdmin === true; }) ? 3
     : rol === "supervisor" || propias.some(function (v) { return v.isSupervisor === true; }) ? 2 : rol || propias.length ? 1 : 0;
@@ -64,6 +66,7 @@ function epiConEquipo_(L, lista) {
 function epiPagoPara_(p, L) {
   if (!p || typeof p !== "object") return null;
   if (L.nivel === 4) return p;
+  if (p.revisar) { p = Object.assign({}, p); delete p.revisar; }   // la marca es para el administrador principal
   if (L.nivel === 3 && !p.nomina && !p.nomKey && /^(lote|individual)$/.test(String(p.tipo || "lote"))) return p;
   var t = (p.tecnicos || []).filter(function (x) { return x && L.mio(x.vendorEmail, x.vendorName); }); if (!t.length) return null;
   if (t.length === (p.tecnicos || []).length) return p;
@@ -75,12 +78,39 @@ function epiAdelantoPara_(a, L) {
   if (L.nivel === 4 || L.mio(a.vendorEmail, a.vendorName)) return a;
   return L.nivel === 3 ? Object.assign(epiSolo_(a, EPI_ADV_VE_), { _r: 1 }) : null;
 }
+/* Lo que usa la pantalla Hoy del Hub, para quien administra otra app y no tiene papel en Epi: el programa de hoy en adelante,
+   quién va, las entradas y salidas del día, las tareas del Hub y los códigos de las propiedades con trabajo hoy. */
+var EPI_HOY_ = {
+  schedules: ["id", "fecha", "hora", "horaFin", "propiedad", "vendorId", "vendorEmail", "vendorRaw", "tipo", "estado", "status", "entradaHoy", "origen"],
+  vendors: ["id", "name", "primerNombre", "primerApellido", "email", "categoria", "active"],
+  props: ["id", "name", "pausa", "sinProfundas", "altaEn"], reservas: ["propiedad", "checkIn", "checkOut", "status", "estado"]
+};
+function epiCfgHoy_(cfg) {
+  var hoy = Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd"), dia = function (x) { return String(x || "").slice(0, 10); }, casas = {}, r = { schedules: [], reservas: [], props: [] };
+  var solo = function (l, k) { return (epiArr_(l) || []).filter(function (x) { return x && typeof x === "object"; }).map(function (x) { return epiSolo_(x, EPI_HOY_[k]); }); };
+  (epiArr_(cfg.schedules) || []).forEach(function (s) {
+    if (!s || dia(s.fecha) < hoy) return;
+    var o = epiSolo_(s, EPI_HOY_.schedules); if (dia(s.fecha) === hoy) { casas[normProp_(s.propiedad)] = 1; if (s.codigoAcceso) o.codigoAcceso = s.codigoAcceso; } r.schedules.push(o);
+  });
+  Object.keys(cfg).forEach(function (k) { if (EPI_RX_VENDORS_.test(k)) r[k] = solo(cfg[k], "vendors"); else if (k === "vendors_n") r[k] = cfg[k]; });
+  r.props = solo(cfg.props, "props"); r.reservas = solo(cfg.reservas, "reservas").filter(function (x) { return dia(x.checkIn) === hoy || dia(x.checkOut) === hoy; });
+  if (cfg.hubTareas !== undefined) r.hubTareas = cfg.hubTareas;
+  var c = cfg.codigos && typeof cfg.codigos === "object" ? cfg.codigos : {}, ult = Object.keys(c).filter(function (k) { return /^\d{4}-\d{2}-\d{2}$/.test(k) && k <= hoy; }).sort().pop();
+  var suyos = function (m) { var o = {}; Object.keys(m && typeof m === "object" ? m : {}).forEach(function (k) { if (casas[normProp_(k)]) o[k] = m[k]; }); return o; };
+  r.codigos = { __cfg: suyos(c.__cfg) }; if (ult) r.codigos[ult] = suyos(c[ult]);
+  return r;
+}
+/* Del historial de reportes, Hoy solo usa cuándo fue la última limpieza profunda. */
+function epiProfundas_(r) {
+  return Object.assign({}, r, { reports: (r.reports || []).filter(function (x) { return /profunda/i.test(String(x.categoria || "")); }).map(function (x) { return epiSolo_(x, ["id", "propiedad", "fecha", "categoria"]); }) });
+}
 function epiArr_(x) { if (typeof x === "string") { try { x = JSON.parse(x); } catch (e) { x = null; } } return Array.isArray(x) ? x : null; }
 
 /* getConfig que pide internet. cfg = la configuración completa (sin contraseñas ni PIN). */
 function epiCfgPara_(cfg, p, ses) {
   var lista = epiListaDe_(cfg), L = epiConEquipo_(epiLector_(p, ses, lista), lista);
   if (L.nivel === 4) return cfg;
+  if (!L.nivel && !L.otras.length) return L.correo && !L.baja ? epiCfgHoy_(cfg) : {};   // la administración de otra app (epiSinPermiso_)
   var r = epiSolo_(cfg, EPI_CFG_TODOS_), hay = function (x) { return x; };
   Object.keys(cfg).forEach(function (k) {
     if (k === "vendors_n" || (L.nivel > 0 && k === "pagos_n")) r[k] = cfg[k];
@@ -157,13 +187,17 @@ function epiAdelantoNuevo_(n) {
   o.status = o.docs && o.docs.id ? "por_firmar" : "pendiente"; if (o.docs && o.docs.estado === "firmado") o.docs = Object.assign({}, o.docs, { estado: "enviado" });
   return o;
 }
-function epiAdelantoMio_(a, n) {
+/* doc: el contrato como está en Docs, si el servidor lo pudo leer (epiContratos_, docsfirma.js). Solo eso dice que está firmado. */
+function epiAdelantoMio_(a, n, doc) {
   var docs = n.docs && typeof n.docs === "object" ? n.docs : null;
   if (a.status === "pendiente_tecnico" && n.status === "por_firmar" && docs && docs.id)
-    return Object.assign({}, a, epiSolo_(n, ["dpiPhoto", "dpiNumber", "vendorName", "contractText", "firma", "docs"]), { status: "por_firmar" });
+    return Object.assign({}, a, epiSolo_(n, ["dpiPhoto", "dpiNumber", "vendorName", "contractText", "firma"]), { status: "por_firmar", docs: docs.estado === "firmado" ? Object.assign({}, docs, { estado: "enviado" }) : docs });
   if (a.status !== "por_firmar" || !docs || !a.docs || String(docs.id) !== String(a.docs.id)) return a;
+  var firma = epiFirmaVale_(doc, a), pide = n.status === "por_depositar" || docs.estado === "firmado";
+  if (firma && pide) return Object.assign({}, a, { status: "por_depositar", firmadoEn: firma.en, docs: Object.assign({}, a.docs, { estado: "firmado", faltaFirma: false, certificado: firma.certificado, revisadoEn: docs.revisadoEn || Date.now() }) });
+  if (n.status === "por_depositar") return a;   // sin comprobarlo en Docs, sigue por firmar
   var o = Object.assign({}, a, { docs: Object.assign({}, a.docs, epiSolo_(docs, ["estado", "certificado", "revisadoEn", "correo", "correoError", "faltaFirma"])) });
-  if (n.status === "por_depositar" && docs.estado === "firmado") { o.status = "por_depositar"; if (n.firmadoEn != null) o.firmadoEn = n.firmadoEn; }
+  if (o.docs.estado === "firmado") o.docs.estado = a.docs.estado;
   return o;
 }
 
@@ -173,7 +207,9 @@ function epiAdelantoMio_(a, n) {
 var EPI_RX_PARTE_ = /^(adelantos|nomAjustes|regSol)$/;
 function epiGuardarParte_(p, ses) {
   var llega = epiArr_(p.value); if (!llega) throw new Error("Guardado bloqueado: «" + p.key + "» debe ser una lista. No se tocó la hoja.");
-  var equipo = epiVendors_(), L = epiConEquipo_(epiLector_(p, ses, equipo), equipo), lock = LockService.getScriptLock(); lock.waitLock(20000);
+  var equipo = epiVendors_(), L = epiConEquipo_(epiLector_(p, ses, equipo), equipo), lock = LockService.getScriptLock();
+  var enDocs = p.key === "adelantos" ? epiContratos_(llega, L, p.session) : {};   // antes del candado: Docs puede tardar
+  lock.waitLock(20000);
   try {
     var viva = epiListaViva_(p.key), opts = {}, no = [];
     var nuevo = {}, esta = {}, fin; llega.forEach(function (x) { if (x && typeof x === "object" && x.id != null) nuevo[String(x.id)] = x; }); viva.forEach(function (x) { if (x) esta[String(x.id)] = 1; });
@@ -189,7 +225,8 @@ function epiGuardarParte_(p, ses) {
       no = (Array.isArray(p.borrar) ? p.borrar : []).map(String).filter(function (id) { return esta[id]; });   // quitar un adelanto es del administrador principal
       fin = viva.map(function (a) {
         var n = a && nuevo[String(a.id)]; if (!n) return a;
-        var q = mio(a) && !n._r ? epiAdelantoMio_(a, n) : a;
+        var q = mio(a) && !n._r ? epiAdelantoMio_(a, n, enDocs[String(a.id)]) : a;
+        if (q.status === "por_depositar" && a.status === "por_firmar") n = Object.assign({}, n, { firmadoEn: q.firmadoEn, docs: q.docs });   // la fecha y el certificado los pone Docs
         if (epiCambia_(n, q)) no.push(String(a.id)); return q;
       }).concat(altas.map(function (n) {
         var q = mio(n) && !n._r ? epiAdelantoNuevo_(n) : null;
@@ -221,9 +258,11 @@ function epiSolicitudes_(altas, viva) {
    administrador principal. */
 function epiPagosDe_(p, ses) {
   if (!ses && !esRobot_(p)) throw new Error("session");
-  var o = { borrar: p.borrar, quitarSoporte: p.quitarSoporte, porPagar: p.porPagar }, lista = epiVendors_(), L = epiConEquipo_(epiLector_(p, ses, lista), lista);
+  var lista = epiVendors_(), L = epiConEquipo_(epiLector_(p, ses, lista), lista), props = getConfig({ slim: true }).props || [];
+  if (L.nivel < 3) throw new Error("Los pagos los guarda un administrador.");
+  var o = { borrar: p.borrar, quitarSoporte: p.quitarSoporte, porPagar: p.porPagar, revisa: function (l, ya) { return epiRevisarPagos_(l, ya, L.nivel === 4 ? p.revisados : [], lista, props); } };
   if (L.nivel === 4 || !Array.isArray(p.lista)) return pggGuardar_(p.lista, o);
-  o = { parcial: true, porPagar: o.porPagar };
+  o = { parcial: true, porPagar: o.porPagar, revisa: o.revisa };
   var r = pggGuardar_(p.lista.filter(function (x) { return x && !x.nomina && !x.nomKey; }), o), tenia = {}, no = [];   // la planilla la genera el administrador principal, que recibe salarios y ajustes
   [].concat(p.borrar || [], p.quitarSoporte || []).forEach(function (id) { no.push(String(id)); });
   p.lista.forEach(function (x) { var g = x && r.ya[pggClave_(x)], v = g && epiPagoPara_(g, L); if (x && (g ? v && epiCambia_(pggLean_(x), v) : x._r || x.nomina || x.nomKey)) no.push(String(x.id)); });

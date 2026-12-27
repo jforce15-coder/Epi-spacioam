@@ -3959,10 +3959,10 @@ function Formulario() {
       label: "Seleccionar…"
     }, {
       value: "j",
-      label: "Jackeline Ruano"
+      label: "Ana Ejemplo"
     }, {
       value: "s",
-      label: "Sucely Morales"
+      label: "Eva Ejemplo"
     }]
   })), /*#__PURE__*/React.createElement(Card, {
     variant: "flat",
@@ -4232,7 +4232,7 @@ Object.assign(window, {
 try { (() => {
 window.EPI_DATA = {
   user: {
-    name: "Marvin Coc",
+    name: "Leo Ejemplo",
     role: "Supervisor · Antigua",
     initials: "MC"
   },
@@ -4259,7 +4259,7 @@ window.EPI_DATA = {
     prop: "Z1 - Centro Vivo - 1107",
     zona: "Zona 1",
     cat: "limpieza-tradicional",
-    tecnico: "Jackeline Ruano",
+    tecnico: "Ana Ejemplo",
     monto: 75,
     st: "pending",
     stl: "Pendiente",
@@ -4270,7 +4270,7 @@ window.EPI_DATA = {
     prop: "Z13 - Narama - 623",
     zona: "Zona 13",
     cat: "limpieza-tradicional",
-    tecnico: "Joselyn Sian",
+    tecnico: "Noa Ejemplo",
     monto: 75,
     st: "pending",
     stl: "Pendiente",
@@ -4281,7 +4281,7 @@ window.EPI_DATA = {
     prop: "Z2 - Baldone - 1103",
     zona: "Zona 2",
     cat: "cancelacion",
-    tecnico: "Flor Samayoa",
+    tecnico: "Lía Ejemplo",
     monto: 38,
     st: "error",
     stl: "Cancelado",
@@ -4292,7 +4292,7 @@ window.EPI_DATA = {
     prop: "Z2 - Baldone - 1010",
     zona: "Zona 2",
     cat: "limpieza-profunda",
-    tecnico: "Sucely Morales",
+    tecnico: "Eva Ejemplo",
     monto: 75,
     st: "info",
     stl: "En progreso",
@@ -4303,7 +4303,7 @@ window.EPI_DATA = {
     prop: "Z2 - Baldone - 1010",
     zona: "Zona 2",
     cat: "ajuste",
-    tecnico: "Helen Pineda",
+    tecnico: "Paz Ejemplo",
     monto: 45,
     st: "warning",
     stl: "Por vencer",
@@ -4314,38 +4314,38 @@ window.EPI_DATA = {
     prop: "Antigua - casco - 64A",
     zona: "Antigua",
     cat: "supervision",
-    tecnico: "Iris Samayoa",
+    tecnico: "Sol Ejemplo",
     monto: 60,
     st: "success",
     stl: "Pagado",
     nota: "Supervisión mensual de inventario"
   }],
   tecnicos: [{
-    n: "Flor Samayoa",
+    n: "Lía Ejemplo",
     r: 10,
     v: 5.00
   }, {
-    n: "Lilia Del Cid",
+    n: "Luz Ejemplo",
     r: 9,
     v: 5.00
   }, {
-    n: "Joselyn Sian",
+    n: "Noa Ejemplo",
     r: 23,
     v: 4.87
   }, {
-    n: "Helen Pineda",
+    n: "Paz Ejemplo",
     r: 14,
     v: 4.86
   }, {
-    n: "Jackeline Ruano",
+    n: "Ana Ejemplo",
     r: 32,
     v: 4.84
   }, {
-    n: "Mirla Chacon",
+    n: "Mía Ejemplo",
     r: 39,
     v: 4.74
   }, {
-    n: "Sucely Morales",
+    n: "Eva Ejemplo",
     r: 30,
     v: 4.63
   }],

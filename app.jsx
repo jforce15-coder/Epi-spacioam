@@ -277,8 +277,8 @@ function galCap(camOnly){ return (camOnly && !GAL_PERMISO) ? "environment" : und
    (actual, de notificaciones, o anteriores guardados en `prevEmails`). */
 /* Un correo que viene de una hoja de cálculo trae espacios, mayúsculas y a veces
    un salto de línea invisible. Comparar sin limpiarlo primero es lo que dejaba a
-   un técnico sin ver su ruta: el motor le asignó "Sucely@… " y su ficha dice
-   "sucely@…". Toda comparación de correo pasa por aquí. */
+   un técnico sin ver su ruta: el motor le asignó "Nombre@… " y su ficha dice
+   "nombre@…". Toda comparación de correo pasa por aquí. */
 function emailKey(x) { return String(x == null ? "" : x).replace(/\s+/g, "").toLowerCase(); }
 /* ¿Esta parada es de este técnico? Por id primero —un cambio de correo no puede
    dejar a nadie sin ruta— y luego por cualquiera de sus correos. */
@@ -1213,7 +1213,7 @@ var SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzPnUMHeLudInuDl4p29MO
 
 /* ═══ CANDADO ANTI-BORRADO DE USUARIOS ═══
    Solo es `true` cuando la lista REAL de usuarios se cargó desde Google Sheets.
-   Mientras sea `false` (sin conexión, o mostrando los 3 usuarios de respaldo DEF_V),
+   Mientras sea `false` (sin conexión),
    `svV` NO guarda usuarios — así una edición hecha en modo desconectado nunca puede
    sobrescribir y borrar la lista real de técnicos en el Sheet. */
 var VENDORS_SAFE = false;
@@ -1559,18 +1559,8 @@ function salvageArray(v){
 
 /* ─── Reparto de usuarios en varios campos de la config (mismo motivo que los pagos:
    una celda de Google Sheets tope ~50,000 caracteres). Se guardan como "vendors",
-   "vendors_2", … con un contador "vendors_n"; al cargar se vuelven a unir.
+   "vendors_2", … con un contador "vendors_n" (los reparte el servidor); al cargar se vuelven a unir.
    Totalmente compatible con datos viejos que solo tienen el campo "vendors". */
-var V_SHARD_MAX=40000;
-function v_shard(list){
-  var shards=[],cur=[];
-  (list||[]).forEach(function(x){
-    cur.push(x);
-    if(JSON.stringify(cur).length>V_SHARD_MAX && cur.length>1){ cur.pop(); shards.push(cur); cur=[x]; }
-  });
-  if(cur.length||!shards.length) shards.push(cur);
-  return shards;
-}
 /* Une los usuarios repartidos. Devuelve {list, complete}. complete=false si faltó
    parsear algún shard esperado (según vendors_n) → en ese caso NO se debe permitir
    re-guardar, para no borrar usuarios que no se pudieron leer en esta carga. */
@@ -1604,7 +1594,7 @@ async function loadAllData(opts) {
     var d = ls_loadAll();
     return {
       reports:   d.reports,
-      vendors:   d.vendors   || DEF_V,
+      vendors:   d.vendors   || [],
       props:     d.props     || DEF_P,
       pin:       d.adminpin  || "",
       company:   d.company   || {name:"Spacio AM S.A.",nit:"118287796"},
@@ -1655,7 +1645,7 @@ async function loadAllData(opts) {
   return {
     soloCfg: SOLO,
     reports: (rd.reports||[]).sort(function(a,b){return (b.createdAt||b.id)-(a.createdAt||a.id);}),
-    vendors: (_vFinal && _vFinal.length) ? _vFinal : DEF_V,
+    vendors: (_vFinal && _vFinal.length) ? _vFinal : [],
     vendorsComplete: !!(_vFinal && _vFinal.length) && _vMerge.complete,
     props:   (_pFinal && _pFinal.length) ? _pFinal : DEF_P,
     pin:     cfg.adminpin|| "",
@@ -1943,22 +1933,29 @@ async function processMedia(rep) {
   return r;
 }
 
+function stripBase64(v) {
+  if(!v) return v;
+  if(typeof v==="string"&&v.startsWith("data:")) return null;
+  if(Array.isArray(v)) return v.map(function(x){return stripBase64(x);});
+  if(typeof v==="object"){var c=Object.assign({},v);Object.keys(c).forEach(function(k){c[k]=stripBase64(c[k]);});return c;}
+  return v;
+}
+function sinBase64(r){ var o={}; Object.keys(r).forEach(function(k){ o[k]=stripBase64(r[k]); }); return o; }
+async function rep_manda(rep) {
+  var d=await apiCall("saveReport",{data:sinBase64(rep)});
+  if(d&&d.saved===false){ var e=new Error(d.motivo||"Actualiza la página e intenta de nuevo."); e.noQueda=true; throw e; }
+  return d;
+}
 async function saveReportFull(rep) {
   if (IS_CLAUDE_SANDBOX) {
     var r = Object.assign({},rep);
     ls_saveReport(r);
     return r;
   }
+  if(epiSinSesion()) throw new Error("session");   /* se queda en la cola hasta que entre */
   rep = SubidaAdelantada.aplicar(rep);
   /* STEP 1: Save report immediately without photos (fast, ensures record exists) */
   /* Strip ALL base64 photo fields — they're too large for Sheets and will be uploaded in step 2 */
-  function stripBase64(v) {
-    if(!v) return v;
-    if(typeof v==="string"&&v.startsWith("data:")) return null;
-    if(Array.isArray(v)) return v.map(function(x){return stripBase64(x);});
-    if(typeof v==="object"){var c=Object.assign({},v);Object.keys(c).forEach(function(k){c[k]=stripBase64(c[k]);});return c;}
-    return v;
-  }
   var photoFields=["fotoAntes","fotoDespues","factura","inventario","danios"].concat(camposDeFoto(rep));
   var stub = Object.assign({},rep,{_uploading:true});
   photoFields.forEach(function(k){if(stub[k]!==undefined)stub[k]=stripBase64(stub[k]);});
@@ -1966,8 +1963,8 @@ async function saveReportFull(rep) {
   stub.fotoAntes=[]; stub.fotoDespues=[]; stub.factura=null;
   /* Ninguna foto en base64 viaja dentro del reporte, venga de donde venga: iban completas
      en cada guardado (1 a 2 MB) y con poca señal el envío no terminaba nunca. */
-  function sinBase64(r){ var o={}; Object.keys(r).forEach(function(k){ o[k]=stripBase64(r[k]); }); return o; }
-  try { await apiCall("saveReport",{data:sinBase64(stub)}); } catch(e) { console.error("Stub save failed:",e); throw e; }
+  var igual=false;
+  try { var ya=await rep_manda(stub); igual=!!(ya&&ya.quedo&&ya.quedo.igual); } catch(e) { console.error("Stub save failed:",e); throw e; }
 
   /* STEP 2: Subir fotos y actualizar el reporte.
      RESUMIBLE: las fotos ya subidas (URL) no se vuelven a subir; solo se reintentan
@@ -1988,16 +1985,18 @@ async function saveReportFull(rep) {
   final._photoError = pendingPhotos;
   for (var sAt=0; sAt<3; sAt++) {
     try {
-      await apiCall("saveReport",{data:sinBase64(final)});
-      if (pendingPhotos) { try{ rq_add(working); }catch(_){} } /* reintenta solo lo que faltó */
+      final=rep_quedo(final, await rep_manda(final));
+      if(igual) final._igual=true;
+      if (pendingPhotos&&!(await rq_add(working))) final._fotosFuera=true; /* reintenta solo lo que faltó */
       return final;
     } catch(e) {
+      if(e&&e.noQueda) throw e;
       console.error("saveReport (fotos) intento "+(sAt+1)+" falló:", e&&e.message?e.message:String(e));
       if (sAt<2) await new Promise(function(rs){setTimeout(rs, 1500*(sAt+1));});
     }
   }
   /* No se pudieron guardar las URLs — encolar para reintento automático (el stub ya existe) */
-  try{ rq_add(working); }catch(_){}
+  if(!(await rq_add(working))) final._fotosFuera=true;
   return final;
 }
 
@@ -2068,11 +2067,38 @@ function parte_vio(key, lista, deCero){
 }
 async function parte_guardar(key, lista, set){
   var r=await saveConfigItem(key, lista, {vio:Object.keys(PARTE_VIO[key])});
+  if(r===false) cfg_avisar((CFG_NO[key]||cfg_motivo()).motivo, key);
   if(!r) return r;
   if(r.saved===false){ try{ alert(r.motivo||V_FUERA); }catch(_){} return r; }
   parte_vio(key, lista); parte_vio(key, r.conservados);
   if(r.conservados&&r.conservados.length) set(function(prev){ var hay={}; (prev||[]).forEach(function(x){ hay[String(x.id)]=1; }); return (prev||[]).concat(r.conservados.filter(function(x){ return !hay[String(x.id)]; })); });
   return r;
+}
+
+/* Guarda un ajuste y dice si quedó: true o false. Si no quedó, lo avisa con el motivo (también a quien entró con el PIN).
+   Lo que el servidor no aceptó vuelve a como estaba; sin internet se queda en la pantalla para intentarlo de nuevo.
+   opts.queda: no devuelve la pantalla · opts.callado: sin aviso (lo que se guarda solo). */
+var CFG_VA={}, CFG_NO={}, CFG_DIJO={};
+function cfg_motivo(e){
+  var m=String((e&&e.message)||""), dijo=/^Error: ([\s\S]+)/.exec(m);
+  if(m==="session") return {dijo:true, motivo:"Para guardar, entra con tu cuenta de Spacio AM. No se guardó nada."};
+  if(m==="sin_permiso") return {dijo:true, motivo:"Tu cuenta no puede guardar en Epi. Pídele acceso a un administrador."};
+  if(dijo) return {dijo:true, motivo:dijo[1]};
+  return {dijo:false, motivo:"No se guardó: Epi no contestó. Revisa tu conexión e intenta de nuevo."};
+}
+function cfg_avisar(t, key){
+  if(Date.now()<(CFG_DIJO[key+t]||0)) return;   /* un campo que se guarda letra por letra avisa una vez */
+  CFG_DIJO[key+t]=Date.now()+4000; try{ alert(t); }catch(_){} CFG_DIJO[key+t]=Date.now()+4000;
+}
+async function cfg_guardar(key, antes, v, set, opts){
+  opts=opts||{}; var c=CFG_VA[key]||(CFG_VA[key]={n:0});
+  if(!c.n) c.base=antes; c.n++; set(v);
+  var r=await saveConfigItem(key,v); c.n--;
+  if(r!==false&&!(r&&r.saved===false)){ c.base=v; return true; }
+  var no=r===false?(CFG_NO[key]||cfg_motivo()):{dijo:true,motivo:(r&&r.motivo)||V_FUERA};
+  if(no.dijo&&!c.n&&!opts.queda){ var base=c.base; set(function(x){ return x===v?base:x; }); }
+  if(!opts.callado) cfg_avisar(no.motivo, key);
+  return false;
 }
 
 async function saveConfigItem(key, value, mas) {
@@ -2083,15 +2109,13 @@ async function saveConfigItem(key, value, mas) {
   }
   var km={vendors:"vendors",props:"props",pin:"adminpin",company:"company",extcats:"extcats"};
   if(key==="vendors"){
-    /* Usuarios: guardar repartido en varios campos y espejar SIEMPRE a localStorage
-       (respaldo local), escribiendo el contador al final para lecturas consistentes. */
+    /* Usuarios: la lista va entera en un solo pedido y el servidor la reparte en sus celdas con su candado
+       (guardarEquipo, permisos.js). Un corte no deja a nadie fuera ni repetido. */
     VENDORS_NO="";
     try{
-      var shards=v_shard(value), solo=null;
-      for(var si=0; si<shards.length; si++){ var rs=await apiCall("saveConfig",{key:si===0?"vendors":"vendors_"+(si+1),value:shards[si]}); if(rs&&rs.soloMio) solo=rs; }
-      for(var sk=shards.length; sk<shards.length+4; sk++){ await apiCall("saveConfig",{key:"vendors_"+(sk+1),value:[]}); }
-      await apiCall("saveConfig",{key:"vendors_n",value:shards.length});
-      if(solo) return solo;   /* el servidor tomó solo lo de esta persona: svV mira si faltó algo */
+      var rs=await apiCall("guardarEquipo",{value:value},{timeout:60000});
+      if(rs&&rs.soloMio) return rs;   /* el servidor tomó solo lo de esta persona: svV mira si faltó algo */
+      if(!rs||!rs.saved){ VENDORS_NO="Epi se está actualizando y no se guardó. Intenta de nuevo en un par de minutos."; return false; }
       try{ ls_set("c:v",value.map(function(v){ return v_copia(v); })); }catch(_){}
     }catch(e){
       console.error("saveConfig vendors failed:", e&&e.message);
@@ -2111,10 +2135,13 @@ async function saveConfigItem(key, value, mas) {
     /* El historial no tiene respaldo local que valga: si no llegó al servidor, no
        existe, y quien llama tiene que poder decirlo en pantalla. */
     if(key==="schedvers") throw e;
-    if(key==="regSol"||key==="nomAjustes") return;   /* datos de personas: no quedan en este dispositivo */
+    CFG_NO[key]=cfg_motivo(e);
+    if(CFG_NO[key].dijo) return false;   /* lo rechazó el servidor: tampoco queda como copia de este dispositivo */
+    if(key==="regSol"||key==="nomAjustes") return false;   /* datos de personas: no quedan en este dispositivo */
     /* Fallback to localStorage so data isn't lost */
     var ls_km2={vendors:"c:v",props:"c:p",pin:"c:pin",company:"c:co",extcats:"c:ec",notifprefs:"c:notif",nomAjustes:"c:nomaj",regSol:"c:regsol",reservas:"c:resv",ausencias:"c:aus",swaps:"c:swaps",formcfg:"c:formcfg"};
     ls_set(ls_km2[key]||key,value);
+    return false;
   }
 }
 
@@ -2122,35 +2149,78 @@ async function saveConfigItem(key, value, mas) {
 /* ═══ OFFLINE RETRY QUEUE */
 var RETRY_KEY = "sam_retry_q";
 
-function rq_get() { try{return JSON.parse(localStorage.getItem(RETRY_KEY)||"[]");}catch(e){return[];} }
-function rq_set(q) { try{localStorage.setItem(RETRY_KEY,JSON.stringify(q));}catch(e){} }
-function rq_add(rep) {
-  var q=rq_get(); if(q.find(function(x){return x.rep.id===rep.id;})) return;
-  q.push({rep:rep,attempts:0,nextTry:Date.now()+30000});
-  rq_set(q);
+/* La cola de trabajos que no han llegado a la hoja. Nada sale de aquí hasta que el servidor lo tiene: no hay número máximo de
+   intentos, sin sesión espera a que la persona entre, y lo que no cabe en localStorage (las fotos) va a la base del teléfono.
+   Revisión: .github/cola-reportes.js */
+function rq_get() { try{var q=JSON.parse(localStorage.getItem(RETRY_KEY)||"[]"); return Array.isArray(q)?q.filter(function(x){return x&&x.rep&&x.rep.id!=null;}):[];}catch(e){return[];} }
+function rq_set(q) { try{localStorage.setItem(RETRY_KEY,JSON.stringify(q)); return true;}catch(e){return false;} }
+function rq_de(id) { return rq_get().find(function(x){return String(x.rep.id)===String(id);})||null; }
+function rq_poner(item) { return rq_set(rq_get().filter(function(x){return String(x.rep.id)!==String(item.rep.id);}).concat([item])); }
+function rq_db(modo, que) {
+  return new Promise(function(ok,no){
+    var a=indexedDB.open("epi_cola",1);
+    a.onupgradeneeded=function(){ a.result.createObjectStore("rep"); };
+    a.onerror=function(){ no(a.error||new Error("sin base")); };
+    a.onsuccess=function(){
+      try{ var t=a.result.transaction("rep",modo), p=que(t.objectStore("rep"));
+        t.oncomplete=function(){ a.result.close(); ok(p&&p.result); }; t.onerror=t.onabort=function(){ a.result.close(); no(t.error||new Error("no cupo")); };
+      }catch(e){ no(e); }
+    };
+  });
 }
-function rq_remove(id) { rq_set(rq_get().filter(function(x){return x.rep.id!==id;})); }
-function rq_pending() { return rq_get().filter(function(x){return x.attempts>=3;}); }
-
-async function rq_process(onSuccess) {
-  var q=rq_get(); if(!q.length) return false;
-  var now=Date.now(); var changed=false;
-  var delays=[30000,120000,300000];
-  for(var i=q.length-1;i>=0;i--) {
-    var item=q[i];
-    if(item.attempts>=3||now<item.nextTry) continue;
-    try {
-      var r=await saveReportFull(item.rep);
-      q.splice(i,1); changed=true;
-      if(onSuccess) onSuccess(r);
-    } catch(e) {
-      q[i].attempts++;
-      q[i].nextTry=now+(delays[Math.min(q[i].attempts-1,2)]);
-      changed=true;
+/* Pone (o cambia) un trabajo en la cola. Devuelve true solo si quedó guardado en el teléfono. reemplaza: los que se borran
+   cuando este ya esté en la hoja. */
+async function rq_add(rep, reemplaza) {
+  var antes=rq_de(rep.id), quita=((antes&&antes.reemplaza)||[]).concat(reemplaza||[]);
+  var item={rep:rep,attempts:0,nextTry:Date.now()+30000,v:Date.now().toString(36)+Math.random().toString(36).slice(2,7)};
+  if(quita.length) item.reemplaza=quita;
+  if(rq_poner(item)) { if(antes&&antes.db) rq_db("readwrite",function(s){s.delete(String(rep.id));}).catch(function(){}); return true; }
+  try { await rq_db("readwrite",function(s){s.put(rep,String(rep.id));}); }
+  catch(e) { console.error("El trabajo no cupo en el teléfono:",e); return false; }
+  return rq_poner(Object.assign({},item,{rep:sinBase64(rep),db:true}));
+}
+/* v: la versión que se envió. Si mientras tanto entró otra del mismo trabajo, esa se queda. */
+function rq_remove(id, v) {
+  var x=rq_de(id); if(!x||(arguments.length>1&&String(x.v||"")!==String(v||""))) return;
+  rq_set(rq_get().filter(function(y){return String(y.rep.id)!==String(id);}));
+  if(x.db) rq_db("readwrite",function(s){s.delete(String(id));}).catch(function(){});
+}
+function rq_pending() { return rq_get(); }
+var RQ_ENVIAR=function(){}, RQ_VA=false, RQ_ESPERA=[30000,120000,300000,600000];
+async function rq_process(onSuccess, forzar) {
+  if(RQ_VA||epiSinSesion()) return false;
+  RQ_VA=true; var hubo=false;
+  try {
+    var ids=rq_get().map(function(x){return x.rep.id;});
+    for(var i=0;i<ids.length;i++) {
+      let id=ids[i], item=rq_de(id); if(!item||(!forzar&&Date.now()<(item.nextTry||0))) continue;
+      try {
+        var rep=item.db?((await rq_db("readonly",function(s){return s.get(String(id));}))||item.rep):item.rep;
+        var r=await saveReportFull(rep);
+        rq_remove(id,item.v); hubo=true;
+        if(onSuccess) onSuccess(r,item.reemplaza||[],id);
+      } catch(e) {
+        var m=String((e&&e.message)||"");
+        if(m==="session"||m==="sin_permiso") break;   /* espera a que entre: no cuenta como intento */
+        hubo=true;
+        if(e&&e.noQueda) { rq_remove(id,item.v); rep_noQuedo(e); continue; }   /* el servidor contestó que ese no va */
+        var ahora=rq_de(id); if(!ahora||ahora.v!==item.v) continue;
+        ahora.attempts=(ahora.attempts||0)+1; ahora.nextTry=Date.now()+RQ_ESPERA[Math.min(ahora.attempts-1,3)]; rq_poner(ahora);
+      }
     }
-  }
-  if(changed) rq_set(q);
-  return changed;
+  } finally { RQ_VA=false; }
+  return hubo;
+}
+/* Ya había uno de la misma persona, propiedad, fecha y categoría: se guardó, y se dice. */
+function rep_avisaIgual(r) { if(!r||!r._igual) return; delete r._igual; try{ alert("Tu reporte se guardó, pero ya había otro tuyo de "+(r.propiedad||"esa propiedad")+" con la misma fecha y categoría. Si es el mismo trabajo, pídele a un administrador que borre uno."); }catch(_){} }
+function rep_noQuedo(e) { try{ alert("Ese trabajo no se guardó. "+e.message); }catch(_){} }
+/* Lo que el servidor dejó escrito manda sobre lo que mostraba la pantalla: el monto, el pago y si falta confirmar. */
+function rep_quedo(rep, resp) {
+  var q=resp&&resp.quedo; if(!q) return rep;
+  var r=Object.assign({},rep,{id:q.id==null?rep.id:q.id,total:q.total,paid:!!q.paid}); delete r.montoVisto;
+  if(q.igual) r._igual=true;
+  if(q.confirmado) r.montoPedido=null; else if(q.montoPedido) r.montoPedido=q.montoPedido;
+  return r;
 }
 
 
@@ -2175,11 +2245,6 @@ class ErrorBoundary extends Component {
 }
 
 /* ═══ DEFAULTS (fallback si Sheets aún no tiene config) */
-var DEF_V = [
-  {id:"v1",name:"Jorge Mantenimiento",primerNombre:"Jorge",segundoNombre:"",primerApellido:"Mantenimiento",segundoApellido:"",empresa:"",tipo:"interno",categoria:"EPI Mantenimiento",email:"jorge@spacioam.com",password:"jorge123",phone:"",active:true,tarifaLimpieza:75,isAdmin:false},
-  {id:"v2",name:"Luis Electricidad",  primerNombre:"Luis", segundoNombre:"",primerApellido:"Electricidad", segundoApellido:"",empresa:"",tipo:"interno",categoria:"EPI Mantenimiento",email:"luis@spacioam.com", password:"luis123", phone:"",active:true,tarifaLimpieza:100,isAdmin:false},
-  {id:"v3",name:"María Limpieza",     primerNombre:"María",segundoNombre:"",primerApellido:"Limpieza",     segundoApellido:"",empresa:"",tipo:"interno",categoria:"EPI Limpieza",    email:"maria@spacioam.com",password:"maria123",phone:"",active:true,tarifaLimpieza:75,isAdmin:false},
-];
 var DEF_P = [
   {id:"p1",name:"Narama – Apto 725",cuartos:1,banos:1},
   {id:"p2",name:"Narama – Apto 801",cuartos:1,banos:1},
@@ -2227,7 +2292,7 @@ function App() {
   const [onbDone,  setOnbDone]  = useState(false);
   const onbVivo = useRef(null);   /* el primer ingreso sigue a la vista hasta que la hoja lo guarde */
   const [reps,     setReps]     = useState([]);
-  const [vendors,  setVendors]  = useState(DEF_V);
+  const [vendors,  setVendors]  = useState([]);
   const [props,    setProps]    = useState(DEF_P);
   const [pin,      setPin]      = useState("");
   const [company,  setCompany]  = useState({name:"Spacio AM S.A.",nit:"118287796"});
@@ -2251,6 +2316,7 @@ function App() {
   const [syncMsg,  setSyncMsg]  = useState("");
   const [sheetsOk, setSheetsOk] = useState(null);
   const [retryQ,   setRetryQ]   = useState([]);
+  const colaRef = useRef(function(){}); colaRef.current=RQ_ENVIAR=enviarCola;
   const [adelantos, setAdelantos] = useState([]);
   const [pagos, setPagos] = useState([]);
   /* Hasta que el historial no haya cargado de verdad, la generación automática de
@@ -2270,9 +2336,9 @@ function App() {
   const [swaps, setSwaps] = useState([]);
   const [formCfg, setFormCfg] = useState({});
   async function svReservas(v){ setReservas(v); saveConfigItem("reservas", v); }
-  async function svAusencias(v){ setAusencias(v); saveConfigItem("ausencias", v); }
-  async function svSwaps(v){ setSwaps(v); saveConfigItem("swaps", v); }
-  async function svFormCfg(v){ setFormCfg(v); FORM_CFG=v||{}; saveConfigItem("formcfg", v); }
+  async function svAusencias(v,o){ return cfg_guardar("ausencias", ausencias, v, setAusencias, o); }
+  async function svSwaps(v){ return cfg_guardar("swaps", swaps, v, setSwaps); }
+  async function svFormCfg(v){ var antes=formCfg; FORM_CFG=v||{}; var bien=await cfg_guardar("formcfg", antes, v, setFormCfg); if(!bien&&FORM_CFG===v&&CFG_NO.formcfg&&CFG_NO.formcfg.dijo) FORM_CFG=CFG_VA.formcfg.base||{}; return bien; }
   const [notifPrefs, setNotifPrefs] = useState({});
   /* Reviews de huéspedes (calificación de limpieza importada de las plataformas) */
   const [reviews, setReviews] = useState([]);
@@ -2333,14 +2399,19 @@ function App() {
   }
   useEffect(function(){ cerrarPagos(); },[reps,pagos,vendors]);
   /* Preferencias de notificaciones — qué perfiles reciben cada tipo de correo. */
-  async function svNotifPrefs(v){ setNotifPrefs(v); NOTIF_PREFS=v; saveConfigItem("notifprefs", v); }
+  async function svNotifPrefs(v){ var antes=notifPrefs; NOTIF_PREFS=v; var bien=await cfg_guardar("notifprefs", antes, v, setNotifPrefs); if(!bien&&NOTIF_PREFS===v&&CFG_NO.notifprefs&&CFG_NO.notifprefs.dijo) NOTIF_PREFS=CFG_VA.notifprefs.base; return bien; }
 
-  const turnoCarga = useRef(0), cargarAlEntrar = useRef(null);
+  const turnoCarga = useRef(0), cargarAlEntrar = useRef(null), hayReportes = useRef(false);
+  const [avisoEntrar, setAvisoEntrar] = useState(false);   /* este dispositivo tenía una sesión de antes: se le explica cómo seguir */
   useEffect(function(){
     /* Restore session from localStorage */
+    /* Sin una sesión de Spacio AM no se pide nada al servidor: se muestra la entrada. Sin internet (sa-sesion.js no llegó)
+       sigue lo de siempre: la última sesión y las copias del teléfono. */
+    var sinSesion = epiSinSesion();
     try {
       var saved = localStorage.getItem("sam_sess");
-      if (saved) {
+      if (sinSesion && (saved || localStorage.getItem("sam_c:v"))) { localStorage.removeItem("sam_sess"); limpiarCopias(true); setAvisoEntrar(true); }
+      else if (saved) {
         var ps = JSON.parse(saved);
         /* Only restore if session has a valid role */
         if (ps && (ps.role==="admin"||ps.role==="vendor")) setSess(ps);
@@ -2349,12 +2420,12 @@ function App() {
     } catch(e){ try{localStorage.removeItem("sam_sess");}catch(_){} }
     try { setRetryQ(rq_pending()); } catch(e){}
 
-    setSyncing(true); setSyncMsg("Conectando…");
+    if (!sinSesion) { setSyncing(true); setSyncMsg("Conectando…"); }
 
     /* Hard timeout: 30s — con la carga rápida esto casi nunca se dispara, pero
        si el Apps Script está en arranque en frío conviene dejar que los reintentos
        terminen antes de caer al respaldo local. */
-    var timeoutId = setTimeout(function(){
+    var timeoutId = sinSesion ? 0 : setTimeout(function(){
       console.warn("Sheets timeout — loading with localStorage fallback");
       VENDORS_SAFE = false;
       try {
@@ -2369,9 +2440,9 @@ function App() {
 
     var aplicarCarga = function(d, turno){
       clearTimeout(timeoutId);
-      if(!d.soloCfg) setReps(withAutoPagador(d.reports||[]));
+      if(!d.soloCfg){ setReps(withAutoPagador(d.reports||[])); hayReportes.current=true; }
       if((turno||0)<turnoCarga.current){ if(d.partial) setTimeout(segundaFase,1500); return; }   /* se pidió antes de entrar: lo de esta persona viene en la otra carga */
-      setVendors(nom_seed(d.vendors||DEF_V));
+      setVendors(nom_ficha(d.vendors||[], d.pagos));
       /* Conexión exitosa → permitir guardar usuarios SOLO si la lista se leyó completa
          (todos los shards). Si faltó algún shard, el candado queda en false para no
          re-guardar una lista incompleta y borrar usuarios que no se pudieron leer. */
@@ -2391,7 +2462,7 @@ function App() {
       if(d.rvIA && typeof d.rvIA==="object") setRvIA(d.rvIA);
       /* Adelantos: solo se usan (y se guardan) si llegaron de verdad. Si no llegaron,
          se conserva lo que haya y no se escribe nada en Sheets. */
-      var advC=adv_desdeCarga(d, d.vendors||DEF_V);
+      var advC=adv_desdeCarga(d, d.vendors||[]);
       if(advC){ setAdelantos(advC.list); if(advC.changed){ try{ adv_persist(advC.list); }catch(_){} } }
       else setAdelantos(function(prev){ return (prev&&prev.length)?prev:(adv_load()||[]); });
       /* Historial de pagos: combina lo del Sheet con cualquier comprobante local que aún no
@@ -2452,7 +2523,9 @@ function App() {
       var turno = n ? turnoCarga.current : ++turnoCarga.current;
       setPagosReady(false);
       VENDORS_SAFE = false;   /* hasta que llegue la lista de quien entró, no se guarda la que había */
-      loadAllData({soloCfg:true}).then(function(d){ aplicarCarga(d, turno); }).catch(function(){
+      if(!hayReportes.current&&!n){ setReady(false); setSyncing(true); setSyncMsg("Conectando…"); }   /* la primera carga de esta persona */
+      loadAllData({soloCfg:hayReportes.current}).then(function(d){ if(turno===turnoCarga.current) aplicarCarga(d, turno); }).catch(function(){
+        if(!hayReportes.current&&turno===turnoCarga.current){ setSheetsOk(false); setReady(true); setSyncing(false); }
         if((n||0)<6&&turno===turnoCarga.current) setTimeout(function(){ if(turno===turnoCarga.current) entrarCon((n||0)+1); }, 3000*((n||0)+1));
       });
     };
@@ -2464,7 +2537,8 @@ function App() {
         loadAllData().then(function(d){ aplicarCarga(d); }).catch(function(){ reintentarCarga(); });
       }, Math.min(60000, 5000 * Math.pow(1.6, intentosCarga - 1)));
     };
-    loadAllData().then(aplicarCarga).catch(function(e){
+    if (sinSesion) { setVendors([]); setReady(true); }
+    else loadAllData().then(function(d){ aplicarCarga(d); }).catch(function(e){
       clearTimeout(timeoutId);
       console.error("Load failed:",e);
       reintentarCarga();
@@ -2478,15 +2552,11 @@ function App() {
       setSheetsOk(false); setReady(true); setSyncing(false);
     });
 
-    /* Retry queue — every 45s */
+    /* La cola: al abrir, al volver la señal y cada 45 s */
+    var alVolver=function(){ colaRef.current(true); }, alAbrir=setTimeout(alVolver,4000);
+    window.addEventListener("online",alVolver);
     var retryInterval = setInterval(function(){
-      rq_process(function(r){
-        setReps(function(prev){
-          var i=prev.findIndex(function(x){return x.id===r.id;});
-          if(i>=0){var n=[...prev];n[i]=r;return n;}
-          return [r,...prev];
-        });
-      }).then(function(ch){if(ch)setRetryQ(rq_pending());}).catch(function(){});
+      colaRef.current(false);
     }, 45000);
 
     /* Recuperación automática de fotos — cada 10 min, solo si hay reportes con fotos pendientes */
@@ -2496,7 +2566,7 @@ function App() {
       }
     }, 600000);
 
-    return function(){ clearTimeout(timeoutId); clearInterval(retryInterval); clearInterval(recInterval); };
+    return function(){ clearTimeout(timeoutId); clearTimeout(alAbrir); window.removeEventListener("online",alVolver); clearInterval(retryInterval); clearInterval(recInterval); };
   },[]);
 
   /* Contador de reportes con fotos pendientes (para la recuperación automática) */
@@ -2543,8 +2613,9 @@ function App() {
       }
     } catch(_){}
     setSyncing(true); setSyncMsg("Subiendo a Google Drive…");
+    var processed=null;
     try {
-      var processed = await saveReportFull(r);
+      processed = await saveReportFull(r);
       setReps(function(prev){
         var i=prev.findIndex(function(x){return x.id===r.id;});
         if(i>=0){var n=[...prev];n[i]=processed;return n;}
@@ -2558,30 +2629,57 @@ function App() {
       }
     } catch(e) {
       console.error("Upsert failed, adding to retry queue:", e);
-      rq_add(SubidaAdelantada.aplicar(r));   // con las fotos que ya subieron como enlace, el reporte sí cabe en la cola
+      if(e&&e.noQueda){ rep_noQuedo(e); throw e; }
+      /* con las fotos que ya subieron como enlace */
+      if(!(await rq_add(SubidaAdelantada.aplicar(r),reemplaza))) throw new Error("no se pudo enviar y este teléfono no tiene espacio para guardarlo. No cierres esta pantalla: libera espacio o busca señal, y envíalo otra vez.");
+      reemplaza=[];   /* el anterior se borra cuando este llegue a la hoja */
+      if(epiSinSesion()) try{ alert("Tu reporte quedó guardado en este teléfono. Se envía solo cuando vuelvas a entrar con tu cuenta."); }catch(_){}
       /* Still show locally so the user sees it */
       setReps(function(prev){
         var i=prev.findIndex(function(x){return x.id===r.id;});
         if(i>=0){var n=[...prev];n[i]=r;return n;}
         return [r,...prev];
       });
-      setRetryQ(rq_pending());
-    } finally { setSyncing(false); setSyncMsg(""); }
+    } finally { setRetryQ(rq_pending()); setSyncing(false); setSyncMsg(""); }
+    if(reemplaza.length&&processed) delete processed._igual;   /* el anterior se borra enseguida */
+    rep_avisaIgual(processed);
+    if(processed&&processed._fotosFuera) try{ alert("Tu reporte llegó, pero faltaron fotos y este teléfono no tiene espacio para guardarlas. Libera espacio y vuelve a enviarlas."); }catch(_){}
+    await borrarReemplazados(reemplaza);
+  }
+  async function borrarReemplazados(reemplaza) {
+    var quedan=[], porque="";
     for(var i=0;i<reemplaza.length;i++){
-      try{ await deleteReportById(reemplaza[i]); }catch(e){ console.error("No se pudo borrar el duplicado", reemplaza[i], e); }
+      try{ await deleteReportById(reemplaza[i]); }catch(e){ console.error("No se pudo borrar el duplicado", reemplaza[i], e); quedan.push(reemplaza[i]); porque=(e&&e.message)||""; }
+    }
+    if(quedan.length){
+      reemplaza=reemplaza.filter(function(id){ return quedan.indexOf(id)<0; });
+      try{ alert("Tu reporte nuevo se guardó, pero el anterior sigue en la lista. "+(/borr/i.test(porque)?porque:"Pídele a un administrador que lo borre.")); }catch(_){}
     }
     if(reemplaza.length){
       var fuera={}; reemplaza.forEach(function(id){ fuera[String(id)]=1; });
       setReps(function(p){ return p.filter(function(x){ return !fuera[String(x.id)]; }); });
     }
   }
+  /* Envía lo que está en la cola del teléfono. forzar: sin esperar el turno del siguiente intento. */
+  function enviarCola(forzar) {
+    return rq_process(function(r,reemplaza,id){
+      if(reemplaza.length) delete r._igual; else rep_avisaIgual(r);
+      setReps(function(prev){
+        var i=prev.findIndex(function(x){return String(x.id)===String(id);});
+        if(i>=0){var n=[...prev];n[i]=r;return n;}
+        return [r,...prev];
+      });
+      if(reemplaza.length) borrarReemplazados(reemplaza);
+    },forzar).catch(function(){}).then(function(){ setRetryQ(rq_pending()); });
+  }
   async function del(id) {
-    await deleteReportById(id);
+    try{ await deleteReportById(id); }
+    catch(e){ try{ alert("No se borró el reporte. "+(/borr/i.test((e&&e.message)||"")?e.message:"Revisa tu conexión e intenta de nuevo.")); }catch(_){} return; }
     setReps(function(p){return p.filter(function(r){return r.id!==id;});});
   }
   async function svV(v) {
     /* Candado anti-borrado: nunca sobrescribir usuarios si no cargamos la lista real
-       desde Sheets. Así un cambio hecho sin conexión (mostrando los 3 de respaldo) no
+       desde Sheets. Así un cambio hecho sin conexión no
        puede borrar a todos los técnicos del Sheet. */
     if (!VENDORS_SAFE) {
       try { alert("⚠ No se guardaron los cambios de usuarios.\n\nLa app todavía no cargó la lista real de usuarios desde Google Sheets (puede estar sin conexión o cargando). Para proteger tus técnicos de borrarse, no se guarda nada hasta que la conexión muestre “● SHEETS” en verde.\n\nRecarga la página hasta ver “● SHEETS” y vuelve a intentar."); } catch(_){}
@@ -2591,20 +2689,21 @@ function App() {
     setVendors(v);
     var rv=await saveConfigItem("vendors",v);
     if(v_quedoFuera(antes,v,rv)){ rv=false; VENDORS_NO=V_FUERA; }
-    if(rv!==false) return true;   /* true solo si quedó en la hoja */
+    if(rv!==false){ NOM_FALTA={}; return true; }   /* true solo si quedó en la hoja */
     if(VENDORS_NO){ setVendors(function(x){ return x===v?antes:x; }); try{ alert(VENDORS_NO); }catch(_){} }
     return false;
   }
-  async function svP(v) { setProps(v);   saveConfigItem("props",v); }
-  async function svPin(v) { setPin(v);     saveConfigItem("pin",v); }
-  async function svCo(v)  { setCompany(v); saveConfigItem("company",v); }
-  async function svExtCats(v)   { setExtCats(v);   saveConfigItem("extcats",v); }
+  async function svP(v,o) { return cfg_guardar("props", props, v, setProps, o); }
+  async function svPin(v) { return cfg_guardar("pin", pin, v, setPin); }
+  async function svCo(v)  { return cfg_guardar("company", company, v, setCompany); }
+  async function svExtCats(v)   { return cfg_guardar("extcats", extCats, v, setExtCats); }
   /* `motivo` es lo que va a leer una persona dentro de tres días en el historial.
      Cuesta una cadena de texto y ahorra tener que restaurar para averiguar qué
      pasó, así que todo lo que llama aquí lo manda. */
-  async function svSchedules(v, motivo) {
-    var prev=schedules;
-    setSchedules(v);
+  /* o.confirmar: la pantalla cambia solo cuando el servidor dijo que quedó. Devuelve si quedó. */
+  async function svSchedules(v, motivo, o) {
+    var prev=schedules, espera=!!(o&&o.confirmar);
+    if(!espera) setSchedules(v);
     /* El historial se calcula sobre el estado anterior, así que se registra antes
        de que el guardado pueda fallar: si la ruta no se guarda, la versión que
        queda apuntada es la misma que sigue en pantalla. */
@@ -2644,18 +2743,19 @@ function App() {
         setSchedErr("Se guardaron "+n+" de "+(v||[]).length+" limpiezas en Google Sheets. Recarga y vuelve a intentar antes de notificar al equipo.");
         return false;
       }
-      setSchedErr("");
+      setSchedErr(""); if(espera) setSchedules(v);
       return true;
     }catch(e){
-      setSchedErr("No se pudo guardar la programación en Google Sheets ("+((e&&e.message)||"sin conexión")+"). Lo que ves está solo en este dispositivo: no lo notifiques todavía.");
+      var no=cfg_motivo(e); if(espera){ cfg_avisar(no.dijo&&/^Eso lo cambia/.test(no.motivo)&&o.siNo||no.motivo, "schedules"); return false; }
+      setSchedErr("No se pudo guardar la programación en Google Sheets. "+no.motivo+" Lo que ves está solo en este dispositivo: no lo notifiques todavía.");
       return false;
     }
   }
-  async function svCodigos(v) { setCodigos(v); saveConfigItem("codigos",v); }
-  async function svHospUrlDay(v)  { setHospUrlDay(v);  saveConfigItem("hospurlday",v); }
+  async function svCodigos(v) { return cfg_guardar("codigos", codigos, v, setCodigos); }
+  async function svHospUrlDay(v)  { return cfg_guardar("hospurlday", hospUrlDay, v, setHospUrlDay); }
   /* Preset Hospitable URLs already configured */
-  async function svHospUrlWeek(v) { setHospUrlWeek(v); saveConfigItem("hospurlweek",v); }
-  async function svFeedback(v)  { setFeedback(v);  saveConfigItem("feedback",v); }
+  async function svHospUrlWeek(v) { return cfg_guardar("hospurlweek", hospUrlWeek, v, setHospUrlWeek); }
+  async function svFeedback(v)  { return cfg_guardar("feedback", feedback, v, setFeedback); }
 
   async function refresh() {
     setSyncing(true); setSyncMsg("Actualizando…");
@@ -2681,7 +2781,7 @@ function App() {
       if(d.hospurlweek) setHospUrlWeek(d.hospurlweek||"");
       if(d.feedback)  setFeedback(d.feedback);
       /* Si al abrir no llegaron los adelantos, refrescar es la segunda oportunidad. */
-      if(!ADV_LEIDOS){ var advR=adv_desdeCarga(d, d.vendors||DEF_V); if(advR){ setAdelantos(advR.list); if(advR.changed){ try{ adv_persist(advR.list); }catch(_){} } } }
+      if(!ADV_LEIDOS){ var advR=adv_desdeCarga(d, d.vendors||[]); if(advR){ setAdelantos(advR.list); if(advR.changed){ try{ adv_persist(advR.list); }catch(_){} } } }
       setSheetsOk(true);
     } catch(e) { setSheetsOk(false); }
     finally { setSyncing(false); setSyncMsg(""); }
@@ -2696,6 +2796,7 @@ function App() {
     }
     try { localStorage.setItem("sam_sess",JSON.stringify(sess_copia(s))); } catch(e){}
     setSess(s);
+    setTimeout(function(){ colaRef.current(true); },1500);   /* lo que esperaba a que entrara */
   }
   /* Cerrar sesión también borra la sesión firmada compartida (cookie de .spacioam.com). Antes solo se borraba
      la de Epi: al volver al login, la sesión única la encontraba y volvía a entrar sola — parecía que el botón
@@ -2705,7 +2806,8 @@ function App() {
     try { localStorage.removeItem("sam_sess"); } catch(e){}
     limpiarCopias(true);
     PG_PAGA=false; setPagos([]); setAdelantos([]); setRegSol([]); setNomAjustes([]); parte_vio("nomAjustes", [], true); parte_vio("regSol", [], true); setPagosReady(false); ADV_LEIDOS=false; PG_SEEN_MAX=0; PG_IDS={}; VENDORS_SAFE=false;
-    setVendors(function(l){ return (l||[]).map(function(v){ return Object.assign(v_copia(v),{_r:1}); }); });
+    setVendors([]); setReps([]); setSchedules([]); setSchedVers({}); setCodigos({}); setReservas([]); setAusencias([]); setSwaps([]); setFeedback([]); setReviews([]); setRvCasos([]); setRvIA({});
+    hayReportes.current=false; setAvisoEntrar(false); setSheetsOk(null);
     try { SubidaAdelantada.borrar(); RutaCopia.limpiar(""); } catch(e){}
     try { if(window.SASesion&&window.SASesion.borrar) window.SASesion.borrar(); } catch(e){}
     try { if(window.SAAuth&&window.SAAuth.clearSession) window.SAAuth.clearSession(); } catch(e){}
@@ -2729,7 +2831,7 @@ function App() {
   if (!ready) {
     inner = <Loader/>;
   } else if (!sess) {
-    inner = <Login vendors={vendors} adminPin={pin} onLogin={login} sheetsOk={sheetsOk}/>;
+    inner = <Login vendors={vendors} onLogin={login} sheetsOk={sheetsOk} aviso={avisoEntrar} cola={retryQ.length}/>;
   } else if (vcV && sess.role==="admin") {
     var vcSched = (schedules||[]).filter(function(s){ return schedMatchesVendor(s, vcV); });
     inner = (<>
@@ -2751,7 +2853,7 @@ function App() {
     var needsOnb = isEpiLimpieza(freshV) && (!freshV.notifSetupDone || onbVivo.current===freshV.id) && !onbDone;
     if(needsOnb) onbVivo.current=freshV.id;
     try{ if(localStorage.getItem("epi_onboard_done_"+freshV.id)) needsOnb=false; }catch(_){}
-    inner = (<><VendorApp vendor={freshV} allVendors={vendors} allReps={reps} reps={reps.filter(function(r){return repMatchesVendor(r,freshV);})} props={props} company={company} schedules={misSchedules} codigos={codigos} ausencias={ausencias} onSvAusencias={svAusencias} swaps={swaps} onSvSwaps={svSwaps} allSchedules={schedules} onSvSchedules={svSchedules} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} onSubmit={upsert} onUpdate={upsert} onSvV={svV} onSvFeedback={function(fb){ svFeedback((feedback||[]).concat([fb])); }} onLogout={logout} reviews={reviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} reservas={reservas}/>{needsOnb&&<OnboardModal vendor={freshV} allVendors={vendors} onSvV={svV} onClose={function(){setOnbDone(true);}}/>}</>);
+    inner = (<>{retryQ.length>0&&<RetryBanner retryQ={retryQ} setRetryQ={setRetryQ}/>}<VendorApp vendor={freshV} allVendors={vendors} allReps={reps} reps={reps.filter(function(r){return repMatchesVendor(r,freshV);})} props={props} company={company} schedules={misSchedules} codigos={codigos} ausencias={ausencias} onSvAusencias={svAusencias} swaps={swaps} onSvSwaps={svSwaps} allSchedules={schedules} onSvSchedules={svSchedules} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} onSubmit={upsert} onUpdate={upsert} onSvV={svV} onSvFeedback={function(fb){ svFeedback((feedback||[]).concat([fb])); }} onLogout={logout} reviews={reviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} reservas={reservas}/>{needsOnb&&<OnboardModal vendor={freshV} allVendors={vendors} onSvV={svV} onClose={function(){setOnbDone(true);}}/>}</>);
   } else {
     inner = <AdminApp pagosReady={pagosReady} reservas={reservas} onSvReservas={svReservas} ausencias={ausencias} onSvAusencias={svAusencias} formCfg={formCfg} onSvFormCfg={svFormCfg} regSol={regSol} onSvRegSol={svRegSol} nomAjustes={nomAjustes} onSvNomAjustes={svNomAjustes} reviews={reviews} onSvReviews={svReviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} onSvRvIA={svRvIA} reps={reps} vendors={vendors} props={props} adminPin={pin} company={company} extCats={extCats} schedules={schedules} schedVers={schedVers} codigos={codigos} onSvCodigos={svCodigos} schedErr={schedErr} onVerComo={setVerComo} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} feedback={feedback} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} syncing={syncing} syncMsg={syncMsg} sheetsOk={sheetsOk} retryQ={retryQ} setRetryQ={setRetryQ} setReps={setReps} adminVendor={adminFresco} swaps={swaps} onSvSwaps={svSwaps} onUpsert={upsert} onDelete={del} onSvV={svV} onSvP={svP} onSvPin={svPin} onSvCo={svCo} onSvExtCats={svExtCats} onSvSchedules={svSchedules} onSvHospUrlDay={svHospUrlDay} onSvHospUrlWeek={svHospUrlWeek} onSvFeedback={svFeedback} onRefresh={refresh} onLogout={logout} notifPrefs={notifPrefs} onSvNotifPrefs={svNotifPrefs}/>;
   }
@@ -2885,13 +2987,16 @@ function OnboardModal({vendor, allVendors, onSvV, onClose}) {
   );
 }
 
-function Login({vendors, adminPin, onLogin, sheetsOk}) {
+/* ¿Este navegador no tiene sesión de Spacio AM? false también cuando no se sabe (sa-sesion.js no cargó: sin internet). */
+function epiSinSesion(){
+  if(IS_CLAUDE_SANDBOX||typeof window==="undefined"||!window.SASesion||!window.SASesion.leer) return false;
+  try{ return !window.SASesion.leer(); }catch(_){ return false; }
+}
+function epi_yaEntro(){ try{ localStorage.setItem("epi_cuenta","1"); }catch(_){} }
+function Login({vendors, onLogin, sheetsOk, aviso, cola}) {
   const [email,    setEmail]    = useState("");
   const [pass,     setPass]     = useState("");
   const [err,      setErr]      = useState("");
-  const [adminPin2,setAdminPin2]= useState("");
-  const [adminErr, setAdminErr] = useState("");
-  const [showAdmin,setShowAdmin]= useState(false);
   const [lang,     setLang]     = useState("es");
   const [busy,     setBusy]     = useState(false);
   /* Primer ingreso vía Control de usuarios: define contraseña inicial. */
@@ -2913,13 +3018,12 @@ function Login({vendors, adminPin, onLogin, sheetsOk}) {
   }
   /* Cierra sesión con perfil de Control de usuarios ya resuelto. */
   /* Sesión única desde el Hub: si hay sesión firmada (hub.spacioam.com/js/sa-sesion.js), se comprueba con el
-     login y se entra directo. Espera a que cargue la lista del equipo, porque finalizeSA la necesita. */
+     login y se entra directo. Si la lista del equipo aún no llegó, finalizeSA la pide. */
   var _ssoSt = React.useState(function(){ return !!(typeof window!=="undefined" && window.SASesion && window.SASesion.leer()); });
   var sso = _ssoSt[0], setSso = _ssoSt[1];
   var ssoHecho = React.useRef(false);
   React.useEffect(function(){
     if(!sso || ssoHecho.current) return;
-    if(!(vendors && vendors.length) && sheetsOk !== false) return;
     ssoHecho.current = true;
     // Entrada instantánea con el perfil de la sesión; la firma se comprueba en segundo plano.
     var r = window.SASesion.perfilRapido && window.SASesion.perfilRapido();
@@ -2948,12 +3052,17 @@ function Login({vendors, adminPin, onLogin, sheetsOk}) {
        lista del equipo no había cargado, el administrador quedaba fuera. */
     var ROLES_ADMIN = ["admin","administrador","principal","secundario","admin_principal","admin_secundario"];
     var isAdmin = ROLES_ADMIN.indexOf(epiRole)>=0||(v&&v.isAdmin);
-    if(!v && !isAdmin && !yaReintento){
+    if(!v && !yaReintento){   /* sin sesión no se había pedido nada: la lista se lee ahora, ya con la suya */
       setBusy(true); setErr(L("Buscando tu perfil en el equipo…","Looking up your team profile…"));
       apiCall("getConfig",{slim:1},{timeout:60000,tries:2}).then(function(cfg){
         var lista = (cfg && vendorsMerge(cfg).list) || [];
         if(lista.length) equipoExtra.current = lista;
-      }).catch(function(){}).then(function(){ setBusy(false); setErr(""); finalizeSA(profile, mail, true); });
+        return true;
+      }).catch(function(){ return false; }).then(function(leyo){
+        setBusy(false); setErr("");
+        if(!leyo&&!isAdmin){ setErr(L("No pudimos leer la lista del equipo. Revisa tu internet y vuelve a tocar «Entrar».","We couldn't read the team list. Check your internet and tap “Enter” again.")); return; }
+        finalizeSA(profile, mail, true);
+      });
       return;
     }
     if(v){
@@ -2966,64 +3075,60 @@ function Login({vendors, adminPin, onLogin, sheetsOk}) {
     }
   }
   function global_SAAuth(){ return (typeof window!=="undefined" && window.SAAuth) ? window.SAAuth : null; }
-  /* Respaldo (sin conexión al Control de usuarios): la contraseña de Epi la comprueba el servidor (loginEpi).
-     El navegador ya no recibe contraseñas: solo sabe si entró, quién es y su rol. */
+  /* Una sola forma de entrar: la cuenta de Spacio AM. Quien aún usa su contraseña anterior de Epi (la comprueba el servidor,
+     loginEpi) crea aquí mismo la de su cuenta y entra con ella. */
   function claveDebil(x){ x=String(x||"").toLowerCase(); return /^(\d)\1*$/.test(x) || /^(0?123456789?0?|12345678|87654321|password|contrase(n|ñ)a|qwerty\w*|spacio\s*am\d*|spacioam\d*|epi\d*)$/.test(x); }
   function epiServidor(){
     return apiCall("loginEpi",{email:email.trim(), clave:pass},{tries:2,timeout:30000})
       .then(function(d){ return (d&&d.ok&&d.vendor)?d:null; })
       .catch(function(){ return null; });
   }
-  function entrarEpi(d){
-    var v=Object.assign({},d.vendor); delete v.password;
-    onLogin({role:d.role==="admin"||v.isAdmin?"admin":"vendor",vendor:v});
-  }
-  /* Intenta entrar con la contraseña de Epi; si no, muestra el error. */
-  function loginLocal(msg,red){
-    return epiServidor().then(function(d){
-      setBusy(false);
-      if(d){ entrarEpi(d); return true; }
-      setErr(msg||L("Correo o contraseña incorrectos.","Wrong email or password."));
-      if(!red) sacudir(rEmail,rPass);
-      return false;
-    });
-  }
-
   function loginUser() {
     if(busy) return;
     setErr("");
     var SA=global_SAAuth();
     setBusy(true);
-    if(!SA){ loginLocal(); return; }
-    SA.login(email.trim(), pass).then(function(res){
-      res=res||{};
-      /* El backend pide definir la contraseña inicial. */
-      if(res.needsInitialPassword||res.initial||res.mustSetPassword||res.code==="INITIAL"||res.reason==="initial"){
-        setInitEmail(email.trim()); setBusy(false); return;
-      }
-      if(res.ok){
-        var profile=res.profile||res.user||res.data||res;
-        setBusy(false); finalizeSA(profile, email.trim()); return;
-      }
-      /* Su cuenta unificada aún no tiene contraseña y la de Epi es correcta: se le pide crear una contraseña
-         nueva y segura (las iniciales 1234 / spacioam no sirven). Puede dejarlo para después y entra igual. */
-      if(res.error==="needs_password"||res.error==="bad_pass"||res.error==="no_user"){
-        epiServidor().then(function(d){
-          setBusy(false);
-          if(d){ setDesdeLocal(true); setNp1(""); setNp2(""); setInitEmail(email.trim()); return; }
-          /* Código temporal de reinicio (o cuenta sin contraseña): el login unificado pide crear una nueva. */
-          if(res.error==="needs_password"){ setDesdeLocal(false); setNp1(""); setNp2(""); setInitEmail(email.trim()); return; }
-          setErr((res.error&&res.message)||L("Correo o contraseña incorrectos.","Wrong email or password."));
-          sacudir(rEmail,rPass);
-        });
-        return;
-      }
-      if(res.error==="reset_expired"){ setBusy(false); setErr(L("El código temporal venció. Pide uno nuevo al administrador.","The temporary code expired. Ask the admin for a new one.")); sacudir(rPass); return; }
-      /* Falló el servicio: intenta con la contraseña de Epi (la revisa el servidor) antes de dar error. */
-      loginLocal((res.error&&res.message)||L("Correo o contraseña incorrectos.","Wrong email or password."));
-    }).catch(function(){
-      loginLocal(L("No se pudo conectar. Revisa tu internet e intenta de nuevo.","Couldn't connect. Check your internet and try again."),true);
-    });
+    var sinRed=L("No pudimos conectar con tu cuenta de Spacio AM. Revisa tu internet e intenta de nuevo.","We couldn't reach your Spacio AM account. Check your internet and try again.");
+    if(!SA){ setBusy(false); setErr(sinRed); return; }
+    /* Quien todavía usa su contraseña anterior de Epi: se le pregunta primero al servidor de Epi, y así esa contraseña no gasta
+       los intentos de su cuenta. En un teléfono donde ya entró con la cuenta no hace falta (epi_cuenta). */
+    var yaEntro=false; try{ yaEntro=localStorage.getItem("epi_cuenta")==="1"; }catch(_){}
+    var pregunto=yaEntro?Promise.resolve(undefined):Promise.race([epiServidor(), new Promise(function(ok){ setTimeout(function(){ ok(undefined); },8000); })]);
+    /* La cuenta es el correo: quien escribió su usuario sin arroba sigue con el correo de su ficha. */
+    function correoDe(d){ return (d&&d.vendor&&String(d.vendor.email||"").trim())||email.trim(); }
+    function crea(correo, conEpi){ setBusy(false); setDesdeLocal(conEpi); setNp1(""); setNp2(""); setInitEmail(correo); }
+    function entra(correo, d0){
+      return SA.login(correo, pass).then(function(res){
+        res=res||{};
+        /* El backend pide definir la contraseña inicial. */
+        if(res.needsInitialPassword||res.initial||res.mustSetPassword||res.code==="INITIAL"||res.reason==="initial"){ crea(correo,false); return; }
+        if(res.ok){
+          var profile=res.profile||res.user||res.data||res;
+          epi_yaEntro(); setBusy(false); finalizeSA(profile, correo); return;
+        }
+        /* Su cuenta unificada aún no tiene contraseña y la de Epi es correcta: se le pide crear una contraseña
+           nueva y segura (las iniciales 1234 / spacioam no sirven) y entra con ella. */
+        if(res.error==="needs_password"||res.error==="bad_pass"||res.error==="no_user"){
+          return (d0===undefined?epiServidor():Promise.resolve(d0)).then(function(d){
+            var otroCorreo=!!d&&correoDe(d).toLowerCase()!==correo.toLowerCase();
+            if(d&&d.otra===false&&res.error==="no_user"&&otroCorreo) return entra(correoDe(d), d);
+            /* sin cuenta con ese correo no hay contraseña que crear: lo resuelve el administrador */
+            if(d&&d.otra===false&&res.error==="no_user"){ setBusy(false); setErr(L("Tu correo todavía no tiene cuenta de Spacio AM. Pídele al administrador que la cree.","Your email doesn't have a Spacio AM account yet. Ask the admin to create it.")); return; }
+            if(d){ crea(correoDe(d),true); return; }
+            /* Código temporal de reinicio (o cuenta sin contraseña): el login unificado pide crear una nueva. */
+            if(res.error==="needs_password"){ crea(correo,false); return; }
+            setBusy(false); setErr((res.error&&res.message)||L("Correo o contraseña incorrectos.","Wrong email or password."));
+            sacudir(rEmail,rPass);
+          });
+        }
+        if(res.error==="reset_expired"){ setBusy(false); setErr(L("El código temporal venció. Pide uno nuevo al administrador.","The temporary code expired. Ask the admin for a new one.")); sacudir(rPass); return; }
+        setBusy(false); setErr((res.error&&res.message)||sinRed);
+      });
+    }
+    pregunto.then(function(d0){
+      if(d0&&d0.otra===true){ crea(correoDe(d0),true); return; }
+      return entra(correoDe(d0), d0);
+    }).catch(function(){ setBusy(false); setErr(sinRed); });
   }
   /* Guarda la contraseña inicial en el Control de usuarios y entra. */
   function submitInitial(){
@@ -3043,22 +3148,11 @@ function Login({vendors, adminPin, onLogin, sheetsOk}) {
       /* Ya con contraseña, entra directo. */
       SA.login(initEmail, np1).then(function(r2){
         r2=r2||{}; setBusy(false);
-        if(r2.ok){ var profile=r2.profile||r2.user||r2.data||r2; setInitEmail(""); setNp1(""); setNp2(""); finalizeSA(profile, initEmail); }
+        if(r2.ok){ epi_yaEntro(); var profile=r2.profile||r2.user||r2.data||r2; setInitEmail(""); setNp1(""); setNp2(""); finalizeSA(profile, initEmail); }
         else setErr((r2.error&&r2.message)||L("Contraseña guardada. Intenta iniciar sesión.","Password saved. Try signing in."));
       }).catch(function(){ setBusy(false); setInitEmail(""); setErr(L("Contraseña guardada. Intenta iniciar sesión.","Password saved. Try signing in.")); });
     }).catch(function(){ setBusy(false); setErr(L("No se pudo conectar.","Couldn't connect.")); });
   }
-  /* El PIN de administrador lo comprueba el servidor (loginAdminEpi); el navegador ya no lo conoce. */
-  function loginAdmin() {
-    if(busy) return;
-    setBusy(true);
-    apiCall("loginAdminEpi",{clave:adminPin2},{tries:2,timeout:30000}).then(function(d){
-      setBusy(false);
-      if(d&&d.ok) onLogin({role:"admin"});
-      else setAdminErr(d&&d.error==="too_many"?"Demasiados intentos. Espera 15 minutos.":"Contraseña incorrecta.");
-    }).catch(function(){ setBusy(false); setAdminErr("No se pudo conectar. Intenta de nuevo."); });
-  }
-
   if (sso) return (
     <div style={{minHeight:"100dvh",display:"grid",placeItems:"center",background:C.alabaster,fontFamily:"Montserrat,sans-serif",fontSize:11,letterSpacing:".28em",textTransform:"uppercase",color:C.earth}}>Spacio AM</div>
   );
@@ -3106,34 +3200,21 @@ function Login({vendors, adminPin, onLogin, sheetsOk}) {
                 <LoginField label={L("Confirma la contraseña","Confirm password")} type="password" value={np2} onChange={function(v){setNp2(v);setErr("");}} ph="••••••••" err={!!err} onEnter={submitInitial} campoRef={rNp2}/>
                 {err&&<div style={{display:"flex",alignItems:"center",gap:7,fontSize:12,color:C.red,marginTop:-4}}>⚠ {err}</div>}
                 <LoginBtn onClick={submitInitial} dis={busy||!np1||!np2}>{busy?L("Guardando…","Saving…"):L("Crear y entrar","Create and enter")}</LoginBtn>
-                {desdeLocal
-                  ? <button onClick={function(){setInitEmail("");setNp1("");setNp2("");setErr("");setDesdeLocal(false);setBusy(true);loginLocal();}} style={{background:"none",border:"none",color:C.earth,fontSize:12,cursor:"pointer",letterSpacing:".04em"}}>{L("Ahora no, entrar igual","Not now, sign in anyway")}</button>
-                  : <button onClick={function(){setInitEmail("");setNp1("");setNp2("");setErr("");}} style={{background:"none",border:"none",color:C.earth,fontSize:12,cursor:"pointer",letterSpacing:".04em"}}>← {L("Volver","Back")}</button>}
+                <button onClick={function(){setInitEmail("");setNp1("");setNp2("");setErr("");setDesdeLocal(false);}} style={{background:"none",border:"none",color:C.earth,fontSize:12,cursor:"pointer",letterSpacing:".04em"}}>← {L("Volver","Back")}</button>
               </div>
             </>
-          ):!showAdmin?(
+          ):(
             <>
               <div style={{fontFamily:"Montserrat,sans-serif",fontSize:11,fontWeight:500,letterSpacing:".32em",textTransform:"uppercase",color:C.earth,marginBottom:14}}>{L("Portal EPI","EPI portal")}</div>
               <h1 style={{fontFamily:"'Valky','Cormorant Garamond',serif",fontWeight:400,fontSize:38,letterSpacing:"-.01em",lineHeight:1.08,color:C.black,margin:0}}>{L("Bienvenido de vuelta.","Welcome back.")}</h1>
-              <p style={{fontFamily:"Montserrat,sans-serif",fontSize:13.5,letterSpacing:".04em",lineHeight:1.7,color:C.earth,margin:"12px 0 30px"}}>{L("Accede para ver tus trabajos.","Sign in to see your jobs.")}</p>
+              <p style={{fontFamily:"Montserrat,sans-serif",fontSize:13.5,letterSpacing:".04em",lineHeight:1.7,color:C.earth,margin:"12px 0 30px"}}>{aviso?L("Para seguir, entra con el correo y la contraseña de tu cuenta de Spacio AM, la misma del Hub. Si aún usas tu contraseña de Epi, escríbela y te pediremos crear una nueva.","To continue, sign in with your Spacio AM account, the same one as the Hub. If you still use your Epi password, type it and we will ask you to create a new one."):L("Accede para ver tus trabajos.","Sign in to see your jobs.")}</p>
+              {cola>0&&<div role="status" style={{background:"#FEF0EC",borderRadius:12,padding:"12px 14px",margin:"-14px 0 24px",fontSize:12.5,color:C.black,lineHeight:1.6}}>{cola===1?L("Tienes 1 trabajo guardado en este teléfono. Se envía solo al entrar.","You have 1 job saved on this phone. It sends itself when you sign in."):L("Tienes "+cola+" trabajos guardados en este teléfono. Se envían solos al entrar.","You have "+cola+" jobs saved on this phone. They send themselves when you sign in.")}</div>}
               <div style={{display:"flex",flexDirection:"column",gap:18}}>
                 <LoginField label={L("Correo electrónico","Email")} type="email" value={email} onChange={function(v){setEmail(v);setErr("");}} ph={L("tu@correo.com","you@email.com")} err={!!err} onEnter={loginUser} autoFocus campoRef={rEmail}/>
                 <LoginField label={L("Contraseña","Password")} type="password" value={pass} onChange={function(v){setPass(v);setErr("");}} ph={L("tu contraseña","your password")} err={!!err} onEnter={loginUser} campoRef={rPass}/>
                 {err&&<div style={{display:"flex",alignItems:"center",gap:7,fontSize:12,color:C.red,marginTop:-4}}>⚠ {err}</div>}
                 <div style={{fontFamily:"Montserrat,sans-serif",fontSize:11.5,letterSpacing:".04em",color:C.earth,marginTop:2}}>{L("¿Olvidaste tu contraseña?","Forgot your password?")}</div>
                 <LoginBtn onClick={loginUser} dis={busy||!email||!pass}>{busy?L("Entrando…","Signing in…"):L("Entrar","Enter")}</LoginBtn>
-              </div>
-            </>
-          ):(
-            <>
-              <div style={{fontSize:10,fontWeight:700,letterSpacing:".26em",textTransform:"uppercase",color:C.earth,marginBottom:14,display:"flex",alignItems:"center",gap:7}}><span style={{width:6,height:6,borderRadius:999,background:C.attention,flexShrink:0,display:"inline-block"}}/>Acceso administrador</div>
-              <h1 style={{fontFamily:"'Valky','Cormorant Garamond',serif",fontWeight:400,fontSize:34,letterSpacing:"-.01em",lineHeight:1.1,color:C.black,margin:0}}>Panel de administración</h1>
-              <p style={{fontSize:13,letterSpacing:".03em",lineHeight:1.7,color:C.earth,margin:"12px 0 28px"}}>Ingresa la contraseña de administrador para acceder al panel completo.</p>
-              <div style={{display:"flex",flexDirection:"column",gap:18}}>
-                <LoginField label="Contraseña de administrador" type="password" value={adminPin2} onChange={function(v){setAdminPin2(v);setAdminErr("");}} ph="••••••••" err={!!adminErr} onEnter={loginAdmin} autoFocus/>
-                {adminErr&&<div style={{display:"flex",alignItems:"center",gap:7,fontSize:12,color:C.red,marginTop:-4}}>⚠ {adminErr}</div>}
-                <LoginBtn onClick={loginAdmin} dis={!adminPin2}>Ingresar como admin</LoginBtn>
-                <button onClick={function(){setShowAdmin(false);setAdminErr("");}} style={{background:"none",border:"none",color:C.earth,fontSize:12,cursor:"pointer",letterSpacing:".04em"}}>← Volver al ingreso normal</button>
               </div>
             </>
           )}
@@ -3380,7 +3461,7 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
       huboFuturo=true;
     });
     if(huboFuturo && sched.length) onSvSchedules&&onSvSchedules(sched);
-    onSvAusencias&&onSvAusencias(ausNext);
+    onSvAusencias&&onSvAusencias(ausNext,{queda:true});   /* si no quedó, no se devuelve: este paso se volvería a correr */
     /* Avisos: una vez por técnico+fecha, solo su ruta nueva. */
     var vistos={};
     toNotify.forEach(function(t){
@@ -3460,6 +3541,12 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
     if(!desde||!hasta){ alert("Para pagar en lote primero elige el rango de fechas (desde y hasta) en «Rango de fechas».\n\nNo se pagó nada."); return; }
     var hoyLote=SCHED.hoyGT();
     var lista=(repsToMark||[]).filter(function(r){ return r&&!r.paid&&!PAGANDO[String(r.id)]; });
+    /* Los que tienen el monto por confirmar no se pagan en lote: se dice cuántos quedan fuera y por cuánto. */
+    var porConf=lista.filter(function(r){ return r.montoPedido; }), avisoConf="";
+    if(porConf.length){
+      lista=lista.filter(function(r){ return !r.montoPedido; });
+      avisoConf=porConf.length+" trabajo"+(porConf.length===1?"":"s")+" por "+pgMoney(porConf.reduce(function(s,r){ return s+pgEffTotal(r,vendors,props); },0))+" con el monto por confirmar";
+    }
     /* Dos trabajos con el mismo número en Reportes: se paga uno, el otro se dice. */
     var nums={}, mismos=0; lista=lista.filter(function(r){ var k=String(r.id); if(nums[k]){ mismos++; return false; } nums[k]=1; return true; });
     var sinFecha=lista.filter(function(r){ return !/^\d{4}-\d{2}-\d{2}/.test(String(r.fecha||"")); });
@@ -3472,7 +3559,7 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
         +"\n\nAjusta el rango (no puede pasar de hoy) y vuelve a intentarlo.");
       return;
     }
-    if(!lista.length) return;
+    if(!lista.length){ if(avisoConf) alert("No se pagó nada: queda"+(porConf.length===1?"":"n")+" "+avisoConf+". Ábrelo"+(porConf.length===1?"":"s")+" y confirma cada monto primero."); return; }
     /* Los que ya están en un comprobante quedan como pagados con ese mismo: no se hace otro. */
     var hist=pagos||[], enHoja=function(r){ var p=pgComprobanteDe(hist,r.id); return p&&PG_IDS[String(p.id)]; };
     if(lista.some(enHoja)){ hist=await ocupados(lista.map(function(r){ return String(r.id); }), function(){ return pgReleer(hist); }); if(!hist){ alert(NO_LEYO); return; } }
@@ -3496,6 +3583,7 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
       +"· Personas: "+nPers+" (sale un comprobante para cada una y se le avisa por correo)\n"
       +"· Total: "+pgMoney(totalLote)+" (antes del descuento de adelantos)\n"
       +"· Fechas: del "+fmtDate(desde)+" al "+fmtDate(hasta)+"\n"
+      +(avisoConf?"· Queda"+(porConf.length===1?"":"n")+" fuera: "+avisoConf+"\n":"")
       +(dicenYa?"· Además, "+dicenYa+"\n":"")
       +(mismos?"· "+(mismos===1?"Un trabajo tiene":mismos+" trabajos tienen")+" el mismo número que otro en Reportes: se paga uno solo. Revísalo"+(mismos===1?"":"s")+" en la hoja\n":"")
       +(sinLlegar.length?"· Se manda"+(sinLlegar.length===1?"":"n")+" otra vez "+sinLlegar.length+" comprobante"+(sinLlegar.length===1?"":"s")+" que no "+(sinLlegar.length===1?"había":"habían")+" llegado\n":"")+"\n"
@@ -3669,7 +3757,7 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
           <span style={{fontSize:12,color:C.earth}}>Los datos se guardan localmente. Se reintentará automáticamente.</span>
         </div>
       )}
-      {retryQ&&retryQ.length>0&&<RetryBanner retryQ={retryQ} setRetryQ={setRetryQ} reps={reps} setReps={setReps} onSyncing={function(b,m){}}/>}
+      {retryQ&&retryQ.length>0&&<RetryBanner retryQ={retryQ} setRetryQ={setRetryQ}/>}
       <ResponsiveHeader
         tab={tab} setTab={setTab}
         notis={notis}
@@ -4430,7 +4518,7 @@ function OpsDash({reps,props,vendors,reviews,rvCasos,rvIA,adelantos,onMarkPaidBa
         {fReps.filter(function(r){return !r.paid&&isPayable(r,vendors);}).length>0&&(
           <div style={{background:"#E8F2ED",borderRadius:8,padding:"10px 14px",marginBottom:12,display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
             <div style={{fontSize:12.5,color:C.green,fontWeight:600}}>
-              {fReps.filter(function(r){return !r.paid&&isPayable(r,vendors,props);}).length} trabajo{fReps.filter(function(r){return !r.paid;}).length!==1?"s":""} pendientes de pago{selGroup?" de "+selGroup.label:""}
+              {fReps.filter(function(r){return !r.paid&&isPayable(r,vendors,props);}).length} trabajo{fReps.filter(function(r){return !r.paid;}).length!==1?"s":""} pendientes de pago{selGroup?" de "+selGroup.label:""}{(function(){ var n=fReps.filter(function(r){return !r.paid&&r.montoPedido&&isPayable(r,vendors,props);}).length; return n?" · "+n+" con el monto por confirmar (no se paga"+(n===1?"":"n")+" en lote)":""; })()}
             </div>
             <button disabled={Object.keys(PAGANDO).length>0} onClick={function(){
               var toMark = fReps.filter(function(r){return !r.paid&&isPayable(r,vendors,props);});
@@ -4479,6 +4567,7 @@ function MobileJobList({reps,onSelect,onMarkPaid,vendors,props}) {
               <span style={{fontSize:16,fontWeight:600,color:C.black,lineHeight:1.25,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{r.propiedad}</span>
               <span style={{fontSize:17,fontWeight:700,color:danos?C.taupe:C.black,fontVariantNumeric:"tabular-nums",flexShrink:0}}>{danos?"—":(r.total?epiMoney(r.total):"—")}</span>
             </div>
+            <MontoPorConfirmar rep={r}/>
             <div style={{display:"flex",alignItems:"center",gap:10,justifyContent:"space-between"}}>
               <span style={{fontSize:12,color:C.earth,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
                 {tec}{r.pagadoPor&&!danos?<span style={{color:r.pagadoPor==="Spacio AM"?"#3B6691":"#B5573E"}}> · {r.pagadoPor==="Spacio AM"?"Spacio AM":"Dueño"}</span>:null}
@@ -4527,7 +4616,7 @@ function TableView({reps,total,visible,showAll,onToggleAll,onSelect,onMarkPaid,v
                 <div style={{fontSize:11,color:C.earth,marginTop:3}}>{(function(){var v=(vendors||[]).find(function(x){return repMatchesVendor(r,x);});return v?vendorDisplay(v):(r.reportadoPor||"—");})()}</div>
               </div>
               <div style={{fontSize:12,color:C.earth,paddingTop:2}}>{fmtDate(r.fecha)}</div>
-              <div style={{fontSize:13,color:C.black,lineHeight:1.55,paddingRight:12}}>{r.descripcion}</div>
+              <div style={{fontSize:13,color:C.black,lineHeight:1.55,paddingRight:12}}>{r.descripcion}{r.montoPedido&&<div style={{marginTop:5}}><MontoPorConfirmar rep={r}/></div>}</div>
               <QuickEditTotal rep={r} vendors={vendors} onSave={function(val){onMarkPaid(Object.assign({},r,{total:val}));}}/>
               <div onClick={function(e){e.stopPropagation();}} style={{display:"flex",flexDirection:"column",gap:5}}>
                 {isDanos(r.categoria) ? <span style={{padding:"4px 9px",borderRadius:"var(--sa-pill)",fontSize:9.5,fontWeight:700,letterSpacing:".08em",background:"#F0EDE8",color:C.earth,whiteSpace:"nowrap"}}>SEGUIMIENTO</span> : (r.total||autoTarifa(r.reportadoPor||"",vendors).tarifa) ? <button disabled={!!PAGANDO[String(r.id)]} onClick={function(e){e.stopPropagation();onMarkPaid(r.id,!r.paid);}} style={{padding:"5px 10px",borderRadius:"var(--sa-pill)",border:"none",fontSize:11,fontWeight:700,cursor:"pointer",background:r.paid?"#E8F2ED":"#F7E7E4",color:r.paid?C.green:C.red,whiteSpace:"nowrap"}}>{r.paid?"✓ Pagado":"● Pendiente"}</button> : <span style={{fontSize:12,color:C.gray}}>—</span>}
@@ -5428,7 +5517,7 @@ function AjusteForm({vendors,props,onSubmit,defaultVendor,onBack,myReps}) {
     if(esOtro&&!otroTxt.trim()) return;
     var titulo = esOtro ? otroTxt.trim() : trabajo;
     setBusy(true);
-    await onSubmit({
+    try{ await onSubmit({
       id:Date.now(), createdAt:Date.now(), categoria:"Ajuste",
       propiedad:prop, fecha:fecha, reportadoPor:defaultVendor||"",
       descripcion: coment ? titulo+" — "+coment : titulo,
@@ -5436,8 +5525,9 @@ function AjusteForm({vendors,props,onSubmit,defaultVendor,onBack,myReps}) {
       comentarios:coment, total:monto, paid:false, pagadoPor:"",
       fotoAntes:[], fotoDespues:[], factura:null,
       _reemplaza: dup.reemplaza
-    });
-    setBusy(false); setDone(true);
+    }); setDone(true); }
+    catch(e){ if(!(e&&e.noQueda)) try{ alert("Tu ajuste no se guardó: "+((e&&e.message)||"intenta de nuevo.")); }catch(_){} }
+    setBusy(false);
   }
 
   if(done) return <SuccessScreen msg="¡Ajuste registrado!" sub="El ajuste quedó registrado correctamente."/>;
@@ -5912,9 +6002,9 @@ function LimpiezaTradForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
         };
         try { await onSubmit(dmgRep); }
         catch(dmgErr) {
-          /* Nunca perder el reporte de daños: si falla, se encola y se reintenta solo */
-          console.error("Damage report failed, queued for retry:",dmgErr);
-          try{ rq_add(dmgRep); }catch(_){}
+          /* onSubmit ya lo pone en la cola; aquí solo llega si no cupo en el teléfono */
+          console.error("Damage report failed:",dmgErr);
+          try{ alert("Tu limpieza se guardó, pero el reporte de daños no: "+((dmgErr&&dmgErr.message)||"")+" Envíalo aparte en «Reporte de daños»."); }catch(_){}
         }
       }
       setDone(true);
@@ -7004,15 +7094,12 @@ function RegistroPublico({tipo, company}) {
     if(faltaEnPaso("quien")||faltaEnPaso("contacto")){ setErr("Faltan datos obligatorios en los pasos anteriores."); return; }
     setBusy(true); setErr("");
     try{
-      var d = await loadAllData();
-      var lista = Array.isArray(d.regSol) ? d.regSol.slice() : [];
-      var ya = lista.some(function(s){ return String(s.email||"").toLowerCase().trim()===f.email.toLowerCase().trim() && s.estado!=="rechazada"; });
-      if(ya){ setDone(true); setBusy(false); return; }
-      lista.unshift(Object.assign({}, f, {
+      /* Solo su solicitud: el servidor la agrega a las que ya hay (y no la repite si ese correo ya está). */
+      var mia=Object.assign({}, f, {
         id:"rs_"+Date.now()+"_"+Math.floor(Math.random()*1000),
         perfil:tipo, perfilLabel:cfg.corto, estado:"nueva", fecha:todayStr(), createdAt:Date.now()
-      }));
-      if(!(await saveConfigItem("regSol", lista))) throw new Error("sin guardar");
+      });
+      if(!(await saveConfigItem("regSol", [mia], {agregar:true}))) throw new Error("sin guardar");
       setDone(true);
     }catch(e){
       setErr("No pudimos enviar el formulario. Revisa tu conexión e inténtalo otra vez.");
@@ -8037,7 +8124,7 @@ function WifiFicha({dato, nombre, vendorEmail}){
         stickerRouter:true
       });
       setListo(true);
-    }catch(e){ setPaso("No se pudo enviar el reporte: "+(e.message||e)); }
+    }catch(e){ setPaso(e&&e.message==="session"?"Vuelve a entrar con tu cuenta y envíalo otra vez.":"No se pudo enviar el reporte: "+(e.message||e)); }
     setBusy(false);
   }
 
@@ -8311,7 +8398,7 @@ function PropsCfg({props,onSave}) {
     setHospBusy(true); setHospMsg(null);
     try{
       var d = await apiCall("syncListings");
-      if(d&&Array.isArray(d.props)) onSave(d.props);
+      if(d&&Array.isArray(d.props)&&(await onSave(d.props))===false) return;
       if(d&&Array.isArray(d.hospitable)){ setHospList(d.hospitable); try{localStorage.setItem("epi_hospList",JSON.stringify(d.hospitable));}catch(_){} }
       var a=(d&&d.added)||0, u=(d&&d.updated)||0;
       setHospMsg(a||u ? (a+" nuevas · "+u+" actualizadas desde Hospitable.") : "Todo al día — sin cambios desde Hospitable.");
@@ -8524,7 +8611,7 @@ function CompanyCfg({company,onSave}) {
   const [name, setName] = useState(company&&company.name?company.name:"");
   const [nit,  setNit]  = useState(company&&company.nit?company.nit:"");
   const [ok,   setOk]   = useState(false);
-  function save() { if(!name||!nit) return; onSave({name:name,nit:nit}); setOk(true); setTimeout(function(){setOk(false);},2500); }
+  async function save() { if(!name||!nit) return; if((await onSave({name:name,nit:nit}))===false) return; setOk(true); setTimeout(function(){setOk(false);},2500); }
   return (
     <Card title="Datos de la empresa (para facturas)">
       <div style={{display:"flex",flexDirection:"column",gap:14}}>
@@ -8542,23 +8629,21 @@ function CompanyCfg({company,onSave}) {
 /* Con qué papel ve el servidor a quien entró, preguntado al login en ese momento. */
 function MiPapelCfg() {
   const [est,setEst] = useState(null);
+  /* Cuántas personas ya entran con su cuenta (accesos.js): solo números. Sin un número claro se dice, nunca se toma por cero. */
+  function cuentasDe(c){ return c&&!c.error&&typeof c.faltan==="number"&&c.activos>0?c:{error:"No se pudo contar cuántas personas entran con su cuenta. Intenta de nuevo."}; }
   function ver(){
     setEst({va:true});
     apiCall("miPapel",{},{tries:1,timeout:30000}).then(function(d){
-      var si={ok:true,t:"El servidor te ve como administrador principal"+(d&&d.por==="ficha"?" (por tu ficha).":" (por Control de usuarios).")};
-      setEst(d&&d.principal ? Object.assign({},si,{cuentas:{va:true}})
+      setEst(d&&d.principal ? {ok:true,cuentas:cuentasDe(d.accesos),t:"El servidor te ve como administrador principal"+(d.por==="ficha"?" (por tu ficha).":" (por Control de usuarios)."), aviso:d.repetida?"En la hoja Config hay dos filas «"+d.repetida+"». Mientras estén las dos, la lista del equipo no se guarda. Se usa la primera: revisa que tenga a todos y borra la otra.":""}
         : {ok:false,t:"El servidor no te ve como administrador principal. Se cambia en el Hub, Control de usuarios, app Epi."});
-      /* Cuántas personas ya entran con su cuenta (accesos.js): solo números. Sin un número claro se dice, nunca se toma por cero. */
-      if(d&&d.principal) apiCall("cuentaAccesos",{},{tries:1,timeout:30000}).then(function(c){
-        setEst(Object.assign({},si,{cuentas:c&&!c.error&&typeof c.faltan==="number"&&c.activos>0?c:{error:"No se pudo contar cuántas personas entran con su cuenta. Intenta de nuevo."}}));
-      }).catch(function(){ setEst(Object.assign({},si,{cuentas:{error:"No se pudo contar cuántas personas entran con su cuenta. Intenta de nuevo."}})); });
     }).catch(function(e){ var m=/^Error: ([\s\S]+)/.exec(String(e&&e.message||"")); setEst({ok:false,t:m?m[1].replace(" No se guardó nada.","").replace(" y no se guardó nada",""):"No se pudo conectar. Intenta de nuevo."}); });
   }
   return (
     <Card title="Tu papel en Epi">
       <div style={{fontSize:12.5,color:C.earth,lineHeight:1.65,marginBottom:14}}>El servidor decide qué puede guardar cada quien. Aquí ves cómo te ve a ti.</div>
       {est&&est.t&&<div role="status" style={{padding:"10px 13px",borderRadius:9,fontSize:13,fontWeight:600,marginBottom:12,background:est.ok?"#E8F2ED":"#F7E7E4",color:est.ok?C.green:C.red,lineHeight:1.5}}>{est.t}</div>}
-      {est&&est.cuentas&&<div role="status" style={{padding:"10px 13px",borderRadius:9,fontSize:13,marginBottom:12,background:est.cuentas.faltan===0?"#E8F2ED":"#FEF0EC",color:C.black,lineHeight:1.6}}>{est.cuentas.va?"Contando cuántas personas entran con su cuenta…":est.cuentas.error?est.cuentas.error:est.cuentas.faltan===0?"Las "+est.cuentas.activos+" personas activas ya pueden entrar con su cuenta.":<><b>{est.cuentas.faltan} de {est.cuentas.activos} personas activas todavía no entran con su cuenta.</b><br/>Sin cuenta: {est.cuentas.sinCuenta} · Sin permiso de Epi: {est.cuentas.sinPermiso} · Suspendidas: {est.cuentas.suspendidos} · Solo con la contraseña anterior: {est.cuentas.sinClaveNueva}</>}</div>}
+      {est&&est.cuentas&&<div role="status" style={{padding:"10px 13px",borderRadius:9,fontSize:13,marginBottom:12,background:est.cuentas.faltan===0?"#E8F2ED":"#FEF0EC",color:C.black,lineHeight:1.6}}>{est.cuentas.error?est.cuentas.error:est.cuentas.faltan===0?"Las "+est.cuentas.activos+" personas activas ya pueden entrar con su cuenta.":<><b>{est.cuentas.faltan} de {est.cuentas.activos} personas activas todavía no entran con su cuenta.</b><br/>Sin cuenta: {est.cuentas.sinCuenta} · Sin permiso de Epi: {est.cuentas.sinPermiso} · Suspendidas: {est.cuentas.suspendidos} · Solo con la contraseña anterior: {est.cuentas.sinClaveNueva}</>}</div>}
+      {est&&est.aviso&&<div role="status" style={{padding:"10px 13px",borderRadius:9,fontSize:13,fontWeight:600,marginBottom:12,background:"#F7E7E4",color:C.red,lineHeight:1.5}}>{est.aviso}</div>}
       <BigBtn onClick={ver} dis={!!(est&&est.va)}>{est&&est.va?"Preguntando…":"Comprobar mi papel"}</BigBtn>
     </Card>
   );
@@ -8863,6 +8948,7 @@ function DetailModalView({rep,vendors,props,onClose,onMarkPaid,onDelete,onSave,o
 
   function saveEdit() {
     var updated = Object.assign({},rep,form);
+    if(rep.montoPedido&&String(form.total==null?"":form.total)!==String(initTotal==null?"":initTotal)) updated.montoVisto=true;   /* lo cambió a mano: queda confirmado */
     onSave(updated);
     setSaved(true);
     setEditing(false);
@@ -8897,6 +8983,13 @@ function DetailModalView({rep,vendors,props,onClose,onMarkPaid,onDelete,onSave,o
 
         <div style={{padding:scDM.mobile?"18px 16px 28px":"22px 24px",display:"flex",flexDirection:"column",gap:18}}>
 
+          {rep.montoPedido&&!editing&&(
+            <div role="status" style={{background:"#FEF0EC",borderRadius:12,padding:"14px 16px",display:"flex",flexDirection:"column",gap:10,fontSize:12.5,color:C.black,lineHeight:1.6}}>
+              <div><b>{rep.montoPedido.sinSesion?"Llegó sin sesión.":"Monto por confirmar."}</b> {rep.montoPedido.sinSesion?"No se sabe con qué cuenta se envió: revisa que sea de quien dice. ":""}{rep.montoPedido.pidio?"Pidió "+epiMoney(rep.montoPedido.pidio)+(rep.montoPedido.tarifa?" y la tarifa es "+epiMoney(rep.montoPedido.tarifa):"")+". ":""}Ahora está en {rep.total?epiMoney(rep.total):"blanco"}.</div>
+              {!readOnly&&<button onClick={function(){ onSave(Object.assign({},rep,{montoVisto:true})); }} style={{alignSelf:"flex-start",minHeight:44,padding:"10px 16px",borderRadius:10,border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Está bien así</button>}
+              {!readOnly&&<span style={{fontSize:11.5,color:C.earth}}>Para poner otro monto, edita el registro.</span>}
+            </div>
+          )}
           {/* ── EDIT MODE ── */}
           {editing&&(
             <div style={{display:"flex",flexDirection:"column",gap:14}}>
@@ -11764,16 +11857,23 @@ function DamageSummary({danios}) {
 }
 
 
+/* Lo que falta confirmar de un reporte: pidieron otro monto que la tarifa, o llegó sin sesión. */
+function MontoPorConfirmar({rep}) {
+  if(!rep||!rep.montoPedido) return null;
+  return <span style={{alignSelf:"flex-start",display:"inline-block",padding:"3px 8px",borderRadius:"var(--sa-pill)",fontSize:9.5,fontWeight:700,letterSpacing:".06em",background:"#FEF0EC",color:"#9a5020",whiteSpace:"nowrap"}}>{rep.montoPedido.sinSesion?"Llegó sin sesión":"Monto por confirmar"}</span>;
+}
 /* ─── RetryBanner — discrete expandable pending sync */
-function RetryBanner({retryQ, setRetryQ, reps, setReps, onSyncing}) {
-  const [open, setOpen] = useState(false);
-  var q = rq_get();
+function RetryBanner({retryQ, setRetryQ}) {
+  const [open, setOpen] = useState(false), [va, setVa] = useState(false);
+  var q = rq_get(), sin = epiSinSesion();
+  async function envia(){ setVa(true); try{ await RQ_ENVIAR(true); }finally{ setVa(false); } }
   return (
     <div style={{background:"#F7F5F2",borderBottom:"1px solid "+C.line,fontFamily:"Montserrat,sans-serif"}}>
       <div style={{padding:"8px 20px",display:"flex",alignItems:"center",gap:10}}>
         <span style={{width:7,height:7,borderRadius:"50%",background:"#b5622a",flexShrink:0,display:"inline-block"}}/>
-        <span style={{fontSize:11.5,color:"#8a5020",fontWeight:600}}>{retryQ.length} trabajo{retryQ.length!==1?"s":""} pendiente{retryQ.length!==1?"s":""} de sincronizar</span>
-        <button onClick={function(){setOpen(function(p){return !p;});}} style={{fontSize:10.5,color:C.earth,fontWeight:600,background:"none",border:"1px solid "+C.gray,borderRadius:5,padding:"2px 9px",cursor:"pointer",marginLeft:"auto"}}>{open?"Cerrar ▲":"Ver ▼"}</button>
+        <span style={{fontSize:11.5,color:"#8a5020",fontWeight:600}}>{retryQ.length} trabajo{retryQ.length!==1?"s":""} pendiente{retryQ.length!==1?"s":""} de enviar{sin?". Entra con tu cuenta y se envía"+(retryQ.length!==1?"n":"")+".":""}</span>
+        {sin&&<button onClick={function(){ window.location.reload(); }} style={{fontSize:11,fontWeight:600,padding:"4px 11px",borderRadius:5,border:"none",background:C.black,color:"#fff",cursor:"pointer",marginLeft:"auto"}}>Entrar</button>}
+        <button onClick={function(){setOpen(function(p){return !p;});}} style={{fontSize:10.5,color:C.earth,fontWeight:600,background:"none",border:"1px solid "+C.gray,borderRadius:5,padding:"2px 9px",cursor:"pointer",marginLeft:sin?0:"auto"}}>{open?"Cerrar ▲":"Ver ▼"}</button>
       </div>
       {open&&(
         <div style={{padding:"0 20px 14px",display:"flex",flexDirection:"column",gap:8}}>
@@ -11783,15 +11883,11 @@ function RetryBanner({retryQ, setRetryQ, reps, setReps, onSyncing}) {
               <div key={i} style={{background:"#fff",borderRadius:8,padding:"12px 14px",border:"1px solid "+C.line,display:"flex",gap:10,alignItems:"center"}}>
                 <div style={{flex:1,minWidth:0}}>
                   <div style={{fontSize:13,fontWeight:600,color:C.black,marginBottom:2}}>{r.propiedad||"Sin propiedad"}</div>
-                  <div style={{fontSize:11,color:C.earth}}>{r.categoria} · {fmtDate(r.fecha)} · {item.attempts} intento{item.attempts!==1?"s":""}</div>
+                  <div style={{fontSize:11,color:C.earth}}>{r.categoria} · {fmtDate(r.fecha)} · {item.attempts||0} intento{item.attempts!==1?"s":""}</div>
                 </div>
                 <div style={{display:"flex",gap:6,flexShrink:0}}>
-                  <button onClick={async function(){
-                    onSyncing(true,"Reintentando…");
-                    await rq_process(function(r2){setReps(function(p){var ix=p.findIndex(function(x){return x.id===r2.id;});if(ix>=0){var n=[...p];n[ix]=r2;return n;}return[r2,...p];});});
-                    setRetryQ(rq_pending()); onSyncing(false,"");
-                  }} style={{fontSize:11,fontWeight:600,padding:"4px 10px",borderRadius:5,border:"none",background:C.black,color:"#fff",cursor:"pointer"}}>↻</button>
-                  <button onClick={function(){rq_remove(r.id);setRetryQ(rq_pending());}} style={{fontSize:11,fontWeight:600,padding:"4px 10px",borderRadius:5,border:"1px solid "+C.gray,background:"#fff",color:C.red,cursor:"pointer"}}>✕</button>
+                  <button onClick={envia} disabled={va||sin} aria-label="Enviar ahora" style={{fontSize:11,fontWeight:600,padding:"4px 10px",borderRadius:5,border:"none",background:C.black,color:"#fff",cursor:"pointer",opacity:va||sin?.5:1}}>↻</button>
+                  <button aria-label="Quitar" onClick={function(){ if(!window.confirm("Este trabajo todavía no se ha enviado. ¿Lo quitas del teléfono? No se puede recuperar.")) return; rq_remove(r.id);setRetryQ(rq_pending());}} style={{fontSize:11,fontWeight:600,padding:"4px 10px",borderRadius:5,border:"1px solid "+C.gray,background:"#fff",color:C.red,cursor:"pointer"}}>✕</button>
                 </div>
               </div>
             );
@@ -13494,10 +13590,6 @@ function PausasCfg({props, onSvP, hoy}){
   );
 }
 
-/* La ruta del viernes 31 de julio tal como la repartió el administrador. Queda
-   aquí para poder adoptarla con un botón; después se borra sin consecuencias. */
-var RUTA_31JUL = "2026-07-31\t11:00:00\tZ1 - Centro Vivo - 1104\tJackeline\n2026-07-31\t11:00:00\tZ1 - Centro Vivo - 1102\tCaren\n2026-07-31\t11:00:00\tZ7 - Monaco - B7\t\n2026-07-31\t11:00:00\tZ7 - Monaco - C4\t\n2026-07-31\t11:00:00\tZ7 - Monaco - C5\t\n2026-07-31\t11:00:00\tZ7 - Monaco - C7\t\n2026-07-31\t11:00:00\tZ10 - Fiamene - 405\tMirla\n2026-07-31\t11:00:00\tZ12 - Andares - 1003\tFlor\n2026-07-31\t11:00:00\tZ10 - Ignacio - 1402\tSucely\n2026-07-31\t11:00:00\tZ10 - Airali - 1508\tMirla\n2026-07-31\t11:00:00\tZ4 - EdificioA4 - 304\tJoselyn\n2026-07-31\t11:00:00\tZ2 - Baldone - 1103\tCaren\n2026-07-31\t11:00:00\tZ10 - Ignacio - 301\tHellen\n2026-07-31\t11:00:00\tZ10 - Ignacio - 1102\tHellen\n2026-07-31\t11:00:00\tZ10 - Ignacio - 1205\tSucely\n2026-07-31\t11:00:00\tZ1 - Centro vivo - 1106\tJackeline\n2026-07-31\t11:00:00\tZ4 - Modra - 1108\tFlor\n2026-07-31\t14:00:00\tZ13 - Namericas - 8F\t";
-
 /* ═══════════════════════════════════════════════════════════════════════════
    IMPORTAR LA RUTA DE UN DÍA
    Para adoptar como oficial una ruta armada afuera (el export de Hospitable o
@@ -13522,8 +13614,8 @@ function ImportarRuta({props, vendors, schedules, onSvSchedules, hoy, onAviso}){
     return (props||[]).find(function(p){ return normalize(p.name)===n; })
         || (props||[]).find(function(p){ return normalize(p.name).indexOf(n)>=0 && n.length>6; }) || null;
   }
-  /* El nombre viene escrito a mano en la otra herramienta: "Hellen" contra "Helen",
-     "Jackeline" contra "Jaqueline". Se compara colapsando letras repetidas y, si
+  /* El nombre viene escrito a mano en la otra herramienta: "Annita" contra "Anita",
+     "Rebecca" contra "Rebeca". Se compara colapsando letras repetidas y, si
      aún no cuadra, por prefijo — pero solo si un único técnico coincide. */
   function claveNombre(s){
     return normNm(s).replace(/[^a-z ]/g,"").replace(/(.)\1+/g,"$1");
@@ -13623,11 +13715,8 @@ function ImportarRuta({props, vendors, schedules, onSvSchedules, hoy, onAviso}){
 
       {abierto&&(
         <div style={{marginTop:13,display:"flex",flexDirection:"column",gap:11}}>
-          {hoy==="2026-07-31"&&!txt&&(
-            <button onClick={function(){ setTxt(RUTA_31JUL); setPrev(null); }} style={{alignSelf:"flex-start",padding:"9px 15px",minHeight:42,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.black,background:"#fff",color:C.black,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Cargar la ruta del viernes 31 →</button>
-          )}
           <textarea value={txt} onChange={function(e){setTxt(e.target.value); setPrev(null);}} rows={8}
-            placeholder={"2026-07-31\t11:00:00\tZ1 - Centro Vivo - 1104\tJackeline\n2026-07-31\t11:00:00\tZ10 - Airali - 1508\tMirla"}
+            placeholder={"2026-07-31\t11:00:00\tZ1 - Centro Vivo - 1104\tAna\n2026-07-31\t11:00:00\tZ10 - Airali - 1508\tEva\n…"}
             style={{width:"100%",boxSizing:"border-box",border:"1.5px solid "+C.gray,borderRadius:10,padding:"12px",fontSize:12,fontFamily:"ui-monospace,Menlo,monospace",lineHeight:1.7,outline:"none",background:"#fff",color:C.black,resize:"vertical"}}/>
           <div style={{fontSize:11,color:C.taupe,lineHeight:1.6,textWrap:"pretty"}}>
             Una limpieza por línea, en el orden de la ruta. Sirve el export de Hospitable tal cual (fecha, hora, nota, propiedad, técnico). Las filas sin técnico se ignoran.
@@ -15003,7 +15092,7 @@ function ProgramacionAdmin({activo, schedVers, schedules, onSvSchedules, vendors
             var h=ix[normalize(p.name)];
             return (h && h.habitaciones) ? Object.assign({},p,{cuartos:h.habitaciones}) : p;
           });
-          onSvP(upd);
+          onSvP(upd,{callado:true});
         }
         if(!silencioso||r.descartadas) aviso(list.length+" reservas sincronizadas."
           +(r.descartadas?" · "+r.descartadas+" sin propiedad identificable (revisar Hospitable)":"")
@@ -17000,8 +17089,9 @@ function IntercambioTareas({vendor, schedules, allVendors, swaps, onSvSwaps}){
   var elegidas = mias.filter(function(s){ return sel[s.id]; });
   var misSwaps = (swaps||[]).filter(function(sw){ return String(sw.fromEmail||"").toLowerCase()===String(vendor.email||"").toLowerCase(); }).slice(0,4);
   var listo = elegidas.length>0 && !!aQuien;
-  function enviar(){
-    if(!listo) return;
+  const [yendo,setYendo]     = useState(false);
+  async function enviar(){
+    if(!listo||yendo) return;
     var to=candidatos.find(function(v){ return String(v.email||"").toLowerCase()===aQuien; });
     if(!to) return;
     var sw={ id:swapId(), createdAt:Date.now(), fecha:fechaUso,
@@ -17010,7 +17100,8 @@ function IntercambioTareas({vendor, schedules, allVendors, swaps, onSvSwaps}){
       offer:elegidas.map(function(s){return s.id;}), offerProps:elegidas.map(function(s){return s.propiedad;}),
       returnOffer:[], returnProps:[], estado:"pendiente_recibe",
       historia:[{ts:Date.now(), quien:vendorDisplay(vendor), accion:"envió la solicitud"}] };
-    onSvSwaps&&onSvSwaps([sw].concat(swaps||[]));
+    setYendo(true); var bien=onSvSwaps?await onSvSwaps([sw].concat(swaps||[])):true; setYendo(false);
+    if(bien===false) return;   /* el motivo ya se mostró: no se avisa a nadie */
     try{ notifyTemplate([to.notifEmail||to.email], "intercambioSolicitud", {
       de: vendorDisplay(vendor), para: vendorDisplay(to), fecha: fmtDate(fechaUso), dia: schedDiaNombre(fechaUso),
       total: String(elegidas.length),
@@ -17098,6 +17189,7 @@ function SwapLightbox({vendor, allVendors, swaps, onSvSwaps, allSchedules, onSvS
   const [paso,setPaso]     = useState("ver");   /* ver | devolver (recibe) */
   const [devol,setDevol]   = useState({});
   const [seenTick,setSeenTick] = useState(0);
+  const [yendo,setYendo] = useState(false);   /* espera la respuesta: un solo envío a la vez */
   var me=String(vendor&&vendor.email||"").toLowerCase();
   function seenKey(id){ return "epi_swap_seen_"+id+"_"+me; }
   function marcarVisto(id){ try{ localStorage.setItem(seenKey(id),"1"); }catch(_){} setSeenTick(function(n){return n+1;}); }
@@ -17126,28 +17218,30 @@ function SwapLightbox({vendor, allVendors, swaps, onSvSwaps, allSchedules, onSvS
   function vFor(email){ return (allVendors||[]).find(function(v){ return String(v.email||"").toLowerCase()===String(email||"").toLowerCase(); }); }
   function mailTo(v){ return v?(v.notifEmail||v.email):null; }
   function historia(accion){ return (sw.historia||[]).concat([{ts:Date.now(), quien:vendorDisplay(vendor), accion:accion}]); }
-  function saveSwap(patch){ onSvSwaps&&onSvSwaps((swaps||[]).map(function(x){ return x.id===sw.id?Object.assign({},x,patch):x; })); }
+  /* Devuelve si quedó. Si no, el motivo ya se mostró y no se manda ningún correo. */
+  async function saveSwap(patch){ return !onSvSwaps||(await onSvSwaps((swaps||[]).map(function(x){ return x.id===sw.id?Object.assign({},x,patch):x; })))!==false; }
+  async function uno(paso){ if(yendo) return; setYendo(true); try{ await paso(); } finally { setYendo(false); } }
 
-  function rechazar(){
-    saveSwap({estado:"rechazada", rechazadaPor:me, resueltoEn:Date.now(), historia:historia("rechazó")});
+  async function rechazar(){
+    if(!(await saveSwap({estado:"rechazada", rechazadaPor:me, resueltoEn:Date.now(), historia:historia("rechazó")}))) return;
     var otro=vFor(soyOrigen?sw.toEmail:sw.fromEmail);
     if(mailTo(otro)) try{ notifyTemplate([mailTo(otro)], "intercambioRechazado", {de:vendorDisplay(vendor), para:vendorDisplay(otro), fecha:fmtDate(sw.fecha)}); }catch(_){}
     try{ apiCall("logEvento",{tipo:"intercambio",detalle:vendorDisplay(vendor)+" rechazó el intercambio de "+(sw.offerProps||[]).join(", ")+" entre "+sw.fromNombre+" y "+sw.toNombre,usuario:"app · "+vendorDisplay(vendor)}).catch(function(){}); }catch(_){}
   }
   /* Recibe acepta → decide devolución → pasa a pendiente_origen. */
-  function recibeConfirmar(){
+  async function recibeConfirmar(){
     var misTareas = swapTasksFor(allSchedules, vendor, sw.fecha);
     var ret = misTareas.filter(function(s){ return devol[s.id]; });
-    saveSwap({estado:"pendiente_origen", returnOffer:ret.map(function(s){return s.id;}), returnProps:ret.map(function(s){return s.propiedad;}), historia:historia(ret.length?("aceptó y ofrece a cambio "+ret.map(function(s){return s.propiedad;}).join(", ")):"aceptó sin devolver tareas")});
+    if(!(await saveSwap({estado:"pendiente_origen", returnOffer:ret.map(function(s){return s.id;}), returnProps:ret.map(function(s){return s.propiedad;}), historia:historia(ret.length?("aceptó y ofrece a cambio "+ret.map(function(s){return s.propiedad;}).join(", ")):"aceptó sin devolver tareas")}))) return;
     var reqV=vFor(sw.fromEmail);
     if(mailTo(reqV)) try{ notifyTemplate([mailTo(reqV)], "intercambioRespuesta", {de:vendorDisplay(vendor), para:vendorDisplay(reqV), fecha:fmtDate(sw.fecha), devuelve: ret.length?ret.map(function(s){return s.propiedad;}).join(", "):"ninguna tarea"}); }catch(_){}
     try{ apiCall("logEvento",{tipo:"intercambio",detalle:sw.toNombre+" aceptó recibir "+(sw.offerProps||[]).join(", ")+(ret.length?(" y devuelve "+ret.map(function(s){return s.propiedad;}).join(", ")):" sin devolver tareas"),usuario:"app · "+vendorDisplay(vendor)}).catch(function(){}); }catch(_){}
   }
   /* Origen acepta el trato final → se aplican los cambios de programación. */
-  function origenAceptar(){
+  async function origenAceptar(){
     var toV=(allVendors||[]).find(function(v){ return String(v.email||"").toLowerCase()===sw.toEmail; });
     var fromV=(allVendors||[]).find(function(v){ return String(v.email||"").toLowerCase()===sw.fromEmail; })||vendor;
-    if(!toV){ saveSwap({estado:"rechazada", rechazadaPor:"sistema", historia:historia("no se pudo aplicar (técnico no encontrado)")}); return; }
+    if(!toV){ await saveSwap({estado:"rechazada", rechazadaPor:"sistema", historia:historia("no se pudo aplicar (técnico no encontrado)")}); return; }
     var offer={}, ret={};
     (sw.offer||[]).forEach(function(i){ offer[i]=1; });
     (sw.returnOffer||[]).forEach(function(i){ ret[i]=1; });
@@ -17156,8 +17250,8 @@ function SwapLightbox({vendor, allVendors, swaps, onSvSwaps, allSchedules, onSvS
       if(ret[s.id])   return Object.assign({},s,{vendorEmail:String(fromV.email||"").toLowerCase(), vendorId:fromV.id||"", motivo:"intercambio · de "+sw.toNombre, reajustada:true, deSwap:sw.id});
       return s;
     });
-    onSvSchedules&&onSvSchedules(upd);
-    saveSwap({estado:"aceptada", resueltoEn:Date.now(), historia:historia("aceptó el trato — cambios aplicados")});
+    if(onSvSchedules&&(await onSvSchedules(upd,"Intercambio de tareas",{confirmar:true, siNo:"Esas limpiezas ya cambiaron en el programa y el intercambio no se cerró. Recházalo y pide otro si hace falta."}))===false) return;
+    if(!(await saveSwap({estado:"aceptada", resueltoEn:Date.now(), historia:historia("aceptó el trato — cambios aplicados")}))) return;
     [vFor(sw.fromEmail), vFor(sw.toEmail)].forEach(function(vv){ if(mailTo(vv)) try{ notifyTemplate([mailTo(vv)], "intercambioAceptado", {de:sw.fromNombre, para:sw.toNombre, fecha:fmtDate(sw.fecha), cede:(sw.offerProps||[]).join(", ")||"—", devuelve:(sw.returnProps||[]).length?(sw.returnProps||[]).join(", "):"ninguna"}); }catch(_){} });
     try{ apiCall("logEvento",{tipo:"intercambio",detalle:"Intercambio aceptado · "+sw.fromNombre+" cedió "+(sw.offerProps||[]).join(", ")+" a "+sw.toNombre+((sw.returnProps||[]).length?(" · "+sw.toNombre+" devolvió "+(sw.returnProps||[]).join(", ")):"")+" ("+fmtDate(sw.fecha)+")",usuario:"app · "+vendorDisplay(vendor)}).catch(function(){}); }catch(_){}
   }
@@ -17182,8 +17276,8 @@ function SwapLightbox({vendor, allVendors, swaps, onSvSwaps, allSchedules, onSvS
             {(sw.offerProps||[]).map(function(p,i){ return <div key={i} style={{background:C.surfaceWarm,borderRadius:12,padding:"11px 13px",fontSize:13,fontWeight:600,color:C.black}}>{p}</div>; })}
           </div>
           <div style={{display:"flex",gap:9,flexWrap:"wrap"}}>
-            <button onClick={function(){ if(misTareasDia.length){ setPaso("devolver"); } else { recibeConfirmar(); } }} style={{flex:1,minWidth:150,padding:"13px",minHeight:48,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Aceptar</button>
-            <button onClick={rechazar} style={{padding:"13px 18px",minHeight:48,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.red,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Rechazar</button>
+            <button onClick={function(){ if(misTareasDia.length){ setPaso("devolver"); } else { uno(recibeConfirmar); } }} style={{flex:1,minWidth:150,padding:"13px",minHeight:48,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Aceptar</button>
+            <button disabled={yendo} onClick={function(){ uno(rechazar); }} style={{padding:"13px 18px",minHeight:48,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.red,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Rechazar</button>
           </div>
           <button onClick={cerrar} style={{width:"100%",marginTop:10,padding:"8px",background:"none",border:"none",color:C.taupe,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Después</button>
         </>)}
@@ -17206,7 +17300,7 @@ function SwapLightbox({vendor, allVendors, swaps, onSvSwaps, allSchedules, onSvS
             })}
           </div>
           <div style={{display:"flex",gap:9,flexWrap:"wrap"}}>
-            <button onClick={recibeConfirmar} style={{flex:1,minWidth:150,padding:"13px",minHeight:48,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>{Object.keys(devol).length?"Devolver y enviar":"No devolver ninguna"}</button>
+            <button disabled={yendo} onClick={function(){ uno(recibeConfirmar); }} style={{flex:1,minWidth:150,padding:"13px",minHeight:48,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>{Object.keys(devol).length?"Devolver y enviar":"No devolver ninguna"}</button>
             <button onClick={function(){setPaso("ver");}} style={{padding:"13px 18px",minHeight:48,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Atrás</button>
           </div>
         </>)}
@@ -17222,8 +17316,8 @@ function SwapLightbox({vendor, allVendors, swaps, onSvSwaps, allSchedules, onSvS
               </div>
             : <div style={{marginTop:12,fontSize:12.5,color:C.earth,background:C.surfaceWarm,borderRadius:9,padding:"11px 13px",lineHeight:1.6}}>No te devuelve ninguna tarea a cambio.</div>}
           <div style={{display:"flex",gap:9,flexWrap:"wrap",marginTop:16}}>
-            <button onClick={origenAceptar} style={{flex:1,minWidth:150,padding:"13px",minHeight:48,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Aceptar y aplicar</button>
-            <button onClick={rechazar} style={{padding:"13px 18px",minHeight:48,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.red,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Rechazar</button>
+            <button disabled={yendo} onClick={function(){ uno(origenAceptar); }} style={{flex:1,minWidth:150,padding:"13px",minHeight:48,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>{yendo?"Guardando…":"Aceptar y aplicar"}</button>
+            <button disabled={yendo} onClick={function(){ uno(rechazar); }} style={{padding:"13px 18px",minHeight:48,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.red,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Rechazar</button>
           </div>
           <button onClick={cerrar} style={{width:"100%",marginTop:10,padding:"8px",background:"none",border:"none",color:C.taupe,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Después</button>
         </>)}
@@ -17340,14 +17434,16 @@ function VendorSchedule({vendor, schedules, codigos, ausencias, onSvAusencias, r
   var ixCierre = React.useMemo(function(){ return cierresIndex(reps); }, [reps]);
   var hechasHoy = deHoy.filter(function(s){ return cierreDe(s, ixCierre, hoy).estado==="hecha"; }).length;
 
-  function enviarAusencia(){
-    if(!fAus) return;
+  const [ausVa,setAusVa]=useState(false);
+  async function enviarAusencia(){
+    if(!fAus||ausVa) return;
     var a={
       id:"aus_"+Date.now(), vendorEmail:String(vendor.email||"").toLowerCase(),
       vendorNombre:vendorDisplay(vendor), fecha:fAus, motivo:motivo.trim(),
       estado:"pendiente", createdAt:Date.now()
     };
-    onSvAusencias&&onSvAusencias([a].concat(ausencias||[]));
+    setAusVa(true); var bien=onSvAusencias?await onSvAusencias([a].concat(ausencias||[])):true; setAusVa(false);
+    if(bien===false) return;   /* el motivo ya se mostró */
     try{
       notifyTemplate(resolveNotifRecipients("ausencia", ADV_VENDORS, []), "ausencia",
         {tecnico:vendorDisplay(vendor), fecha:fmtDate(fAus), motivo:motivo.trim()||"—"});
@@ -19141,27 +19237,6 @@ function advStart(adv){ return adv.fechaInicio || adv.fechaDeposito || ADV_DEFAU
 /* Normaliza/migra: liga adelantos legacy a su técnico por nombre, agrega fechaInicio y pausas */
 function adv_migrate(list, vendors){
   var changed=false;
-  /* Adelanto de planilla vigente de Gabriel Asturias: saldo Q7,691.50 al 30/07/2026,
-     cuota quincenal Q141.50. Se registra en el módulo de adelantos como cualquier otro. */
-  var gab=(vendors||[]).find(function(v){ return normNm(vendorDisplay(v)+" "+(v.name||"")).indexOf("gabriel asturias")>=0; });
-  if(gab && !(list||[]).some(function(a){ return a.id==="adv_gabriel_planilla"; })){
-    list=(list||[]).concat([{
-      id:"adv_gabriel_planilla", vendorEmail:gab.email, vendorName:vendorDisplay(gab),
-      dpiNumber:gab.dpi||"", dpiPhoto:null, firma:null, monto:7691.5,
-      modo:"quincenal", cobroQuincenal:375, cobroSemanal:0, cuotas:Math.ceil(7691.5/375),
-      fechaInicio:"2026-07-30", fechaDeposito:"2026-07-30", status:"activo",
-      createdAt:Date.now(), pausas:[], ajustes:[], contractText:"", origen:"saldo migrado"
-    }]);
-    changed=true;
-  }
-  /* Corrección: la cuota quincenal acordada es Q375, no Q141.50. */
-  list=(list||[]).map(function(a){
-    if(a.id==="adv_gabriel_planilla" && Number(a.cobroQuincenal)===141.5){
-      changed=true;
-      return Object.assign({},a,{cobroQuincenal:375, cuotas:Math.ceil((parseFloat(a.monto)||0)/375)});
-    }
-    return a;
-  });
   var out=(list||[]).map(function(a){
     var b=Object.assign({},a);
     if(!Array.isArray(b.pausas)){ b.pausas=[]; changed=true; }
@@ -19418,7 +19493,7 @@ function advPersonEmails(adv){
    ahora) o, si ya se pagó, la de esta semana. Juan, 18-dic-2026: «cuando yo pongo una pausa es
    porque quiero pausar el próximo pago, que en este caso sería el pago que voy a hacer hoy».
    Antes empezaba desde el inicio del adelanto y una semana vieja con un trabajo sin pagar
-   (22–28 nov de Jackeline) se llevaba la pausa y el «Próximo». Esas semanas viejas no son el
+   (22–28 nov) se llevaba la pausa y el «Próximo». Esas semanas viejas no son el
    próximo pago: si algún día se terminan de pagar, cobran como siempre. */
 function nextChargeableWeek(adv, reps){
   var st=advanceState(adv, reps);
@@ -19728,21 +19803,25 @@ function pg_persist(list, opts){
   if(permitido){ var ahora={}; list.forEach(function(p){ if(p&&p.id!=null) ahora[String(p.id)]=1; }); borrar=Object.keys(PG_IDS).filter(function(id){ return !ahora[id]; }); }
   var quitarSoporte=(opts&&opts.quitarSoporte)||[];
   var porPagar=pg_lee("espera").map(function(e){ return String(e.p.id); });   /* sus trabajos se marcan pagados cuando esto conteste (pggRepetidos_) */
-  return apiCall("guardarPagos",{lista:pg_lean(list), borrar:borrar, quitarSoporte:quitarSoporte, porPagar:porPagar},{timeout:60000}).then(function(r){
+  return apiCall("guardarPagos",{lista:pg_lean(list), borrar:borrar, quitarSoporte:quitarSoporte, porPagar:porPagar, revisados:(opts&&opts.revisados)||[]},{timeout:60000}).then(function(r){
     r=r||{};
-    var ren={}, sop={}, folios={};
+    var ren={}, sop={}, folios={}, rev={}, vistos={};
+    if(EPI_YO&&EPI_YO.principal) (r.revisar||[]).forEach(function(x){ if(x&&x.id!=null) rev[String(x.id)]=x.motivos; });   /* montos que no cuadran con el reporte o la tarifa */
+    ((opts&&opts.revisados)||[]).forEach(function(id){ vistos[String(id)]=1; });
     (r.renumerados||[]).forEach(function(x){ if(x&&x.id!=null){ ren[String(x.id)]=x.a; } });
     (r.soportes||[]).forEach(function(x){ if(x&&x.id!=null) sop[String(x.id)]=x.soporte; });
     /* Uno que esta pantalla hizo y no quedó sale de la lista; lo que ya estaba guardado se queda. */
     var fuera={}; (r.descartados||[]).forEach(function(id){ if(!PG_IDS[String(id)]) fuera[String(id)]=1; });
     var guardadas=pg_lee("fuera"), caidos=list.filter(function(p){ return p&&p.id!=null&&fuera[String(p.id)]&&!guardadas.some(function(e){ return String(e.p.id)===String(p.id); }); });
     if(caidos.length){ pg_pone("fuera", guardadas.concat(pg_lean(caidos).map(function(p){ return {p:p, motivo:r.motivo||"", en:Date.now()}; })).slice(-50)); pg_yaNoEspera(fuera); }
-    var cambios=!!((r.recuperados||[]).length||Object.keys(ren).length||Object.keys(sop).length||Object.keys(fuera).length);
+    var cambios=!!((r.recuperados||[]).length||Object.keys(ren).length||Object.keys(sop).length||Object.keys(rev).length||Object.keys(vistos).length||Object.keys(fuera).length);
     var fin=list.filter(function(p){ return !(p&&p.id!=null&&fuera[String(p.id)]); }).map(function(p){
       if(!p||p.id==null) return p;
       var k=String(p.id), q=p;
       if(ren[k]) q=Object.assign({},q,{folio:ren[k],folioRepetido:p.folio});
       if(sop[k]&&!q.soporte) q=Object.assign({},q,{soporte:sop[k]});
+      if(rev[k]) q=Object.assign({},q,{revisar:rev[k]});
+      else if(vistos[k]&&q.revisar){ q=Object.assign({},q); delete q.revisar; }
       return q;
     }).concat(pgSinAnulados(r.recuperados||[])).sort(function(a,b){ return (b.createdAt||0)-(a.createdAt||0); });
     fin.forEach(function(p){ if(p&&p.id!=null) folios[String(p.id)]=p.folio; });
@@ -20120,26 +20199,24 @@ function nomGenerarPendientes(o){
   nuevos.sort(function(a,b){ return (b.fechaPago||"").localeCompare(a.fechaPago||""); });
   return {nuevos:nuevos, usados:usados};
 }
-/* Semilla de datos reales conocidos (no se persiste sola: solo rellena lo que falte). */
-function nom_seed(list){
+/* Ficha de planilla a la que le faltan datos: se completan con los de sus propios comprobantes (el último dice puesto, salario
+   e inicio; el primero, desde cuándo se genera). Nada de eso vive en el código. Lo que se completó queda en NOM_FALTA hasta
+   que el administrador principal lo guarde en la ficha (Planilla › «Guardar en la ficha»). */
+var NOM_FALTA={};
+function nom_ficha(list, pagos){
+  NOM_FALTA={};
   return (list||[]).map(function(v){
-    if(v&&v._r) return v;   /* ficha de otra persona, sin sus datos de planilla */
+    if(!v||v._r) return v;   /* ficha de otra persona, sin sus datos de planilla */
     /* Saldo y cuota viven en el módulo de Adelantos — se descartan del usuario. */
-    if(v && (v.advSaldo!=null || v.advCuota!=null)){
-      v=Object.assign({},v); delete v.advSaldo; delete v.advCuota;
-    }
-    var nm=normNm(vendorDisplay(v)+" "+(v.name||""));
-    if(nm.indexOf("gabriel asturias")>=0 && v.tipo==="interno"){
-      var u=Object.assign({},v);
-      if(u.planilla==null)      u.planilla=true;
-      if(u.puesto==null)        u.puesto="Happiness Hero";
-      if(u.salarioBase==null)   u.salarioBase=5250;
-      if(u.bonifDecreto==null)  u.bonifDecreto=250;
-      if(u.inicioLaboral==null) u.inicioLaboral="2024-06-17";
-      if(u.planillaDesde==null) u.planillaDesde="2026-07-16";
-      return u;
-    }
-    return v;
+    if(v.advSaldo!=null || v.advCuota!=null){ v=Object.assign({},v); delete v.advSaldo; delete v.advCuota; }
+    if(v.tipo!=="interno"||v.planilla===false) return v;
+    var em=nomVendorEmail(v), suyos=em?(pagos||[]).filter(function(p){ return p&&p.tipo==="nomina"&&p.nomina&&String(p.nomina.email||"").toLowerCase().trim()===em; }):[];
+    if(!suyos.length) return v;
+    suyos.sort(function(a,b){ return String(a.fechaPago||"").localeCompare(String(b.fechaPago||"")); });
+    var u=suyos[suyos.length-1].nomina, dato={planilla:true, puesto:u.puesto, salarioBase:u.base, bonifDecreto:u.bonif, inicioLaboral:u.inicio, planillaDesde:suyos[0].rangoDesde}, n=null;
+    Object.keys(dato).forEach(function(k){ if(v[k]==null&&dato[k]!=null&&dato[k]!==""){ n=n||Object.assign({},v); n[k]=dato[k]; } });
+    if(n) NOM_FALTA[String(v.id)]=1;
+    return n||v;
   });
 }
 function pgTipoLabel(t){ return t==="nomina"?"Planilla":t==="bono14"?"Bono 14":t==="aguinaldo"?"Aguinaldo":t==="individual"?"Individual":t==="bono"?"Bono navideño":"Lote"; }
@@ -20203,6 +20280,14 @@ function NominaAdmin({vendors, pagos, adelantos, onSvPagos, ajustes, onSvAjustes
   const [okMsg,    setOk]    = useState("");
 
   var staff=(vendors||[]).filter(isPlanilla);
+  var porGuardar=staff.filter(function(v){ return NOM_FALTA[String(v.id)]; });
+  function guardarFichas(){
+    if(!onSvV) return;
+    Promise.resolve(onSvV((vendors||[]).slice())).catch(function(){ return false; }).then(function(bien){
+      if(bien===false){ if(!VENDORS_NO&&VENDORS_SAFE) alert("No se guardaron las fichas. Revisa tu conexión e intenta de nuevo."); return; }
+      setOk("Fichas guardadas."); setTimeout(function(){ setOk(""); }, 4000);
+    });
+  }
   var hoy=todayStr();
   var futuros=nomPeriodos(hoy, nomISO(new Date().getFullYear()+1, new Date().getMonth(), 28));
   var pend=(ajustes||[]).filter(function(a){ return !a.aplicado; });
@@ -20258,6 +20343,12 @@ function NominaAdmin({vendors, pagos, adelantos, onSvPagos, ajustes, onSvAjustes
         <div style={{fontSize:19,fontWeight:600,color:C.black,letterSpacing:".01em"}}>Planilla administrativa</div>
         <div style={{fontSize:12,color:C.earth,marginTop:3}}>Comprobante automático el 15 y el 30 de cada mes, más Bono 14 (15 jul) y Aguinaldo (15 dic).</div>
       </div>
+      {porGuardar.length>0&&(
+        <div style={Object.assign({},CARD,{display:"flex",flexWrap:"wrap",alignItems:"center",gap:12})}>
+          <div style={{flex:"1 1 240px",fontSize:12.5,lineHeight:1.5,color:C.black}}>A la ficha de {porGuardar.map(vendorDisplay).join(", ")} le faltan datos de planilla. Por ahora salen de sus comprobantes. Revísalos aquí abajo y guárdalos.</div>
+          <button onClick={guardarFichas} style={{minHeight:44,background:C.black,color:"#fff",border:"none",borderRadius:"var(--sa-pill)",padding:"0 18px",fontFamily:"Montserrat,sans-serif",fontSize:11.5,fontWeight:600,letterSpacing:".06em",cursor:"pointer"}}>Guardar en la ficha</button>
+        </div>
+      )}
 
       {staff.length===0
         ? <div style={{textAlign:"center",padding:"46px 20px",color:C.earth,fontSize:13,background:"#fff",borderRadius:16,border:"1px solid "+C.gray}}>Ningún usuario está marcado como administrativo. Actívalo en Configuración → Usuarios → Planilla.</div>
@@ -20865,6 +20956,7 @@ function PagosHistory({pagos, vendors, company, isAdmin, meEmails, meNames, reps
                       <span style={{fontSize:13.5,fontWeight:700,color:C.black,fontVariantNumeric:"tabular-nums"}}>{p.folio}</span>
                       <span style={{fontSize:9,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",padding:"2px 8px",borderRadius:"var(--sa-pill)",background:pgTipoBg(p.tipo),color:pgTipoFg(p.tipo)}}>{pgTipoLabel(p.tipo)}</span>
                       {p.reconstruido&&<span style={{fontSize:9,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",padding:"2px 8px",borderRadius:"var(--sa-pill)",background:C.surfaceWarm,color:C.earth,border:"1px solid "+C.line}}>Reconstruido</span>}
+                      {isAdmin&&p.revisar&&<span style={{fontSize:9,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",padding:"2px 8px",borderRadius:"var(--sa-pill)",background:C.surfaceWarm,color:C.attentionText,border:"1px solid "+C.attentionText}}>Por revisar</span>}
                     </div>
                     <div style={{fontSize:12,color:C.earth}}>{fmtDate(p.fechaPago)} · {techs.length} técnico{techs.length!==1?"s":""} · {techs.slice(0,3).join(", ")}{techs.length>3?" +"+(techs.length-3):""}</div>
                   </div>
@@ -21023,6 +21115,16 @@ function PagoComprobanteModal({pago, company, isAdmin, focusEmail, onClose, onSv
   const [shareBusy,setShareBusy]=useState("");
   const [soporte,setSoporte]=useState(pago.soporte||null);
   const [okMsg,setOkMsg]=useState(false);
+  const [porRevisar,setPorRevisar]=useState(Array.isArray(pago.revisar)&&pago.revisar.length?pago.revisar:null);
+  const [revBusy,setRevBusy]=useState(false);
+  function yaRevise(){
+    if(!onSvPagos) return;
+    setRevBusy(true);
+    Promise.resolve(onSvPagos((pagos||[]).slice(),{revisados:[pago.id]})).catch(function(){ return null; }).then(function(r){
+      setRevBusy(false);
+      if(r&&r.ok&&r.remoto!==false) setPorRevisar(null); else { try{ alert("No se guardó. Revisa tu conexión e intenta de nuevo."); }catch(_){} }
+    });
+  }
   var techs=pgFocusTechs(pago, focusEmail);
   var gBruto=techs.reduce(function(s,t){return s+t.subtotal;},0);
   var gDesc =techs.reduce(function(s,t){return s+t.adelanto;},0);
@@ -21086,6 +21188,15 @@ function PagoComprobanteModal({pago, company, isAdmin, focusEmail, onClose, onSv
               </div>
             );})}
           </div>
+
+          {/* Lo que no cuadró con el reporte o la tarifa al guardarlo (el servidor lo compara, dinero.js) */}
+          {isAdmin&&porRevisar&&(
+            <div style={{border:"1px solid "+C.attentionText,borderRadius:12,padding:"14px 16px",marginBottom:18}}>
+              <div style={{fontSize:13,fontWeight:600,color:C.attentionText}}>Hay montos por revisar</div>
+              <ul style={{margin:"8px 0 12px",paddingLeft:18,fontSize:12.5,lineHeight:1.55,color:C.black}}>{porRevisar.map(function(x,i){return <li key={i}>{x}</li>;})}</ul>
+              <button onClick={yaRevise} disabled={revBusy} style={{minHeight:44,background:C.black,color:"#fff",border:"none",borderRadius:"var(--sa-pill)",padding:"0 18px",fontFamily:"Montserrat,sans-serif",fontSize:11.5,fontWeight:600,letterSpacing:".06em",cursor:"pointer",opacity:revBusy?.6:1}}>{revBusy?"Guardando…":"Ya lo revisé"}</button>
+            </div>
+          )}
 
           {/* per-technician breakdown */}
           {techs.map(function(t,ti){return (
@@ -21205,7 +21316,7 @@ function docsPorque(r, que){
 /* Contratos que Docs no confirmó, por correo del técnico. Solo en memoria: el siguiente intento pregunta primero por ellos. */
 var docsEnDuda={};
 var DOCS_YA_EN_LISTA="El adelanto anterior sí quedó guardado y ya está en la lista. No se creó otro. Revísalo antes de pedir uno distinto.";
-/* ¿Epi tiene guardado un adelanto con este contrato? Se lo pregunta al servidor; si lo tiene, la pantalla usa esa lista.
+/* ¿Epi tiene guardado un adelanto con este contrato? Se lo pregunta al servidor; la pantalla usa la lista leída, lo tenga o no.
    leido:false = no contestó, así que no se sabe. */
 var advUsarLeida=null;
 async function docsEnEpi(id){
@@ -21213,7 +21324,7 @@ async function docsEnEpi(id){
   var l=d&&Array.isArray(d.adelantos)?d.adelantos:(d&&d.adelantosExiste===false?[]:null);
   if(!l) return {leido:false, lista:[], adv:null};
   var a=l.filter(function(x){ return x&&x.docs&&x.docs.id===id; })[0]||null;
-  if(a&&advUsarLeida) try{ advUsarLeida(d); }catch(_){}
+  if(advUsarLeida) try{ advUsarLeida(d); }catch(_){}
   return {leido:true, lista:l, adv:a};
 }
 /* Crea el contrato en Docs, sin correo todavía. Devuelve el documento y el

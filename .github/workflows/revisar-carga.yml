@@ -16,8 +16,10 @@ on:
       - ".github/correo-cuenta.js"
       - ".github/permisos-equipo.js"
       - ".github/lecturas-equipo.js"
+      - ".github/lista-por-papel.js"
       - ".github/un-comprobante.js"
       - ".github/reportes-equipo.js"
+      - ".github/cola-reportes.js"
       - ".github/workflows/revisar-carga.yml"
 
 jobs:
@@ -54,7 +56,14 @@ jobs:
 
       - name: Cada papel lee lo suyo y no borra lo que no ve (con dobles)
         run: node .github/lecturas-equipo.js .
+
       - name: Reportes que llegan del teléfono
         run: node .github/reportes-equipo.js .
+      - name: La cola de trabajos del teléfono no pierde ninguno y nadie se queda sin entrar (dobles)
+        run: node .github/cola-reportes.js .
+
+      - name: Cada papel guarda lo suyo en la configuración (con dobles)
+        run: node .github/lista-por-papel.js .
+
       - name: Un trabajo va en un solo comprobante (con dobles)
         run: node .github/un-comprobante.js .
