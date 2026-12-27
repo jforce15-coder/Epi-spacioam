@@ -8545,14 +8545,20 @@ function MiPapelCfg() {
   function ver(){
     setEst({va:true});
     apiCall("miPapel",{},{tries:1,timeout:30000}).then(function(d){
-      setEst(d&&d.principal ? {ok:true,t:"El servidor te ve como administrador principal"+(d.por==="ficha"?" (por tu ficha).":" (por Control de usuarios).")}
+      var si={ok:true,t:"El servidor te ve como administrador principal"+(d&&d.por==="ficha"?" (por tu ficha).":" (por Control de usuarios).")};
+      setEst(d&&d.principal ? Object.assign({},si,{cuentas:{va:true}})
         : {ok:false,t:"El servidor no te ve como administrador principal. Se cambia en el Hub, Control de usuarios, app Epi."});
+      /* Cuántas personas ya entran con su cuenta (accesos.js): solo números. Sin un número claro se dice, nunca se toma por cero. */
+      if(d&&d.principal) apiCall("cuentaAccesos",{},{tries:1,timeout:30000}).then(function(c){
+        setEst(Object.assign({},si,{cuentas:c&&!c.error&&typeof c.faltan==="number"&&c.activos>0?c:{error:"No se pudo contar cuántas personas entran con su cuenta. Intenta de nuevo."}}));
+      }).catch(function(){ setEst(Object.assign({},si,{cuentas:{error:"No se pudo contar cuántas personas entran con su cuenta. Intenta de nuevo."}})); });
     }).catch(function(e){ var m=/^Error: ([\s\S]+)/.exec(String(e&&e.message||"")); setEst({ok:false,t:m?m[1].replace(" No se guardó nada.","").replace(" y no se guardó nada",""):"No se pudo conectar. Intenta de nuevo."}); });
   }
   return (
     <Card title="Tu papel en Epi">
       <div style={{fontSize:12.5,color:C.earth,lineHeight:1.65,marginBottom:14}}>El servidor decide qué puede guardar cada quien. Aquí ves cómo te ve a ti.</div>
       {est&&est.t&&<div role="status" style={{padding:"10px 13px",borderRadius:9,fontSize:13,fontWeight:600,marginBottom:12,background:est.ok?"#E8F2ED":"#F7E7E4",color:est.ok?C.green:C.red,lineHeight:1.5}}>{est.t}</div>}
+      {est&&est.cuentas&&<div role="status" style={{padding:"10px 13px",borderRadius:9,fontSize:13,marginBottom:12,background:est.cuentas.faltan===0?"#E8F2ED":"#FEF0EC",color:C.black,lineHeight:1.6}}>{est.cuentas.va?"Contando cuántas personas entran con su cuenta…":est.cuentas.error?est.cuentas.error:est.cuentas.faltan===0?"Las "+est.cuentas.activos+" personas activas ya pueden entrar con su cuenta.":<><b>{est.cuentas.faltan} de {est.cuentas.activos} personas activas todavía no entran con su cuenta.</b><br/>Sin cuenta: {est.cuentas.sinCuenta} · Sin permiso de Epi: {est.cuentas.sinPermiso} · Suspendidas: {est.cuentas.suspendidos} · Solo con la contraseña anterior: {est.cuentas.sinClaveNueva}</>}</div>}
       <BigBtn onClick={ver} dis={!!(est&&est.va)}>{est&&est.va?"Preguntando…":"Comprobar mi papel"}</BigBtn>
     </Card>
   );
