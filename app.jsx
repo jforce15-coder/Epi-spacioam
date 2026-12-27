@@ -1269,7 +1269,7 @@ async function apiCall(action, payload, opts) {
     }
     var text = await r.text();
     var j; try { j=JSON.parse(text); } catch(e) { lastErr=new Error("Respuesta inválida del servidor"); continue; /* arranque en frío → reintentar */ }
-    if (!j.ok) throw new Error(j.error||"Error servidor");
+    if (!j.ok) { var dijo=new Error(j.error||"Error servidor"); dijo.contesto=true; throw dijo; }   /* contesto: el servidor respondió que no */
     return j.data;
   }
   throw lastErr || new Error("Sin conexión");
@@ -2298,12 +2298,40 @@ function App() {
   }
   /* Comprobantes de pago — historial consultable por admin y técnico. */
   async function svPagos(v, opts){
-    setPagos(v);
+    var antes=pagos; setPagos(v);
     var r=await pg_persist(v, opts);
-    if(r&&r.cambios&&r.lista) setPagos(r.lista);   // lo que otra pantalla guardó, folios corregidos, soportes
-    if(r&&r.descartados){ try{ alert(r.motivo||V_FUERA); }catch(_){} }
+    if(r===false&&opts&&opts.devolver) setPagos(function(x){ return x===v?antes:x; });   /* solo al pagar: lo que se genera solo se volvería a correr */
+    /* Lo que otra pantalla guardó, folios corregidos, soportes, lo que no quedó. Lo que entró aquí mientras tanto se conserva. */
+    if(r&&r.cambios&&r.lista) setPagos(function(x){
+      if(x===v) return r.lista; var esta={}; v.concat(r.lista).forEach(function(p){ esta[pgClave(p)]=1; });
+      return (x||[]).filter(function(p){ return !esta[pgClave(p)]; }).concat(r.lista);
+    });
+    if(r&&r.remoto!==false) await cerrarPagos(r.lista);
+    var dice=pgDiceFuera(r); if(dice) try{ alert(dice); }catch(_){}
     return r;
   }
+  pgUsarLeida=setPagos;
+  /* Los comprobantes que esperaban y ya están en la hoja: sus trabajos pasan a pagados y sale el correo, una vez. */
+  const cierre=useRef({}); cierre.current={reps:reps, vendors:vendors, pagos:pagos};
+  async function cerrarPagos(lista){
+    var c=cierre.current, esperan=pg_lee("espera"); if(!PG_PAGA||!esperan.length||!(c.vendors||[]).length) return;
+    var quedan=[], marcar=[], avisar=[], viejo=Date.now()-30*864e5;
+    esperan.forEach(function(e){
+      var p=e.p, id=String(p.id); if(PG_ANULADOS[id]) return;
+      if(!PG_IDS[id]){ quedan.push(e); return; }
+      if(!e.avisado) avisar.push((lista||c.pagos||[]).find(function(x){ return x&&String(x.id)===id; })||p);
+      var monto={}; (p.tecnicos||[]).forEach(function(t){ (t.trabajos||[]).forEach(function(w){ monto[String(w.repId)]=w.monto; }); });
+      var faltan=(e.faltan||pgTrabajos(p)).filter(function(rid){
+        var r=(c.reps||[]).find(function(x){ return x&&String(x.id)===rid; }); if(!r) return true;   /* todavía no carga */
+        if(!r.paid) marcar.push(Object.assign({},r,{paid:true,total:r.total||(monto[rid]?String(monto[rid]):"")})); return false;
+      });
+      if(faltan.length&&(p.createdAt||0)>viejo) quedan.push({p:p, avisado:1, faltan:faltan});
+    });
+    pg_pone("espera", quedan);   /* antes de esperar nada: otra pestaña no lo repite */
+    avisar.forEach(function(p){ pgAvisar(p, c.vendors); });
+    await Promise.all(marcar.map(function(r){ return Promise.resolve(upsert(r)).catch(function(){}); }));
+  }
+  useEffect(function(){ cerrarPagos(); },[reps,pagos,vendors]);
   /* Preferencias de notificaciones — qué perfiles reciben cada tipo de correo. */
   async function svNotifPrefs(v){ setNotifPrefs(v); NOTIF_PREFS=v; saveConfigItem("notifprefs", v); }
 
@@ -2375,7 +2403,8 @@ function App() {
         try{
           var pgYo=(d.vendors||[]).find(function(v){ return String(v.id)===EPI_YO.ficha; }), pgPaga=EPI_YO.principal||EPI_YO.papel==="admin_secundario"||!!(pgYo&&pgYo.isAdmin);
           var pgLocalTodo=(pg_load()||[]).filter(function(p){ return pgPaga&&p&&(EPI_YO.principal||!p.nomina); });   /* solo quien paga puede tener algo sin llegar */
-          var pgLocal=pgSinAnulados(pgLocalTodo);
+          var pgLocal=pgSinAnulados(pgLocalTodo); PG_PAGA=pgPaga;
+          if(pgPaga) pgSinAnulados(pg_lee("espera").map(function(e){ return e.p; })).forEach(function(p){ if(!pgLocal.some(function(x){ return pgClave(x)===pgClave(p); })) pgLocal.push(p); });
           if(pgLocal.length!==pgLocalTodo.length){
             /* Este navegador guardaba comprobantes ya anulados: se borran de su copia y el tope se recalcula sin ellos. */
             PG_SEEN_MAX=Math.max(pgSheet.length, pgLocal.length);
@@ -2385,7 +2414,7 @@ function App() {
           pg_guardarLocal(missing);
           if(missing.length){
             pgFinal=pgSheet.concat(missing).sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0);});
-            try{ Promise.resolve(pg_persist(pgFinal)).then(function(r){ if(r&&r.cambios&&r.lista) setPagos(r.lista); }); }catch(_){}
+            try{ Promise.resolve(pg_persist(pgFinal)).then(function(r){ if(r&&r.cambios&&r.lista) setPagos(r.lista); if(r&&r.remoto!==false) cerrarPagos(r.lista); var dice=pgDiceFuera(r); if(dice) alert(dice); }); }catch(_){}
           }
         }catch(_){}
       }
@@ -2675,7 +2704,7 @@ function App() {
     EPI_YO=null; turnoCarga.current++;
     try { localStorage.removeItem("sam_sess"); } catch(e){}
     limpiarCopias(true);
-    setPagos([]); setAdelantos([]); setRegSol([]); setNomAjustes([]); parte_vio("nomAjustes", [], true); parte_vio("regSol", [], true); setPagosReady(false); ADV_LEIDOS=false; PG_SEEN_MAX=0; PG_IDS={}; VENDORS_SAFE=false;
+    PG_PAGA=false; setPagos([]); setAdelantos([]); setRegSol([]); setNomAjustes([]); parte_vio("nomAjustes", [], true); parte_vio("regSol", [], true); setPagosReady(false); ADV_LEIDOS=false; PG_SEEN_MAX=0; PG_IDS={}; VENDORS_SAFE=false;
     setVendors(function(l){ return (l||[]).map(function(v){ return Object.assign(v_copia(v),{_r:1}); }); });
     try { SubidaAdelantada.borrar(); RutaCopia.limpiar(""); } catch(e){}
     try { if(window.SASesion&&window.SASesion.borrar) window.SASesion.borrar(); } catch(e){}
@@ -3394,31 +3423,35 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
     });
     setAusPopup(null);
   }
-  /* Avisa por correo a cada persona incluida en un comprobante. */
-  function notifyComprobante(pago){
-    try{
-      var _sem=(pago.rangoDesde||pago.rangoHasta)?(fmtDate(pago.rangoDesde)+(pago.rangoHasta&&pago.rangoHasta!==pago.rangoDesde?" al "+fmtDate(pago.rangoHasta):"")):"";
-      (pago.tecnicos||[]).forEach(function(t){
-        if(!t.vendorEmail) return;
-        notifyTemplate(resolveNotifRecipients("comprobantePago", vendors, [t.vendorEmail]), "comprobantePago", {tecnico:t.vendorName, semana:_sem, trabajos:(t.trabajos?t.trabajos.length:0)+" trabajos", subtotal:"Q"+(t.subtotal||0).toLocaleString(), descuento:"− Q"+(t.adelanto||0).toLocaleString(), total:"Q"+(t.neto||0).toLocaleString(), folio:pago.folio});
-      });
-    }catch(_){}
+  /* Guarda comprobantes (los nuevos, o unos que no habían llegado). Hasta que el servidor contesta, sus trabajos quedan
+     «Guardando…». El «pagado» y el correo los pone cerrarPagos, cuando el comprobante ya está en la hoja. Devuelve los que quedaron. */
+  const [,setTicPago]=useState(0);
+  async function ocupados(ids, haz){
+    ids.forEach(function(id){ PAGANDO[id]=1; }); setTicPago(function(n){ return n+1; });
+    try{ return await haz(); }
+    finally { ids.forEach(function(id){ delete PAGANDO[id]; }); setTicPago(function(n){ return n+1; }); }
   }
-  /* Registra un comprobante nuevo en el historial y lo abre. */
-  function pushComprobante(pago){
-    setPagoDetail(pago);
-    /* El correo sale con el folio que quedó guardado (si el folio ya lo tenía otro comprobante, el servidor da el siguiente). */
-    Promise.resolve(onSvPagos?onSvPagos([pago].concat(pagos||[])):null).then(function(r){
-      var f=r&&r.folios&&r.folios[String(pago.id)];
-      var fin=(f&&f!==pago.folio)?Object.assign({},pago,{folio:f}):pago;
-      if(fin!==pago) setPagoDetail(function(d){ return d&&d.id===pago.id?fin:d; });
-      notifyComprobante(fin);
+  function pagarCon(mios, hist){
+    return ocupados([].concat.apply([],mios.map(pgTrabajos)), async function(){
+      var son={}, esta={}; mios.forEach(function(p){ son[String(p.id)]=1; }); hist.forEach(function(p){ esta[String(p.id)]=1; });
+      pg_esperar(mios);
+      var r=onSvPagos?await onSvPagos(mios.filter(function(p){ return !esta[String(p.id)]; }).concat(hist),{devolver:true}):null;
+      if(!r){ pg_yaNoEspera(son); alert("No se pagó nada: el historial de pagos llegó incompleto. Actualiza la página e intenta de nuevo."); return []; }
+      if(r.remoto===false){
+        alert((r.contesto?"No se guardó. Epi contestó: "+String(r.error).replace(/^Error: /,"").replace(/^session$/,"tu sesión venció, vuelve a entrar")+".":"Epi no contestó.")
+          +"\n\nLos trabajos siguen pendientes. El comprobante queda en este navegador y se manda otra vez al abrir Epi aquí o al volver a tocar «Pendiente». Cuando quede guardado, pasan a pagados y sale el correo.");
+        return [];
+      }
+      var quedo=(r.lista||[]).filter(function(p){ return p&&son[String(p.id)]&&PG_IDS[String(p.id)]; });
+      if(quedo.length) setPagoDetail(quedo[0]);
+      return quedo;
     });
   }
+  var NO_LEYO="No se pudo confirmar con Epi si ya está en un comprobante. No cambió nada: intenta de nuevo.";
   /* Pago en LOTE: marca todos como pagados y genera UN COMPROBANTE POR TÉCNICO.
      Antes salía uno solo con todas las personas adentro, y ese papel no se puede
      entregar ni firmar: cada quien necesita el suyo, con su folio. */
-  function markPaidBatch(repsToMark, meta){
+  async function markPaidBatch(repsToMark, meta){
     meta=meta||{};
     /* Candado (8-nov-2026: se pagó en lote sin rango y salieron trabajos de junio y uno futuro).
        Sin rango elegido, con trabajos fuera del rango, sin fecha o con fecha futura, no se paga.
@@ -3426,7 +3459,9 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
     var desde=String(meta.rangoDesde||"").slice(0,10), hasta=String(meta.rangoHasta||"").slice(0,10);
     if(!desde||!hasta){ alert("Para pagar en lote primero elige el rango de fechas (desde y hasta) en «Rango de fechas».\n\nNo se pagó nada."); return; }
     var hoyLote=SCHED.hoyGT();
-    var lista=(repsToMark||[]).filter(function(r){ return r&&!r.paid; });
+    var lista=(repsToMark||[]).filter(function(r){ return r&&!r.paid&&!PAGANDO[String(r.id)]; });
+    /* Dos trabajos con el mismo número en Reportes: se paga uno, el otro se dice. */
+    var nums={}, mismos=0; lista=lista.filter(function(r){ var k=String(r.id); if(nums[k]){ mismos++; return false; } nums[k]=1; return true; });
     var sinFecha=lista.filter(function(r){ return !/^\d{4}-\d{2}-\d{2}/.test(String(r.fecha||"")); });
     var fuera=lista.filter(function(r){ var f=String(r.fecha||"").slice(0,10); return f&&(f<desde||f>hasta); });
     var futuros=lista.filter(function(r){ return String(r.fecha||"").slice(0,10)>hoyLote; });
@@ -3438,6 +3473,18 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
       return;
     }
     if(!lista.length) return;
+    /* Los que ya están en un comprobante quedan como pagados con ese mismo: no se hace otro. */
+    var hist=pagos||[], enHoja=function(r){ var p=pgComprobanteDe(hist,r.id); return p&&PG_IDS[String(p.id)]; };
+    if(lista.some(enHoja)){ hist=await ocupados(lista.map(function(r){ return String(r.id); }), function(){ return pgReleer(hist); }); if(!hist){ alert(NO_LEYO); return; } }
+    var yaEstan=lista.filter(enHoja), sinLlegar=[];   /* sinLlegar: comprobantes de estos trabajos que no han quedado en la hoja; se mandan otra vez */
+    lista=lista.filter(function(r){ var p=pgComprobanteDe(hist,r.id); if(p&&!PG_IDS[String(p.id)]&&sinLlegar.indexOf(p)<0) sinLlegar.push(p); return !p; });
+    var dicenYa=yaEstan.length?yaEstan.length+" trabajo"+(yaEstan.length===1?" ya está":"s ya están")+" en un comprobante: queda"+(yaEstan.length===1?"":"n")+" como pagado"+(yaEstan.length===1?"":"s")+" con ese mismo, sin otro correo":"";
+    var marcarYa=function(){ return Promise.all(yaEstan.map(function(r){ return Promise.resolve(onUpsert(Object.assign({},r,{paid:true}))).catch(function(){}); })); };
+    if(!lista.length){
+      if(yaEstan.length&&window.confirm(dicenYa+".\n\n¿Marcar como pagado"+(yaEstan.length===1?"":"s")+"?")) await marcarYa();
+      if(sinLlegar.length) await pagarCon(sinLlegar, hist);
+      return;
+    }
     var personas={}, totalLote=0;
     lista.forEach(function(r){
       var v=(vendors||[]).find(function(x){ return repMatchesVendor(r,x); });
@@ -3448,15 +3495,16 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
     if(!window.confirm("¿Marcar como PAGADOS "+lista.length+" trabajo"+(lista.length===1?"":"s")+"?\n\n"
       +"· Personas: "+nPers+" (sale un comprobante para cada una y se le avisa por correo)\n"
       +"· Total: "+pgMoney(totalLote)+" (antes del descuento de adelantos)\n"
-      +"· Fechas: del "+fmtDate(desde)+" al "+fmtDate(hasta)+"\n\n"
+      +"· Fechas: del "+fmtDate(desde)+" al "+fmtDate(hasta)+"\n"
+      +(dicenYa?"· Además, "+dicenYa+"\n":"")
+      +(mismos?"· "+(mismos===1?"Un trabajo tiene":mismos+" trabajos tienen")+" el mismo número que otro en Reportes: se paga uno solo. Revísalo"+(mismos===1?"":"s")+" en la hoja\n":"")
+      +(sinLlegar.length?"· Se manda"+(sinLlegar.length===1?"":"n")+" otra vez "+sinLlegar.length+" comprobante"+(sinLlegar.length===1?"":"s")+" que no "+(sinLlegar.length===1?"había":"habían")+" llegado\n":"")+"\n"
       +"Revisa que el rango sea la semana que vas a pagar.")) return;
-    repsToMark=lista;
-    var updated=(repsToMark||[]).map(function(r){
+    if(yaEstan.length) marcarYa();
+    var updated=lista.map(function(r){
       var at=autoTarifa(r.reportadoPor||"",vendors);
       return Object.assign({},r,{paid:true,total:r.total||at.tarifa||String(pgEffTotal(r,vendors,props)||"")});
     });
-    updated.forEach(function(r){ onUpsert(r); });
-    if(!updated.length) return;
     var afterReps=reps.map(function(r){ var u=updated.find(function(x){return x.id===r.id;}); return u||r; });
     /* Un grupo por persona (se ancla por vendorId y por todos sus correos). */
     var grupos=[], idx={};
@@ -3466,45 +3514,50 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
       if(idx[k]==null){ idx[k]=grupos.length; grupos.push([]); }
       grupos[idx[k]].push(r);
     });
-    var hist=pagos||[];
+    var antes=hist;
     var nuevos=grupos.map(function(g){
       var pago=buildComprobante(g,{vendors:vendors,adelantos:adelantos,allReps:afterReps,applyAdelanto:true,tipo:"lote",generadoPor:adminName,folio:pgFolio(hist),rangoDesde:meta.rangoDesde||"",rangoHasta:meta.rangoHasta||""});
       hist=[pago].concat(hist);
       return pago;
     });
-    setPagoDetail(nuevos[0]);
-    Promise.resolve(onSvPagos?onSvPagos(hist):null).then(function(res){
-    /* Con el folio que quedó guardado (si el folio ya lo tenía otro comprobante, el servidor da el siguiente). */
-    var _ff=(res&&res.folios)||{};
-    nuevos=nuevos.map(function(p){ var f=_ff[String(p.id)]; return (f&&f!==p.folio)?Object.assign({},p,{folio:f}):p; });
-    setPagoDetail(function(d){ return d&&d.id===nuevos[0].id?nuevos[0]:d; });
+    var son={}; nuevos.forEach(function(p){ son[String(p.id)]=1; });
+    nuevos=(await pagarCon(nuevos.concat(sinLlegar), antes)).filter(function(p){ return son[String(p.id)]; });
+    if(!nuevos.length) return;
+    var trabajos=nuevos.reduce(function(s,p){ return s+pgTrabajos(p).length; },0);
     /* Queda en la Bitácora: quién, cuándo, folios y total. */
     try{
       var _fol=nuevos.map(function(p){ return p.folio; });
       var _b=nuevos.reduce(function(s,p){ return s+(p.totalBruto||0); },0), _d=nuevos.reduce(function(s,p){ return s+(p.totalDescuento||0); },0);
-      apiCall("logEvento",{tipo:"pagos",detalle:"Pago en lote: "+updated.length+" trabajo"+(updated.length===1?"":"s")+" · "+nuevos.length+" comprobante"+(nuevos.length===1?"":"s")+" ("+_fol.join(", ")+") · bruto "+pgMoney(_b)+" · descuento de adelantos "+pgMoney(_d)+" · neto "+pgMoney(_b-_d)+" · del "+fmtDate(desde)+" al "+fmtDate(hasta),
-        usuario:"app · "+adminName, extra:{folios:_fol, trabajos:updated.length, bruto:_b, descuento:_d, neto:_b-_d, desde:desde, hasta:hasta}}).catch(function(){});
+      apiCall("logEvento",{tipo:"pagos",detalle:"Pago en lote: "+trabajos+" trabajo"+(trabajos===1?"":"s")+" · "+nuevos.length+" comprobante"+(nuevos.length===1?"":"s")+" ("+_fol.join(", ")+") · bruto "+pgMoney(_b)+" · descuento de adelantos "+pgMoney(_d)+" · neto "+pgMoney(_b-_d)+" · del "+fmtDate(desde)+" al "+fmtDate(hasta),
+        usuario:"app · "+adminName, extra:{folios:_fol, trabajos:trabajos, bruto:_b, descuento:_d, neto:_b-_d, desde:desde, hasta:hasta}}).catch(function(){});
     }catch(_){}
-    nuevos.forEach(notifyComprobante);
-    });
   }
 
-  function markPaid(idOrRep,p) {
+  /* Devuelve false si el trabajo no cambió. */
+  async function markPaid(idOrRep,p) {
     /* markPaid(id, bool) — toggle paid    |    markPaid(repObj) — update any field */
     var prev=reps.find(function(x){return x.id===(typeof idOrRep==="object"?idOrRep.id:idOrRep);});
     var base;
     if (typeof idOrRep==="object") { base=Object.assign({},reps.find(function(x){return x.id===idOrRep.id;})||{},idOrRep); }
     else { base=Object.assign({},reps.find(function(x){return x.id===idOrRep;})||{},{paid:p}); }
-    onUpsert(base);
+    if(PAGANDO[String(base.id)]) return false;   /* se está guardando su pago */
     /* Transición a "pagado" de un solo trabajo → comprobante individual. */
-    try {
-      var wasPaid = prev && prev.paid;
-      if (!wasPaid && base.paid && isPayable(base, vendors)) {
+    if(!(prev&&prev.paid) && base.paid && isPayable(base, vendors)) {
+        var hist=pagos||[], ya=pgComprobanteDe(hist, base.id);
+        if(ya&&PG_IDS[String(ya.id)]){   /* se relee: pudo anularse en la hoja */
+          hist=await ocupados([String(base.id)], function(){ return pgReleer(hist); }); if(!hist){ alert(NO_LEYO); return false; }
+          ya=pgComprobanteDe(hist, base.id);
+          if(ya&&PG_IDS[String(ya.id)]){
+            if(reps.filter(function(x){ return String(x.id)===String(base.id); }).length>1){ alert("Hay dos trabajos con el mismo número en Reportes, y ese número ya está en el comprobante "+(ya.folio||"")+". No cambió nada: revísalos en la hoja."); return false; }
+            alert("Ese trabajo ya está en el comprobante "+(ya.folio||"")+". Queda como pagado con ese mismo: no se hace otro ni sale otro correo."); onUpsert(base); return true;
+          }
+        }
+        if(ya) return (await pagarCon([ya],hist)).length>0;   /* no había llegado a la hoja: se manda otra vez */
         var afterReps=reps.map(function(x){return x.id===base.id?base:x;});
-        var pago=buildComprobante([base],{vendors:vendors,adelantos:adelantos,allReps:afterReps,applyAdelanto:false,tipo:"individual",generadoPor:adminName,folio:pgFolio(pagos),rangoDesde:base.fecha,rangoHasta:base.fecha});
-        pushComprobante(pago);
-      }
-    } catch(_){}
+        var pago=buildComprobante([base],{vendors:vendors,adelantos:adelantos,allReps:afterReps,applyAdelanto:false,tipo:"individual",generadoPor:adminName,folio:pgFolio(hist),rangoDesde:base.fecha,rangoHasta:base.fecha});
+        return (await pagarCon([pago],hist)).length>0;
+    }
+    onUpsert(base); return true;
   }
   function qaUpdate(id,status,comment,tipo) {
     var r=reps.find(function(x){return x.id===id;}); if(!r) return;
@@ -3657,7 +3710,7 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
       <div style={{display:tab==="cfg" ?"block":"none"}}><CfgView  regSol={regSol} onSvRegSol={onSvRegSol} reps={reps} vendors={vendors} props={props} codigos={codigos||{}} onSvCodigos={onSvCodigos} onVerComo={onVerComo} feedback={feedback} onSvFeedback={onSvFeedback} schedules={schedules} adminPin={adminPin} company={company} extCats={extCats||[]} notifPrefs={notifPrefs} canNotif={canNotif} onSvNotifPrefs={onSvNotifPrefs} formCfg={formCfg} onSvFormCfg={onSvFormCfg} onSvV={onSvV} onSvP={onSvP} onSvPin={onSvPin} onSvCo={onSvCo} onSvExtCats={onSvExtCats}/></div>
       {adminVendor&&<div style={{display:tab==="account"?"block":"none"}}><VendorAccount vendor={adminVendor} allVendors={vendors} allReps={reps} onSvV={onSvV}/></div>}
 
-      {detail&&<DetailModal rep={detail} vendors={vendors} props={props} reservas={reservas||[]} schedules={schedules||[]} onSvSchedules={onSvSchedules} hasLinkedDmg={reps.some(function(x){return isDanos(x.categoria)&&String(x._linkedToReport||"")===String(detail.id);})} onExtract={extractDanios} onClose={function(){setDetail(null);}} onMarkPaid={function(p){markPaid(detail.id,p);setDetail(function(x){return Object.assign({},x,{paid:p});});}} onSave={function(r){onUpsert(r);setDetail(r);}} onQA={qaUpdate} onDelete={function(){setCDel(detail.id);}}/>}
+      {detail&&<DetailModal rep={detail} vendors={vendors} props={props} reservas={reservas||[]} schedules={schedules||[]} onSvSchedules={onSvSchedules} hasLinkedDmg={reps.some(function(x){return isDanos(x.categoria)&&String(x._linkedToReport||"")===String(detail.id);})} onExtract={extractDanios} onClose={function(){setDetail(null);}} onMarkPaid={function(p){ var id=detail.id; markPaid(id,p).then(function(bien){ if(bien) setDetail(function(x){return x&&x.id===id?Object.assign({},x,{paid:p}):x;}); }); }} onSave={function(r){onUpsert(r);setDetail(r);}} onQA={qaUpdate} onDelete={function(){setCDel(detail.id);}}/>}
       {cDel&&<Overlay><ConfirmDel onCancel={function(){setCDel(null);}} onConfirm={function(){onDelete(cDel);setCDel(null);setDetail(null);}}/></Overlay>}
       {pagoDetail&&<PagoComprobanteModal pago={pagoDetail} company={company} isAdmin={canNotif} focusEmail={canNotif?null:((adminVendor&&adminVendor.email)||null)} pagos={pagos} onSvPagos={onSvPagos} onClose={function(){setPagoDetail(null);}}/>}
     </div>
@@ -4379,11 +4432,11 @@ function OpsDash({reps,props,vendors,reviews,rvCasos,rvIA,adelantos,onMarkPaidBa
             <div style={{fontSize:12.5,color:C.green,fontWeight:600}}>
               {fReps.filter(function(r){return !r.paid&&isPayable(r,vendors,props);}).length} trabajo{fReps.filter(function(r){return !r.paid;}).length!==1?"s":""} pendientes de pago{selGroup?" de "+selGroup.label:""}
             </div>
-            <button onClick={function(){
+            <button disabled={Object.keys(PAGANDO).length>0} onClick={function(){
               var toMark = fReps.filter(function(r){return !r.paid&&isPayable(r,vendors,props);});
               if(onMarkPaidBatch) onMarkPaidBatch(toMark,{rangoDesde:fDesde,rangoHasta:fHasta});
             }} style={{padding:"7px 16px",borderRadius:7,border:"none",background:"#3d6b52",color:"#fff",fontSize:12,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>
-              ✓ Marcar todos como pagados
+              {Object.keys(PAGANDO).length>0?"Guardando…":"✓ Marcar todos como pagados"}
             </button>
           </div>
         )}
@@ -4434,7 +4487,7 @@ function MobileJobList({reps,onSelect,onMarkPaid,vendors,props}) {
                 {danos
                   ? <span style={{padding:"5px 11px",borderRadius:"var(--sa-pill)",fontSize:10,fontWeight:700,letterSpacing:".08em",background:"#F0EDE8",color:C.earth}}>SEGUIMIENTO</span>
                   : (pagable
-                    ? <button onClick={function(e){e.stopPropagation();onMarkPaid(r.id,!r.paid);}} style={{padding:"7px 13px",minHeight:34,borderRadius:"var(--sa-pill)",border:"none",fontSize:11.5,fontWeight:700,cursor:"pointer",background:r.paid?"#E8F2ED":"#F7E7E4",color:r.paid?C.green:C.red,whiteSpace:"nowrap"}}>{r.paid?"✓ Pagado":"● Pendiente"}</button>
+                    ? <button disabled={!!PAGANDO[String(r.id)]} onClick={function(e){e.stopPropagation();onMarkPaid(r.id,!r.paid);}} style={{padding:"7px 13px",minHeight:34,borderRadius:"var(--sa-pill)",border:"none",fontSize:11.5,fontWeight:700,cursor:"pointer",background:r.paid?"#E8F2ED":"#F7E7E4",color:r.paid?C.green:C.red,whiteSpace:"nowrap"}}>{r.paid?"✓ Pagado":"● Pendiente"}</button>
                     : <span style={{fontSize:12,color:C.gray}}>—</span>)}
               </span>
             </div>
@@ -4477,7 +4530,7 @@ function TableView({reps,total,visible,showAll,onToggleAll,onSelect,onMarkPaid,v
               <div style={{fontSize:13,color:C.black,lineHeight:1.55,paddingRight:12}}>{r.descripcion}</div>
               <QuickEditTotal rep={r} vendors={vendors} onSave={function(val){onMarkPaid(Object.assign({},r,{total:val}));}}/>
               <div onClick={function(e){e.stopPropagation();}} style={{display:"flex",flexDirection:"column",gap:5}}>
-                {isDanos(r.categoria) ? <span style={{padding:"4px 9px",borderRadius:"var(--sa-pill)",fontSize:9.5,fontWeight:700,letterSpacing:".08em",background:"#F0EDE8",color:C.earth,whiteSpace:"nowrap"}}>SEGUIMIENTO</span> : (r.total||autoTarifa(r.reportadoPor||"",vendors).tarifa) ? <button onClick={function(e){e.stopPropagation();onMarkPaid(r.id,!r.paid);}} style={{padding:"5px 10px",borderRadius:"var(--sa-pill)",border:"none",fontSize:11,fontWeight:700,cursor:"pointer",background:r.paid?"#E8F2ED":"#F7E7E4",color:r.paid?C.green:C.red,whiteSpace:"nowrap"}}>{r.paid?"✓ Pagado":"● Pendiente"}</button> : <span style={{fontSize:12,color:C.gray}}>—</span>}
+                {isDanos(r.categoria) ? <span style={{padding:"4px 9px",borderRadius:"var(--sa-pill)",fontSize:9.5,fontWeight:700,letterSpacing:".08em",background:"#F0EDE8",color:C.earth,whiteSpace:"nowrap"}}>SEGUIMIENTO</span> : (r.total||autoTarifa(r.reportadoPor||"",vendors).tarifa) ? <button disabled={!!PAGANDO[String(r.id)]} onClick={function(e){e.stopPropagation();onMarkPaid(r.id,!r.paid);}} style={{padding:"5px 10px",borderRadius:"var(--sa-pill)",border:"none",fontSize:11,fontWeight:700,cursor:"pointer",background:r.paid?"#E8F2ED":"#F7E7E4",color:r.paid?C.green:C.red,whiteSpace:"nowrap"}}>{r.paid?"✓ Pagado":"● Pendiente"}</button> : <span style={{fontSize:12,color:C.gray}}>—</span>}
                 {r.pagadoPor&&<span style={{fontSize:9.5,fontWeight:700,letterSpacing:".08em",padding:"2px 7px",borderRadius:"var(--sa-pill)",whiteSpace:"nowrap",background:r.pagadoPor==="Spacio AM"?"#E8EDF3":"#FEF0EC",color:r.pagadoPor==="Spacio AM"?"#3B6691":"#E9826A"}}>{r.pagadoPor}</span>}
               </div>
             </div>
@@ -8991,7 +9044,7 @@ function DetailModalView({rep,vendors,props,onClose,onMarkPaid,onDelete,onSave,o
                   <div style={{fontSize:10,color:C.earth,fontWeight:700,letterSpacing:".14em",textTransform:"uppercase",marginBottom:10}}>Estado de pago</div>
                   <div style={{display:"flex",gap:10,alignItems:"center",marginBottom:12}}>
                     <div style={{flex:1,padding:"11px 14px",borderRadius:10,background:rep.paid?"#E8F2ED":"#F8ECE9",fontSize:14,fontWeight:700,color:rep.paid?C.green:C.attentionText}}>{rep.paid?"✓ Pagado":"● Pendiente"}</div>
-                    <button onClick={function(){onMarkPaid(!rep.paid);}} style={{padding:"11px 16px",borderRadius:10,border:"1.5px solid "+C.gray,background:"#fff",fontSize:12.5,fontWeight:600,cursor:"pointer",color:C.black,whiteSpace:"nowrap"}}>{rep.paid?"Marcar pendiente":"Marcar pagado ✓"}</button>
+                    <button disabled={!!PAGANDO[String(rep.id)]} onClick={function(){onMarkPaid(!rep.paid);}} style={{padding:"11px 16px",borderRadius:10,border:"1.5px solid "+C.gray,background:"#fff",fontSize:12.5,fontWeight:600,cursor:"pointer",color:C.black,whiteSpace:"nowrap"}}>{PAGANDO[String(rep.id)]?"Guardando…":rep.paid?"Marcar pendiente":"Marcar pagado ✓"}</button>
                   </div>
                   <div style={{marginBottom:12}}>
                     <div style={{fontSize:10,color:C.earth,fontWeight:700,letterSpacing:".14em",textTransform:"uppercase",marginBottom:8}}>¿Quién paga este trabajo?</div>
@@ -19534,6 +19587,54 @@ function pgClave(p){
   if(p.id!=null&&p.id!=="") return "id:"+p.id;
   return p.folio?"f:"+p.folio:"";
 }
+/* Un trabajo va en un solo comprobante (el servidor lo cuida: pggRepetidos_ en pagosguardar.js). PAGANDO: los trabajos cuyo
+   pago se está guardando. PG_PAGA: quien entró puede pagar. */
+var PAGANDO={}, PG_PAGA=IS_CLAUDE_SANDBOX, pgUsarLeida=null;
+/* Dos listas de este navegador. «espera»: los comprobantes que se están pagando, hasta que sus trabajos quedan como pagados
+   ({p, avisado, faltan}). «fuera»: los que Epi no guardó ({p, motivo, en}), solo de copia: no se mandan otra vez. */
+var PG_MEM={};
+function pg_lee(k){ if(PG_MEM[k]) return PG_MEM[k]; try{ var l=JSON.parse(localStorage.getItem("sam_pagos_"+k)||"[]"); return Array.isArray(l)?l:[]; }catch(_){ return []; } }
+function pg_pone(k,l){ try{ if(l.length) localStorage.setItem("sam_pagos_"+k,JSON.stringify(l)); else localStorage.removeItem("sam_pagos_"+k); delete PG_MEM[k]; }catch(_){ PG_MEM[k]=l; } }
+function pg_yaNoEspera(ids){ pg_pone("espera", pg_lee("espera").filter(function(e){ return !ids[String(e.p.id)]; })); }
+function pg_esperar(mios){
+  var hay=pg_lee("espera"); pg_pone("espera", hay.concat(mios.filter(function(p){ return !hay.some(function(e){ return String(e.p.id)===String(p.id); }); }).map(function(p){ return {p:p}; })));
+}
+/* Lo que se le dice a quien paga cuando un comprobante no entró, con los trabajos que quedaron sin ninguno. */
+function pgDiceFuera(r){
+  if(!r||!r.descartados||!((r.caidos||[]).length||r.descartados.some(function(id){ return PG_IDS[String(id)]; }))) return "";
+  var van={}, sin=[]; (r.caidos||[]).forEach(function(p){ (p.tecnicos||[]).forEach(function(t){ (t.trabajos||[]).forEach(function(w){
+    var id=String(w.repId==null?"":w.repId); if(!id||van[id]||pgComprobanteDe(r.lista,id)) return; van[id]=1;
+    sin.push("· "+(w.propiedad||"—")+" · "+fmtDate(w.fecha)+" · "+pgMoney(w.monto||0));
+  }); }); });
+  return (r.motivo||V_FUERA)+(sin.length?"\n\nQued"+(sin.length===1?"ó un trabajo":"aron "+sin.length+" trabajos")+" sin comprobante y sin pagar. Págal"+(sin.length===1?"o":"os")+" otra vez:\n"+sin.slice(0,12).join("\n")+(sin.length>12?"\n· y "+(sin.length-12)+" más":""):"");
+}
+/* Los pagos como están en la hoja, más los de aquí que no han llegado. null si no se pudo leer entera. */
+async function pgReleer(pagos){
+  if(IS_CLAUDE_SANDBOX) return pagos;
+  try{
+    var l=pg_merge(await apiCall("getConfig")||{}); if(!Array.isArray(l)||!PG_COMPLETE) return null;
+    var todo=pgSinAnulados(l.concat(pg_sinLlegar(pagos))).sort(function(a,b){ return (b.createdAt||0)-(a.createdAt||0); });
+    PG_SEEN_MAX=todo.length; if(pgUsarLeida) pgUsarLeida(todo); return todo;
+  }catch(_){ return null; }
+}
+/* Los que sí quedaron de una lista que se mandó a guardar, y lo que se dice de los que no. */
+function pgQuedaron(r, nuevos){ var no={}; ((r&&r.descartados)||[]).forEach(function(id){ no[String(id)]=1; }); return nuevos.filter(function(p){ return !no[String(p.id)]; }); }
+function pgNoEntraron(n){ return n?" "+n+" no se "+(n===1?"guardó: sus trabajos ya están":"guardaron: sus trabajos ya están")+" en otro comprobante.":""; }
+/* Avisa por correo a cada persona incluida en el comprobante. */
+function pgAvisar(pago, vendors){
+  try{
+    var _sem=(pago.rangoDesde||pago.rangoHasta)?(fmtDate(pago.rangoDesde)+(pago.rangoHasta&&pago.rangoHasta!==pago.rangoDesde?" al "+fmtDate(pago.rangoHasta):"")):"";
+    (pago.tecnicos||[]).forEach(function(t){
+      if(!t.vendorEmail) return;
+      notifyTemplate(resolveNotifRecipients("comprobantePago", vendors, [t.vendorEmail]), "comprobantePago", {tecnico:t.vendorName, semana:_sem, trabajos:(t.trabajos?t.trabajos.length:0)+" trabajos", subtotal:"Q"+(t.subtotal||0).toLocaleString(), descuento:"− Q"+(t.adelanto||0).toLocaleString(), total:"Q"+(t.neto||0).toLocaleString(), folio:pago.folio});
+    });
+  }catch(_){}
+}
+function pgTrabajos(p){
+  var ids=[]; ((p&&p.tecnicos)||[]).forEach(function(t){ ((t&&t.trabajos)||[]).forEach(function(w){ if(w&&w.repId!=null&&w.repId!=="") ids.push(String(w.repId)); }); });
+  return ids;
+}
+function pgComprobanteDe(pagos, repId){ return pgSinAnulados(pagos||[]).find(function(p){ return pgTrabajos(p).indexOf(String(repId))>=0; })||null; }
 /* Los ids que este app sabe que están guardados: con «permitirBorrar», lo que falta de aquí se pide quitar. */
 var PG_IDS={};
 function pgRecordarIds(list){ PG_IDS={}; (list||[]).forEach(function(p){ if(p&&p.id!=null) PG_IDS[String(p.id)]=1; }); }
@@ -19612,6 +19713,7 @@ function pg_persist(list, opts){
   }
   PG_SEEN_MAX=Math.max(PG_SEEN_MAX,n);
   pg_guardarLocal(IS_CLAUDE_SANDBOX?list:pg_sinLlegar(list));
+  if(IS_CLAUDE_SANDBOX) pgRecordarIds(list);
   if(IS_CLAUDE_SANDBOX) return {ok:true, lista:list, cambios:false, folios:{}};
   /* Una sola llamada: el servidor une esta lista con la del Sheet con su candado (pagosguardar.js). Lo que otra
      pantalla guardó y esta no tiene se conserva; un folio repetido recibe el siguiente libre. Nunca mandamos el
@@ -19619,13 +19721,18 @@ function pg_persist(list, opts){
   var borrar=[];
   if(permitido){ var ahora={}; list.forEach(function(p){ if(p&&p.id!=null) ahora[String(p.id)]=1; }); borrar=Object.keys(PG_IDS).filter(function(id){ return !ahora[id]; }); }
   var quitarSoporte=(opts&&opts.quitarSoporte)||[];
-  return apiCall("guardarPagos",{lista:pg_lean(list), borrar:borrar, quitarSoporte:quitarSoporte},{timeout:60000}).then(function(r){
+  var porPagar=pg_lee("espera").map(function(e){ return String(e.p.id); });   /* sus trabajos se marcan pagados cuando esto conteste (pggRepetidos_) */
+  return apiCall("guardarPagos",{lista:pg_lean(list), borrar:borrar, quitarSoporte:quitarSoporte, porPagar:porPagar},{timeout:60000}).then(function(r){
     r=r||{};
     var ren={}, sop={}, folios={};
     (r.renumerados||[]).forEach(function(x){ if(x&&x.id!=null){ ren[String(x.id)]=x.a; } });
     (r.soportes||[]).forEach(function(x){ if(x&&x.id!=null) sop[String(x.id)]=x.soporte; });
-    var cambios=!!((r.recuperados||[]).length||Object.keys(ren).length||Object.keys(sop).length);
-    var fin=list.map(function(p){
+    /* Uno que esta pantalla hizo y no quedó sale de la lista; lo que ya estaba guardado se queda. */
+    var fuera={}; (r.descartados||[]).forEach(function(id){ if(!PG_IDS[String(id)]) fuera[String(id)]=1; });
+    var guardadas=pg_lee("fuera"), caidos=list.filter(function(p){ return p&&p.id!=null&&fuera[String(p.id)]&&!guardadas.some(function(e){ return String(e.p.id)===String(p.id); }); });
+    if(caidos.length){ pg_pone("fuera", guardadas.concat(pg_lean(caidos).map(function(p){ return {p:p, motivo:r.motivo||"", en:Date.now()}; })).slice(-50)); pg_yaNoEspera(fuera); }
+    var cambios=!!((r.recuperados||[]).length||Object.keys(ren).length||Object.keys(sop).length||Object.keys(fuera).length);
+    var fin=list.filter(function(p){ return !(p&&p.id!=null&&fuera[String(p.id)]); }).map(function(p){
       if(!p||p.id==null) return p;
       var k=String(p.id), q=p;
       if(ren[k]) q=Object.assign({},q,{folio:ren[k],folioRepetido:p.folio});
@@ -19633,14 +19740,14 @@ function pg_persist(list, opts){
       return q;
     }).concat(pgSinAnulados(r.recuperados||[])).sort(function(a,b){ return (b.createdAt||0)-(a.createdAt||0); });
     fin.forEach(function(p){ if(p&&p.id!=null) folios[String(p.id)]=p.folio; });
-    PG_SEEN_MAX=Math.max(PG_SEEN_MAX,fin.length);
+    PG_SEEN_MAX=Object.keys(fuera).length?fin.length:Math.max(PG_SEEN_MAX,fin.length);
     pgRecordarIds(fin);
     pg_guardarLocal([]);
-    return {ok:true, lista:fin, cambios:cambios, folios:folios, descartados:r.descartados, motivo:r.motivo};
+    return {ok:true, lista:fin, cambios:cambios, folios:folios, descartados:r.descartados, motivo:r.motivo, caidos:caidos};
   }).catch(function(e){
     /* No llegó al Sheet: queda la copia de este navegador y vuelve sola al abrir Epi otra vez. */
     try{ apiCall("logEvento",{tipo:"error",detalle:"No se pudo guardar el historial de pagos: "+((e&&e.message)||"sin conexión")+" · queda la copia de este navegador",usuario:"app"}).catch(function(){}); }catch(_){}
-    return {ok:true, lista:list, cambios:false, folios:{}, remoto:false, error:(e&&e.message)||"sin conexión"};
+    return {ok:true, lista:list, cambios:false, folios:{}, remoto:false, contesto:!!(e&&e.contesto), error:(e&&e.message)||"sin conexión"};
   });
 }
 function pgMoney(n){ return epiMoney(n); }
@@ -19695,7 +19802,7 @@ function buildComprobante(repsPaid, opts){
   var totalBruto=tecnicos.reduce(function(s,t){return s+t.subtotal;},0);
   var totalDesc =tecnicos.reduce(function(s,t){return s+t.adelanto;},0);
   return {
-    id:"pg_"+Date.now()+"_"+Math.floor(Math.random()*1000),
+    id:"pg_"+Date.now()+"_"+Math.floor(Math.random()*1e6),
     folio: opts.folio||("CP-"+Date.now().toString(36).toUpperCase().slice(-6)),
     createdAt: Date.now(),
     fechaPago: todayStr(),
@@ -20367,12 +20474,14 @@ function RecuperarPagos({pagos, onSvPagos}){
         setMsg("Se encontraron "+extra.length+" comprobante"+(extra.length===1?"":"s")+", pero no se pudieron guardar: la lectura del Sheet llegó incompleta. Recarga la página y vuelve a intentarlo.");
         setBusy(false); return;
       }
+      var van=pgQuedaron(ok,extra).length, no=extra.length-van;
+      if(!van){ setMsg("No se recuperó ninguno."+pgNoEntraron(no)); setBusy(false); return; }
       setMsg("Se encontraron "+extra.length+" comprobante"+(extra.length===1?"":"s")+". Confirmando que quedaron en Google Sheets…");
-      var enSheet=await pgVerificar(full.length);
-      setMsg("Se recuperaron "+extra.length+" comprobante"+(extra.length===1?"":"s")+"."
+      var enSheet=await pgVerificar(full.length-no);
+      setMsg("Se recuperaron "+van+" comprobante"+(van===1?"":"s")+"."+pgNoEntraron(no)
         + (enSheet.ok
             ? " Confirmado en Google Sheets: "+enSheet.n+" comprobantes guardados."
-            : " ATENCIÓN: en Google Sheets solo se leen "+enSheet.n+" de "+full.length+". NO borres los datos de este navegador — es la única copia. Espera unos segundos y vuelve a presionar el botón; si sigue igual, avísame."));
+            : " ATENCIÓN: en Google Sheets solo se leen "+enSheet.n+" de "+(full.length-no)+". NO borres los datos de este navegador — es la única copia. Espera unos segundos y vuelve a presionar el botón; si sigue igual, avísame."));
     }catch(e){ setMsg("No se pudo leer el respaldo: "+((e&&e.message)||"sin conexión")); }
     setBusy(false);
   }
@@ -20464,10 +20573,12 @@ function ReconstruirPagos({reps, vendors, pagos, onSvPagos}){
         setMsg("Se armaron "+nuevos.length+" comprobantes, pero no se pudieron guardar: la lectura del Sheet llegó incompleta. Recarga la página y vuelve a intentarlo — nada quedó a medias.");
         setBusy(false); return;
       }
-      setMsg("Se reconstruyeron "+nuevos.length+" comprobantes con "+prev.reps+" trabajos pagados. Confirmando que quedaron en Google Sheets…");
+      var van=pgQuedaron(ok,nuevos), no=nuevos.length-van.length, trabs=van.reduce(function(s,p){ return s+pgTrabajos(p).length; },0);
+      if(!van.length){ setMsg("No se reconstruyó ninguno."+pgNoEntraron(no)); setPrev(null); setBusy(false); return; }
+      setMsg("Se reconstruyeron "+van.length+" comprobantes con "+trabs+" trabajos pagados. Confirmando que quedaron en Google Sheets…");
       setPrev(null);
-      var enSheet=await pgVerificar(total);
-      setMsg("Se reconstruyeron "+nuevos.length+" comprobantes con "+prev.reps+" trabajos pagados, sin el descuento de adelanto del original."
+      total-=no; var enSheet=await pgVerificar(total);
+      setMsg("Se reconstruyeron "+van.length+" comprobantes con "+trabs+" trabajos pagados, sin el descuento de adelanto del original."+pgNoEntraron(no)
         + (enSheet.ok
             ? " Confirmado en Google Sheets: "+enSheet.n+" comprobantes guardados."
             : " ATENCIÓN: en Google Sheets solo se leen "+enSheet.n+" de "+total+". No cierres esta pestaña — espera unos segundos y vuelve a presionar «Revisar qué se puede reconstruir» para confirmar. Si sigue igual, avísame: el guardado al Sheet está fallando."));
@@ -20579,10 +20690,12 @@ function RestaurarPagos({pagos, onSvPagos}){
       setMsg("No se pudieron guardar: la lectura del Sheet llegó incompleta. Recarga la página y vuelve a pegar el texto.");
       setBusy(false); return;
     }
+    var no=cuantos-pgQuedaron(ok,prev.nuevos).length; cuantos-=no; total-=no;
+    if(!cuantos){ setMsg("No se restauró ninguno."+pgNoEntraron(no)); setBusy(false); return; }
     setMsg("Restaurados "+cuantos+" comprobantes. Confirmando que quedaron en Google Sheets…");
     setPrev(null); setTxt("");
     var enSheet=await pgVerificar(total);
-    setMsg("Restaurados "+cuantos+" comprobantes con su folio y su descuento originales."
+    setMsg("Restaurados "+cuantos+" comprobantes con su folio y su descuento originales."+pgNoEntraron(no)
       + (enSheet.ok
           ? " Confirmado en Google Sheets: "+enSheet.n+" comprobantes guardados."
           : " ATENCIÓN: en Google Sheets solo se leen "+enSheet.n+" de "+total+". No cierres esta pestaña: espera unos segundos y vuelve a pegar el texto para confirmar."));
