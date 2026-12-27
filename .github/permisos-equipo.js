@@ -65,6 +65,7 @@ function mundo(o = {}) {
   w.clave = (id, c) => cx.epiClaveVendorOk_({ id }, c);
   w.cx = cx; return w;
 }
+if (require.main !== module) { module.exports = { mundo, EQUIPO, ROL, ROBOT, RAIZ, PAGINAS }; return; }   // lecturas-equipo.js usa el mismo mundo de mentira
 const cambia = (l, id, x) => l.map(v => (v.id === id ? Object.assign({}, v, x) : v));
 const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const FOTO = 'data:image/jpeg;base64,' + 'A'.repeat(200);
@@ -93,7 +94,7 @@ for (const [q, id] of [['ana', 'v3'], ['eva', 'v4'], ['ext', 'v5'], ['segundo', 
   for (const key of ['vendors', 'vendors_2', 'vendors_n']) { w = mundo(); r = w.guarda('', [], { key, session: 'inventada.firma' }); const r2 = w.guarda('', [], { key }); ok(r.error === 'session' && r2.error === 'session' && igual(w.lista(), EQUIPO()), 'sin sesión válida, ' + key + ' responde «session» (la pantalla vuelve al login)'); }
   for (const [q, m] of [['baja', 'quien está de baja'], ['nadie', 'quien no está en la lista'], ['otraapp', 'quien solo es principal en otra app']]) { w = mundo(); r = w.guarda(q, cambia(w.lista(), 'v6', { phone: '0', active: true })); ok(!r.ok && /no está en la lista/.test(r.error) && igual(w.lista(), EQUIPO()), m + ': no guarda, y se lo dice'); }
   w = mundo(); r = w.pide('jefa', { action: 'saveConfig', key: 'adminpin', value: '1234' }); ok(!r.ok && !('EPI_ADMIN_PIN' in w.props), 'el PIN sigue sin guardarse por aquí');
-  for (const key of ['ausencias', 'swaps', 'feedback', 'regSol', 'adelantos', 'codigos', 'hubTareas']) { w = mundo(); r = w.guarda('ana', [{ id: 1 }], { key }); ok(r.ok && w.cfg.some(f => f[0] === key), 'el trabajo diario sigue igual: ' + key); } }
+  for (const key of ['ausencias', 'swaps', 'feedback', 'regSol', 'adelantos', 'codigos', 'hubTareas']) { w = mundo(); r = w.guarda('ana', [{ id: 1, vendorEmail: 'ana@prueba.test', email: 'x@prueba.test' }], { key }); ok(r.ok && w.cfg.some(f => f[0] === key), 'el trabajo diario sigue igual: ' + key); } }
 
 /* 3. El correo propio: solo si el login ya lo tiene */
 { const N = 'nueva@prueba.test', mueve = (w, q, a) => { const p = w.login[q + '@prueba.test']; delete w.login[q + '@prueba.test']; w.login[a] = Object.assign({}, p, { email: a }); return 'firmada.' + p.user_id; };
@@ -123,7 +124,7 @@ for (const [q, id] of [['ana', 'v3'], ['eva', 'v4'], ['ext', 'v5'], ['segundo', 
     w.pide('ana', { action: 'logEvento', tipo: '=1', detalle: '+x', usuario: "'a", extra: '-b' }); const b = w.pide('ana', { action: 'getBitacora' }).data.eventos[0]; ok(b.tipo === '=1' && b.detalle === '+x' && b.usuario === "'a" && b.extra === '-b', 'la bitácora se lee como se escribió');
     const hoy = new Date().toISOString().slice(0, 10); w.pide('ana', { action: 'saveConfig', key: 'schedules', value: [{ id: '=1', fecha: hoy, propiedad: '-x', hora: '11:00', horaFin: '15:00' }] }); const s = w.pide('ana', { action: 'getConfig', slim: 1 }).data.schedules[0]; ok(s && s.id === '=1' && s.propiedad === '-x' && s.hora === '11:00', 'la programación se lee como se escribió'); }
   for (const extra of [['vendors', JSON.stringify([{ id: 'v9', email: 'v9@prueba.test', active: true }])], ['vendors_n', '1']]) { const w = mundo(); w.cfg.push(extra); const antes = copia(w.cfg);
-    ok(igual(w.cx.epiVendors_(), EQUIPO()) && igual(w.pide('ana', { action: 'getConfig', slim: 1 }).data.vendors, EQUIPO()) && igual(w.cx.epiPartes_(w.cfg)[0].lista, EQUIPO()), 'fila repetida (' + extra[0] + '): todas las lecturas ven la primera');
+    ok(igual(w.cx.epiVendors_(), EQUIPO()) && igual(w.pide('jefa', { action: 'getConfig', slim: 1 }).data.vendors, EQUIPO()) && igual(w.cx.epiPartes_(w.cfg)[0].lista, EQUIPO()), 'fila repetida (' + extra[0] + '): todas las lecturas ven la primera');
     for (const q of ['ana', 'jefa', 'robot']) { const cuerpo = { action: 'saveConfig', key: 'vendors', value: cambia(EQUIPO(), 'v3', { phone: '0' }) }, r = q === 'robot' ? w.pide('', Object.assign({ robot: ROBOT }, cuerpo)) : w.pide(q, cuerpo); ok(!r.ok && /dos filas/.test(r.error) && igual(w.cfg, antes), 'fila repetida (' + extra[0] + '), ' + q + ': no guarda, no borra y lo dice'); }
     ok(w.hojas.Bitacora.filter(f => /dos filas/.test(f[2])).length === 1, 'fila repetida: queda anotado una vez en la bitácora'); } }
 

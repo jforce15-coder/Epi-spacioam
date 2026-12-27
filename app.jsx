@@ -1290,8 +1290,9 @@ function notifyEmail(to, subject, body) {
 function notifyTemplate(to, type, data) {
   var list = (Array.isArray(to)?to:[to]).filter(Boolean);
   if (!list.length) return;
-  apiCall("notify",{to:list, type:type, data:data||{}}).then(function(){
-    epiLogCorreo({type:type, to:list, ok:true});
+  apiCall("notify",{to:list, type:type, data:data||{}}).then(function(r){
+    var no=r&&r.sent===0;
+    epiLogCorreo({type:type, to:list, ok:!no, error:no?("No salió"+(r.motivo?": "+r.motivo:"")):""});
   }).catch(function(e){
     console.warn("Notificación no enviada (actualiza el Apps Script con el módulo de correos):", e&&e.message);
     epiLogCorreo({type:type, to:list, ok:false, error:(e&&e.message)||"Sin conexión"});
@@ -1597,6 +1598,7 @@ async function loadAllData(opts) {
      El resto entra en segundo plano con loadRestData(), ya con la app arriba.
      Con opts.full se pide todo de una vez (import/exportes y diagnósticos). */
   var FULL = !!(opts && opts.full);
+  var SOLO = !!(opts && opts.soloCfg);   // al entrar: los reportes ya están, falta lo que depende de quién es
   var WIN  = (opts && opts.days) || 180;
   if (IS_CLAUDE_SANDBOX) {
     var d = ls_loadAll();
@@ -1631,7 +1633,7 @@ async function loadAllData(opts) {
      El servidor a veces tarda 20–60 s en responder (arranque en frío o mucha carga): se le da margen. */
   var pideCfg = function(){ return apiCall("getConfig", FULL ? {} : {slim:1}, {timeout:45000, tries:2}).then(function(c){ return c || {}; }); };
   var pideReps = function(){ return apiCall("getAll", FULL ? {} : {light:1, days:WIN}, FULL ? {timeout:90000, tries:2} : null).then(function(r){ return r || {}; }); };
-  var juntos = await Promise.all([pideCfg(), pideReps().catch(function(e){ return {__error:e}; })]);
+  var juntos = await Promise.all([pideCfg(), SOLO ? {reports:[]} : pideReps().catch(function(e){ return {__error:e}; })]);
   var cfg = juntos[0], rd = juntos[1];
   if (Array.isArray(cfg.reports)) cfg = await pideCfg();             // llegó la respuesta de reportes en lugar de la configuración
   var _v0 = salvageArray(cfg.vendors);
@@ -1651,6 +1653,7 @@ async function loadAllData(opts) {
   var _vFinal = _vMerge.list;
   var _pFinal = salvageArray(cfg.props);
   return {
+    soloCfg: SOLO,
     reports: (rd.reports||[]).sort(function(a,b){return (b.createdAt||b.id)-(a.createdAt||a.id);}),
     vendors: (_vFinal && _vFinal.length) ? _vFinal : DEF_V,
     vendorsComplete: !!(_vFinal && _vFinal.length) && _vMerge.complete,
@@ -1672,8 +1675,8 @@ async function loadAllData(opts) {
     adelantosExiste: cfg.adelantosExiste,
     pagos: pg_merge(cfg),
     notifprefs: (cfg.notifprefs && typeof cfg.notifprefs==="object") ? cfg.notifprefs : {},
-    reviews: rv_merge(cfg),
-    rvCasos: Array.isArray(cfg.rvCasos) ? cfg.rvCasos : [],
+    reviews: SOLO ? null : rv_merge(cfg),
+    rvCasos: SOLO ? null : (Array.isArray(cfg.rvCasos) ? cfg.rvCasos : []),
     rvIA: (cfg.rvIA && typeof cfg.rvIA==="object") ? cfg.rvIA : {},
     nomAjustes: Array.isArray(cfg.nomAjustes) ? cfg.nomAjustes : [],
     regSol: Array.isArray(cfg.regSol) ? cfg.regSol : [],
@@ -1681,7 +1684,7 @@ async function loadAllData(opts) {
     ausencias: Array.isArray(cfg.ausencias) ? cfg.ausencias : [],
     swaps: Array.isArray(cfg.swaps) ? cfg.swaps : [],
     formcfg: (cfg.formcfg && typeof cfg.formcfg==="object") ? cfg.formcfg : {},
-    partial: !FULL,
+    partial: !FULL && !SOLO,
   };
 }
 
@@ -2007,15 +2010,32 @@ async function deleteReportById(id) {
 function v_sinClave(arr){
   return Array.isArray(arr) ? arr.map(function(v){ if(!v||typeof v!=="object"||!("password" in v)) return v; var o=Object.assign({},v); delete o.password; return o; }) : arr;
 }
+/* Lo que este dispositivo guarda del equipo (respaldo sin conexión): solo estos campos. Igual que EPI_FICHA_TODOS_ en
+   apps-script/lecturas.js; un campo nuevo no se guarda aquí hasta agregarlo. */
+var V_COPIA=["id","name","primerNombre","segundoNombre","primerApellido","segundoApellido","empresa","tipo","categoria","email","foto","active","isAdmin","adminPrincipal","isSupervisor","puedeVisitas","puedeProfunda","galeriaFotos","zonas","zonasPref","zonasTop","maxDia","descansos","avisoDias","notifSetupDone"];
+function v_copia(v, mas){
+  if(!v||typeof v!=="object") return v;
+  var o={}; V_COPIA.concat(mas||[]).forEach(function(k){ if(v[k]!==undefined) o[k]=v[k]; }); return o;
+}
+/* La sesión guardada recuerda a la persona, no su ficha completa: esa llega fresca con la lista. */
+function sess_copia(x){ return x&&x.vendor ? Object.assign({},x,{vendor:v_copia(x.vendor,["prevEmails"])}) : x; }
+/* Limpia las copias de este dispositivo: al abrir y al salir. De los pagos quedan solo los que aún no llegaron a la hoja. */
+function limpiarCopias(salir){
+  if(IS_CLAUDE_SANDBOX) return;
+  try{
+    ["sam_c:regsol","sam_c:nomaj","sam_adelantos"].concat(salir?["sam_c:v","epi:mailLog"]:[]).forEach(function(k){ localStorage.removeItem(k); });
+    var cv=JSON.parse(localStorage.getItem("sam_c:v")||"null"); if(Array.isArray(cv)) localStorage.setItem("sam_c:v",JSON.stringify(cv.map(function(v){ return v_copia(v); })));
+    if(salir) pg_guardarLocal((pg_load()||[]).filter(function(p){ return p&&!p.nomina; }));   /* la planilla se vuelve a generar sola */
+  }catch(e){}
+}
 /* Limpieza única: dispositivos que guardaron la lista con contraseñas o el PIN de administrador. */
 (function(){
   if(IS_CLAUDE_SANDBOX) return;
   try{
     localStorage.removeItem("sam_c:pin");
-    var cv=localStorage.getItem("sam_c:v");
-    if(cv&&cv.indexOf('"password"')>=0) localStorage.setItem("sam_c:v",JSON.stringify(v_sinClave(JSON.parse(cv))));
-    var ss=localStorage.getItem("sam_sess");
-    if(ss&&ss.indexOf('"password"')>=0){ var o=JSON.parse(ss); if(o&&o.vendor) delete o.vendor.password; localStorage.setItem("sam_sess",JSON.stringify(o)); }
+    limpiarCopias(false);
+    var ss=JSON.parse(localStorage.getItem("sam_sess")||"null");
+    if(ss&&ss.vendor) localStorage.setItem("sam_sess",JSON.stringify(sess_copia(ss)));
   }catch(e){}
 })();
 
@@ -2057,12 +2077,12 @@ async function saveConfigItem(key, value) {
       for(var sk=shards.length; sk<shards.length+4; sk++){ await apiCall("saveConfig",{key:"vendors_"+(sk+1),value:[]}); }
       await apiCall("saveConfig",{key:"vendors_n",value:shards.length});
       if(solo) return solo;   /* el servidor tomó solo lo de esta persona: svV mira si faltó algo */
-      try{ ls_set("c:v",v_sinClave(value)); }catch(_){}
+      try{ ls_set("c:v",value.map(function(v){ return v_copia(v); })); }catch(_){}
     }catch(e){
       console.error("saveConfig vendors failed:", e&&e.message);
       var dijo=/^Error: ([\s\S]+)/.exec(String(e&&e.message||""));
       if(dijo){ VENDORS_NO=dijo[1]; return false; }   /* lo rechazó el servidor: tampoco queda como copia de este navegador */
-      try{ ls_set("c:v",v_sinClave(value)); }catch(_){}
+      try{ ls_set("c:v",value.map(function(v){ return v_copia(v); })); }catch(_){}
       return false;
     }
     return;
@@ -2076,6 +2096,7 @@ async function saveConfigItem(key, value) {
     /* El historial no tiene respaldo local que valga: si no llegó al servidor, no
        existe, y quien llama tiene que poder decirlo en pantalla. */
     if(key==="schedvers") throw e;
+    if(key==="regSol"||key==="nomAjustes") return;   /* datos de personas: no quedan en este dispositivo */
     /* Fallback to localStorage so data isn't lost */
     var ls_km2={vendors:"c:v",props:"c:p",pin:"c:pin",company:"c:co",extcats:"c:ec",notifprefs:"c:notif",nomAjustes:"c:nomaj",regSol:"c:regsol",reservas:"c:resv",ausencias:"c:aus",swaps:"c:swaps",formcfg:"c:formcfg"};
     ls_set(ls_km2[key]||key,value);
@@ -2223,7 +2244,7 @@ function App() {
   const [pagosReady, setPagosReady] = useState(false);
   /* Planilla administrativa: bonos y ajustes asignados por el admin principal. */
   const [nomAjustes, setNomAjustes] = useState([]);
-  async function svNomAjustes(v){ setNomAjustes(v); saveConfigItem("nomAjustes", v); }
+  async function svNomAjustes(v){ if(!pagosReady&&!IS_CLAUDE_SANDBOX) return; setNomAjustes(v); saveConfigItem("nomAjustes", v); }   /* sin la lista cargada no se guarda encima */
   /* Solicitudes recibidas por los enlaces públicos de registro. */
   const [regSol, setRegSol] = useState([]);
   async function svRegSol(v){ setRegSol(v); saveConfigItem("regSol", v); }
@@ -2263,6 +2284,7 @@ function App() {
   /* Preferencias de notificaciones — qué perfiles reciben cada tipo de correo. */
   async function svNotifPrefs(v){ setNotifPrefs(v); NOTIF_PREFS=v; saveConfigItem("notifprefs", v); }
 
+  const turnoCarga = useRef(0), cargarAlEntrar = useRef(null);
   useEffect(function(){
     /* Restore session from localStorage */
     try {
@@ -2294,9 +2316,10 @@ function App() {
       setSheetsOk(false); setReady(true); setSyncing(false);
     }, 30000);
 
-    var aplicarCarga = function(d){
+    var aplicarCarga = function(d, turno){
       clearTimeout(timeoutId);
-      setReps(withAutoPagador(d.reports||[]));
+      if(!d.soloCfg) setReps(withAutoPagador(d.reports||[]));
+      if((turno||0)<turnoCarga.current){ if(d.partial) setTimeout(segundaFase,1500); return; }   /* se pidió antes de entrar: lo de esta persona viene en la otra carga */
       setVendors(nom_seed(d.vendors||DEF_V));
       /* Conexión exitosa → permitir guardar usuarios SOLO si la lista se leyó completa
          (todos los shards). Si faltó algún shard, el candado queda en false para no
@@ -2325,25 +2348,27 @@ function App() {
          Los que falten en el Sheet se re-guardan (ya con el formato repartido) para no perderlos. */
       var pgSheet=(d.pagos && d.pagos.length) ? d.pagos : [];
       var pgFinal=pgSheet;
-      if(!IS_CLAUDE_SANDBOX){
+      if(!IS_CLAUDE_SANDBOX&&EPI_YO){   /* sin sesión el historial no llega: la copia espera */
         try{
-          var pgLocalTodo=pg_load()||[];
+          var pgYo=(d.vendors||[]).find(function(v){ return String(v.id)===EPI_YO.ficha; }), pgPaga=EPI_YO.principal||EPI_YO.papel==="admin_secundario"||!!(pgYo&&pgYo.isAdmin);
+          var pgLocalTodo=(pg_load()||[]).filter(function(p){ return pgPaga&&p&&(EPI_YO.principal||!p.nomina); });   /* solo quien paga puede tener algo sin llegar */
           var pgLocal=pgSinAnulados(pgLocalTodo);
           if(pgLocal.length!==pgLocalTodo.length){
             /* Este navegador guardaba comprobantes ya anulados: se borran de su copia y el tope se recalcula sin ellos. */
-            try{ localStorage.setItem("sam_pagos", JSON.stringify(pgLocal)); }catch(_){}
             PG_SEEN_MAX=Math.max(pgSheet.length, pgLocal.length);
           }
           var seen={}; pgSheet.forEach(function(p){ var k=pgClave(p); if(k) seen[k]=true; });
           var missing=pgLocal.filter(function(p){ var k=pgClave(p); return k && !seen[k]; });
+          pg_guardarLocal(missing);
           if(missing.length){
             pgFinal=pgSheet.concat(missing).sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0);});
             try{ Promise.resolve(pg_persist(pgFinal)).then(function(r){ if(r&&r.cambios&&r.lista) setPagos(r.lista); }); }catch(_){}
           }
         }catch(_){}
       }
-      setPagos(pgFinal); setPagosReady(true);
+      setPagos(pgFinal);
       setNomAjustes(Array.isArray(d.nomAjustes)?d.nomAjustes:[]);
+      setPagosReady(true);   /* al final: la planilla se genera solo con todo cargado */
       setRegSol(Array.isArray(d.regSol)?d.regSol:[]);
       setReservas(Array.isArray(d.reservas)?d.reservas:[]);
       setAusencias(Array.isArray(d.ausencias)?d.ausencias:[]);
@@ -2355,7 +2380,9 @@ function App() {
       /* Segunda fase, en segundo plano y con la app ya usable: reseñas, casos de
          calidad, historial de versiones y el histórico completo de reportes con
          fotos. Si algo de esto falla, no afecta la sesión. */
-      if(d.partial) setTimeout(function(){
+      if(d.partial) setTimeout(segundaFase, 1500);
+    };
+    var segundaFase = function(){
         loadRestData(function(lote){
           /* Cada tramo del histórico entra apenas llega. */
           setReps(function(prev){ return withAutoPagador(mergeReps(lote, prev)); });
@@ -2366,10 +2393,17 @@ function App() {
           if(Array.isArray(h.rvCasos)) setRvCasos(h.rvCasos);
           if(h.schedvers && typeof h.schedvers==="object") setSchedVers(h.schedvers);
         }).catch(function(){});
-      }, 1500);
     };
     /* Si la primera carga falla (arranque en frío del Apps Script, sesión recién creada al venir del Hub),
        se reintenta sola en segundo plano: antes quedaba «Sin conexión a Google Sheets» hasta recargar a mano. */
+    var entrarCon = cargarAlEntrar.current = function(n){
+      var turno = n ? turnoCarga.current : ++turnoCarga.current;
+      setPagosReady(false);
+      VENDORS_SAFE = false;   /* hasta que llegue la lista de quien entró, no se guarda la que había */
+      loadAllData({soloCfg:true}).then(function(d){ aplicarCarga(d, turno); }).catch(function(){
+        if((n||0)<6&&turno===turnoCarga.current) setTimeout(function(){ if(turno===turnoCarga.current) entrarCon((n||0)+1); }, 3000*((n||0)+1));
+      });
+    };
     var intentosCarga = 0;
     var reintentarCarga = function(){
       if (intentosCarga >= 8) return;
@@ -2436,6 +2470,7 @@ function App() {
   useEffect(function(){
     if(unifiedOnce.current) return;
     if(!adelantos || !adelantos.length || !reps) return;
+    if(!(EPI_YO&&EPI_YO.principal)&&!IS_CLAUDE_SANDBOX) return;   /* los demás reciben solo su parte */
     var r=autoUnify(adelantos, reps);
     unifiedOnce.current=true;
     if(r.changed) svAdelantos(r.list, {borrar:r.borrar});
@@ -2573,7 +2608,9 @@ function App() {
   async function refresh() {
     setSyncing(true); setSyncMsg("Actualizando…");
     try {
-      var d = await loadAllData();
+      var yoAntes=EPI_YO, d = await loadAllData();
+      /* Cambió quién es o su papel: se carga todo lo suyo, no solo la lista (la planilla se genera con el historial completo). */
+      if((yoAntes&&yoAntes.correo)!==(EPI_YO&&EPI_YO.correo)||!!(yoAntes&&yoAntes.principal)!==!!(EPI_YO&&EPI_YO.principal)){ cargarAlEntrar.current(); return; }
       /* Con carga light, refrescar no debe borrar las fotos que ya están en
          memoria: se unen en vez de reemplazar. */
       setReps(function(prev){ return withAutoPagador(d.partial ? mergeReps(d.reports, prev) : d.reports); });
@@ -2599,16 +2636,24 @@ function App() {
   }
   function login(s) {
     if(s&&s.vendor&&s.vendor.password!=null){ s=Object.assign({},s,{vendor:Object.assign({},s.vendor)}); delete s.vendor.password; }
-    EPI_YO=null;   /* el papel de quien estaba antes no vale para quien entra */
-    try { localStorage.setItem("sam_sess",JSON.stringify(s)); } catch(e){}
+    /* Lo que se leyó antes de entrar no trae lo de esta persona: se vuelve a pedir con su sesión. */
+    var conSesion=!!(window.SASesion&&window.SASesion.leer&&window.SASesion.leer());
+    if(!(EPI_YO&&EPI_YO.correo&&epiCorreoIgual(EPI_YO.correo,s.saEmail||""))){
+      EPI_YO=null;
+      if((conSesion||turnoCarga.current)&&cargarAlEntrar.current) cargarAlEntrar.current();
+    }
+    try { localStorage.setItem("sam_sess",JSON.stringify(sess_copia(s))); } catch(e){}
     setSess(s);
   }
   /* Cerrar sesión también borra la sesión firmada compartida (cookie de .spacioam.com). Antes solo se borraba
      la de Epi: al volver al login, la sesión única la encontraba y volvía a entrar sola — parecía que el botón
      no hacía nada. */
   function logout() {
-    EPI_YO=null;
+    EPI_YO=null; turnoCarga.current++;
     try { localStorage.removeItem("sam_sess"); } catch(e){}
+    limpiarCopias(true);
+    setPagos([]); setAdelantos([]); setRegSol([]); setNomAjustes([]); ADV_LEIDOS=false; PG_SEEN_MAX=0; PG_IDS={}; VENDORS_SAFE=false;
+    setVendors(function(l){ return (l||[]).map(function(v){ return Object.assign(v_copia(v),{_r:1}); }); });
     try { SubidaAdelantada.borrar(); RutaCopia.limpiar(""); } catch(e){}
     try { if(window.SASesion&&window.SASesion.borrar) window.SASesion.borrar(); } catch(e){}
     try { if(window.SAAuth&&window.SAAuth.clearSession) window.SAAuth.clearSession(); } catch(e){}
@@ -2619,6 +2664,10 @@ function App() {
   /* Enlace público de registro — no requiere sesión ni datos cargados. */
   var _rutaReg=String((typeof location!=="undefined"&&location.hash)||"").match(/^#\/?registro\/([a-z]+)/i);
   if(_rutaReg) return <ErrorBoundary><RegistroPublico tipo={String(_rutaReg[1]).toLowerCase()} company={company}/></ErrorBoundary>;
+
+  /* La ficha de quien administra, fresca de la lista: la sesión guarda solo lo básico. */
+  var adminBase=(sess&&sess.role==="admin"&&sess.vendor)||null, adminDeLista=adminBase&&(vendors||[]).find(function(x){ return String(x.id)===String(adminBase.id); });
+  var adminFresco=adminDeLista?Object.assign({},adminDeLista,{isAdmin:true}):adminBase;
 
   var inner;
   /* Ver como — el administrador principal abre la app tal cual la ve otro usuario.
@@ -2652,7 +2701,7 @@ function App() {
     try{ if(localStorage.getItem("epi_onboard_done_"+freshV.id)) needsOnb=false; }catch(_){}
     inner = (<><VendorApp vendor={freshV} allVendors={vendors} allReps={reps} reps={reps.filter(function(r){return repMatchesVendor(r,freshV);})} props={props} company={company} schedules={misSchedules} codigos={codigos} ausencias={ausencias} onSvAusencias={svAusencias} swaps={swaps} onSvSwaps={svSwaps} allSchedules={schedules} onSvSchedules={svSchedules} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} onSubmit={upsert} onUpdate={upsert} onSvV={svV} onSvFeedback={function(fb){ svFeedback((feedback||[]).concat([fb])); }} onLogout={logout} reviews={reviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} reservas={reservas}/>{needsOnb&&<OnboardModal vendor={freshV} allVendors={vendors} onSvV={svV} onClose={function(){setOnbDone(true);}}/>}</>);
   } else {
-    inner = <AdminApp pagosReady={pagosReady} reservas={reservas} onSvReservas={svReservas} ausencias={ausencias} onSvAusencias={svAusencias} formCfg={formCfg} onSvFormCfg={svFormCfg} regSol={regSol} onSvRegSol={svRegSol} nomAjustes={nomAjustes} onSvNomAjustes={svNomAjustes} reviews={reviews} onSvReviews={svReviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} onSvRvIA={svRvIA} reps={reps} vendors={vendors} props={props} adminPin={pin} company={company} extCats={extCats} schedules={schedules} schedVers={schedVers} codigos={codigos} onSvCodigos={svCodigos} schedErr={schedErr} onVerComo={setVerComo} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} feedback={feedback} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} syncing={syncing} syncMsg={syncMsg} sheetsOk={sheetsOk} retryQ={retryQ} setRetryQ={setRetryQ} setReps={setReps} adminVendor={sess&&sess.vendor?sess.vendor:null} swaps={swaps} onSvSwaps={svSwaps} onUpsert={upsert} onDelete={del} onSvV={svV} onSvP={svP} onSvPin={svPin} onSvCo={svCo} onSvExtCats={svExtCats} onSvSchedules={svSchedules} onSvHospUrlDay={svHospUrlDay} onSvHospUrlWeek={svHospUrlWeek} onSvFeedback={svFeedback} onRefresh={refresh} onLogout={logout} notifPrefs={notifPrefs} onSvNotifPrefs={svNotifPrefs}/>;
+    inner = <AdminApp pagosReady={pagosReady} reservas={reservas} onSvReservas={svReservas} ausencias={ausencias} onSvAusencias={svAusencias} formCfg={formCfg} onSvFormCfg={svFormCfg} regSol={regSol} onSvRegSol={svRegSol} nomAjustes={nomAjustes} onSvNomAjustes={svNomAjustes} reviews={reviews} onSvReviews={svReviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} onSvRvIA={svRvIA} reps={reps} vendors={vendors} props={props} adminPin={pin} company={company} extCats={extCats} schedules={schedules} schedVers={schedVers} codigos={codigos} onSvCodigos={svCodigos} schedErr={schedErr} onVerComo={setVerComo} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} feedback={feedback} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} syncing={syncing} syncMsg={syncMsg} sheetsOk={sheetsOk} retryQ={retryQ} setRetryQ={setRetryQ} setReps={setReps} adminVendor={adminFresco} swaps={swaps} onSvSwaps={svSwaps} onUpsert={upsert} onDelete={del} onSvV={svV} onSvP={svP} onSvPin={svPin} onSvCo={svCo} onSvExtCats={svExtCats} onSvSchedules={svSchedules} onSvHospUrlDay={svHospUrlDay} onSvHospUrlWeek={svHospUrlWeek} onSvFeedback={svFeedback} onRefresh={refresh} onLogout={logout} notifPrefs={notifPrefs} onSvNotifPrefs={svNotifPrefs}/>;
   }
   return <ErrorBoundary><LightboxHost/>{inner}</ErrorBoundary>;
 }
@@ -2824,7 +2873,7 @@ function Login({vendors, adminPin, onLogin, sheetsOk}) {
     var r = window.SASesion.perfilRapido && window.SASesion.perfilRapido();
     if(r && global_SAAuth() && global_SAAuth().roleFor(r,"epi")){
       finalizeSA(r, r.email); setSso(false);
-      window.SASesion.confirmar("epi", function(){ try{localStorage.removeItem("sam_sess"); SubidaAdelantada.borrar(); RutaCopia.limpiar("");}catch(e){} location.reload(); });
+      window.SASesion.confirmar("epi", function(){ try{localStorage.removeItem("sam_sess"); limpiarCopias(true); SubidaAdelantada.borrar(); RutaCopia.limpiar("");}catch(e){} location.reload(); });
       return;
     }
     window.SASesion.verificar().then(function(p){
@@ -3212,6 +3261,7 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
     /* Sin el historial cargado no se genera nada: generar sobre una lista vacía
        guardaba solo el comprobante nuevo y borraba todos los anteriores. */
     if(!pagosReady) return;
+    if(!(EPI_YO&&EPI_YO.principal)&&!IS_CLAUDE_SANDBOX) return;   /* la planilla la genera quien recibe los salarios */
     var res=nomGenerarPendientes({vendors:vendors,pagos:pagos,ajustes:nomAjustes,adelantos:adelantos});
     if(!res.nuevos.length) return;
     if(onSvPagos) onSvPagos(res.nuevos.concat(pagos||[]));
@@ -6886,7 +6936,7 @@ function RegistroPublico({tipo, company}) {
         id:"rs_"+Date.now()+"_"+Math.floor(Math.random()*1000),
         perfil:tipo, perfilLabel:cfg.corto, estado:"nueva", fecha:todayStr(), createdAt:Date.now()
       }));
-      await saveConfigItem("regSol", lista);
+      if(!(await saveConfigItem("regSol", lista))) throw new Error("sin guardar");
       setDone(true);
     }catch(e){
       setErr("No pudimos enviar el formulario. Revisa tu conexión e inténtalo otra vez.");
@@ -9403,6 +9453,7 @@ function VendorApp({vendor,allVendors,allReps,reps,props,company,schedules,codig
             })}
           </div>
         )}
+        {EPI_YO&&!EPI_YO.ficha&&<div role="status" style={{margin:"16px 16px 0",padding:"11px 14px",borderRadius:10,background:"#F7E7E4",color:C.red,fontSize:12.5,fontWeight:600,lineHeight:1.55}}>Tu correo de acceso no es el de tu ficha y por eso no aparecen tus pagos. Pídele al administrador principal que lo ponga igual en Configuración, Equipo.</div>}
         <div style={{display:(!isInternalVendor(vendor)||pagTab==="hist")?"block":"none"}}><PagosHistory pagos={pagos} vendors={allVendors} company={company} isAdmin={false} meEmails={vendorEmailSet(vendor)} meNames={[vendorDisplay(vendor),vendor.name]}/></div>
         {isInternalVendor(vendor)&&<div style={{display:pagTab==="adv"?"block":"none"}}><AdvanceRequest vendor={vendor} reps={reps} adelantos={adelantos} onSvAdelantos={onSvAdelantos}/></div>}
       </div>
@@ -18959,8 +19010,7 @@ function adv_avisar(msg){ try{ apiCall("logEvento",{tipo:"error",detalle:msg,usu
 /* opts.borrar = [ids] que se quitan a propósito. El servidor rechaza cualquier otro adelanto sin pagar que desaparezca. */
 function adv_persist(list, opts){
   if(!Array.isArray(list)) return false;
-  try{ localStorage.setItem("sam_adelantos", JSON.stringify(list)); }catch(e){}
-  if(IS_CLAUDE_SANDBOX) return true;
+  if(IS_CLAUDE_SANDBOX){ try{ localStorage.setItem("sam_adelantos", JSON.stringify(list)); }catch(e){} return true; }
   if(!ADV_LEIDOS){ adv_avisar("Se evitó guardar adelantos: todavía no se habían leído del servidor ("+list.length+" en el teléfono)."); return false; }
   var body={key:"adelantos",value:list};
   var borrar=(opts&&Array.isArray(opts.borrar))?opts.borrar.filter(function(x){return x!=null;}):[];
@@ -18976,6 +19026,7 @@ function adv_desdeCarga(d, vendors){
   else if(d && d.adelantosExiste===false) base=[];
   if(!base) return null;
   ADV_LEIDOS=true;
+  if(!(EPI_YO&&EPI_YO.principal)&&!IS_CLAUDE_SANDBOX) return {list:base.map(function(a){ return Array.isArray(a.pausas)?a:Object.assign({},a,{pausas:[]}); }), changed:false};   /* su parte de la lista no se corrige aquí */
   return adv_migrate(base, vendors);
 }
 function normNm(s){ return (s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim(); }
@@ -19417,6 +19468,11 @@ function pg_load(){
     return arr;
   }catch(e){ return null; }
 }
+/* La copia de este navegador es solo el rescate de lo que aún no llega a la hoja: con todo guardado, no queda nada. */
+function pg_guardarLocal(list){
+  try{ if(list&&list.length) localStorage.setItem("sam_pagos", JSON.stringify(list)); else localStorage.removeItem("sam_pagos"); }catch(e){}
+}
+function pg_sinLlegar(list){ return (list||[]).filter(function(p){ return p&&p.id!=null&&!PG_IDS[String(p.id)]; }); }
 /* Cuántos comprobantes se han visto de verdad, y si la última lectura del Sheet
    trajo todos los campos que decía traer. */
 var PG_SEEN_MAX=0;
@@ -19514,7 +19570,7 @@ function pg_persist(list, opts){
     return false;
   }
   PG_SEEN_MAX=Math.max(PG_SEEN_MAX,n);
-  try{ localStorage.setItem("sam_pagos", JSON.stringify(list)); }catch(e){}
+  pg_guardarLocal(IS_CLAUDE_SANDBOX?list:pg_sinLlegar(list));
   if(IS_CLAUDE_SANDBOX) return {ok:true, lista:list, cambios:false, folios:{}};
   /* Una sola llamada: el servidor une esta lista con la del Sheet con su candado (pagosguardar.js). Lo que otra
      pantalla guardó y esta no tiene se conserva; un folio repetido recibe el siguiente libre. Nunca mandamos el
@@ -19538,7 +19594,7 @@ function pg_persist(list, opts){
     fin.forEach(function(p){ if(p&&p.id!=null) folios[String(p.id)]=p.folio; });
     PG_SEEN_MAX=Math.max(PG_SEEN_MAX,fin.length);
     pgRecordarIds(fin);
-    if(cambios){ try{ localStorage.setItem("sam_pagos", JSON.stringify(fin)); }catch(e){} }
+    pg_guardarLocal([]);
     return {ok:true, lista:fin, cambios:cambios, folios:folios};
   }).catch(function(e){
     /* No llegó al Sheet: queda la copia de este navegador y vuelve sola al abrir Epi otra vez. */
@@ -19913,6 +19969,7 @@ function nomGenerarPendientes(o){
 /* Semilla de datos reales conocidos (no se persiste sola: solo rellena lo que falte). */
 function nom_seed(list){
   return (list||[]).map(function(v){
+    if(v&&v._r) return v;   /* ficha de otra persona, sin sus datos de planilla */
     /* Saldo y cuota viven en el módulo de Adelantos — se descartan del usuario. */
     if(v && (v.advSaldo!=null || v.advCuota!=null)){
       v=Object.assign({},v); delete v.advSaldo; delete v.advCuota;

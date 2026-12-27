@@ -56,7 +56,7 @@ function epiEsPrincipal_(ses, lista) {
 /* Con qué papel ve el servidor a quien trae la sesión. La pantalla usa esta misma respuesta (EPI_YO en app.jsx). */
 function epiYo_(ses, lista) {
   var rol = epiRol_(ses), mias = epiMisFichas_(ses, lista), marca = mias.some(function (v) { return v.isAdmin === true && v.adminPrincipal === true; });
-  return { papel: rol, principal: rol === "admin_principal" || marca, por: rol === "admin_principal" ? "control" : marca ? "ficha" : "", ficha: mias.length === 1 ? String(mias[0].id) : "" };
+  return { papel: rol, principal: rol === "admin_principal" || marca, por: rol === "admin_principal" ? "control" : marca ? "ficha" : "", ficha: mias.length === 1 ? String(mias[0].id) : "", correo: epiCorreo_(ses && ses.email) };
 }
 /* El perfil que el login tiene ahora mismo: sin caché y sin comprobación local. Si no contesta, lo dice. */
 function epiSesionViva_(session) {
@@ -97,14 +97,16 @@ function epiClaveDeCuentas_(key) {
 /* saveConfig que llega de internet. La sesión ya se comprobó en route (sin ella, epiPideSesion_ respondió antes). */
 function saveConfigDe_(p, ses) {
   var opts = { borrar: p.borrar };
-  if (!epiClaveDeCuentas_(p.key) || p.key === "adminpin" || esRobot_(p)) return saveConfig(p.key, p.value, opts);
+  var cuentas = epiClaveDeCuentas_(p.key), parte = EPI_RX_PARTE_.test(p.key);
+  if ((!cuentas && !parte) || p.key === "adminpin" || esRobot_(p)) return saveConfig(p.key, p.value, opts);
   var lista = epiVendors_();
+  if (parte) return epiEsPrincipal_(ses, lista) ? saveConfig(p.key, p.value, opts) : epiGuardarParte_(p, ses);   // no recibió la lista completa (lecturas.js)
   if (!epiEsPrincipal_(ses, lista)) return epiGuardarMio_(p, ses);
   var hoy = epiSesionViva_(p.session);
-  return epiEsPrincipal_(hoy, lista) ? saveConfig(p.key, p.value, opts) : epiGuardarMio_(p, hoy);
+  return epiEsPrincipal_(hoy, lista) ? saveConfig(p.key, epiCompletar_(p.value, lista), opts) : epiGuardarMio_(p, hoy);
 }
 function epiPideSesion_(p, ses) {
-  return p.action === "saveConfig" && !ses && !esRobot_(p) && /^vendors/i.test(String(p.key).trim());
+  return p.action === "saveConfig" && !ses && !esRobot_(p) && /^(vendors|adelantos$|nomAjustes$)/i.test(String(p.key).trim());   // sin sesión no se entregan, así que tampoco se guardan
 }
 
 function epiGuardarMio_(p, ses) {

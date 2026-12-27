@@ -37,12 +37,12 @@ function route(e) {
     else if (p.action === "getReport")      r = getReport_(p.id);
     else if (p.action === "saveReport")     r = saveReport(p.data);
     else if (p.action === "deleteReport")   r = deleteReport(p.id);
-    else if (p.action === "getConfig")      { r = getConfig({ slim: truthy_(p.slim) }); epiRecordarFicha_(__ses, r); if (__ses) r.yo = epiYo_(__ses, epiListaDe_(r)); }   // «yo»: con qué papel ve el servidor a quien pregunta
+    else if (p.action === "getConfig")      { var __cfg = getConfig({ slim: truthy_(p.slim) }); epiRecordarFicha_(__ses, __cfg); r = epiCfgPara_(__cfg, p, __ses); if (__ses) r.yo = epiYo_(__ses, epiListaDe_(__cfg)); }   // según quién lee (lecturas.js); «yo»: con qué papel lo ve el servidor
     else if (p.action === "miPapel")        r = epiMiPapel_(p);   // lo mismo, preguntado al login en ese momento (permisos.js)
     else if (p.action === "listaDashboard") r = listaDashboard_();
     else if (p.action === "getHeavy")       r = getHeavy_();
     else if (p.action === "saveConfig")     r = saveConfigDe_(p, __ses);   // la lista del equipo, según el papel de la sesión (permisos.js)
-    else if (p.action === "guardarPagos")   r = pggGuardar_(p.lista, { borrar: p.borrar, quitarSoporte: p.quitarSoporte });   // historial de pagos sin pisar (pagosguardar.js)
+    else if (p.action === "guardarPagos")   r = epiPagosDe_(p, __ses);   // historial de pagos sin pisar (pagosguardar.js)
     else if (p.action === "uploadFile")     r = uploadFile(p.b64, p.name, p.mime, p.subfolder);
     else if (p.action === "syncHospitable") r = syncHospitable(p.days || 14);
     else if (p.action === "syncReservas")    r = syncReservas(p.days || 21);
@@ -59,7 +59,7 @@ function route(e) {
     else if (p.action === "fixEscalas")     r = corregirEscalas();
     else if (p.action === "testDrive")      r = testDrive();
     else if (p.action === "recoverPhotos")  r = recoverPhotos();
-    else if (p.action === "notify")         r = notify(p);
+    else if (p.action === "notify")         r = epiAviso_(p, __ses);   // solo al equipo, con sesión y tope (lecturas.js)
     else if (p.action === "saludoNavidad")  r = saludoNavidad_(p);   // solo el robot; vence el 26-dic-2026 (saludo.js)
     else if (p.action === "getBitacora")    r = bitLeer_(p.limit || 150);
     else if (p.action === "logEvento")      r = bitLog_(p.tipo, p.detalle, p.usuario, p.extra);
@@ -5259,7 +5259,7 @@ function loginEpi_(usuario, clave) {
   })[0];
   if (!v) { epiFallo_(kf); return { ok: false, error: "bad_pass" }; }
   CacheService.getScriptCache().remove(kf);
-  return { ok: true, role: v.isAdmin ? "admin" : "vendor", vendor: epiSinClave_(v) };
+  return { ok: true, role: v.isAdmin ? "admin" : "vendor", vendor: epiSolo_(v, EPI_FICHA_TODOS_) };
 }
 function epiPinOk_(pin) {
   var h = PropertiesService.getScriptProperties().getProperty("EPI_ADMIN_PIN");
