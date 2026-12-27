@@ -158,5 +158,10 @@ for (const [q, id] of [['ana', 'v3'], ['eva', 'v4'], ['ext', 'v5'], ['segundo', 
         w = mundo({ cfg: grande() }); const l = x.alta ? antes.concat({ id: 'v9', email: 'v9@prueba.test', active: true }) : cambia(antes, id, x); r = await pantalla(w, q)(l); ok(m.f(antes, l, r) === fuera && igual(w.lista(), fuera ? antes : l), q + ' cambia ' + m2 + ': ' + (fuera ? 'no queda, y la pantalla lo sabe' : 'queda')); } }
     w = mundo({ cfg: grande() }); r = await pantalla(w, 'nadie')(antes.slice(0, 3)); ok((r === false || nombre !== PAGINAS[0][0]) && igual(w.lista(), antes), nombre + ': si el servidor dice que no, la lista no se toca' + (nombre === PAGINAS[0][0] ? ' y la pantalla lo sabe' : ''));
   }
+  /* Entrar con la cuenta: cuántas personas faltan (solo números) */
+  { const w = mundo(), H = ['user_id', 'email', 'email_alterno', 'estado', 'perm_epi', 'password_hash'], h = c => w.cx.claveHash_(c), T = '@prueba.test';
+    w.hojas.Usuarios = [H, ['U0', 'jefa' + T, '', 'activo', 'admin_principal', h('larga-1')], ['U2', 'Ana' + T, '', 'activo', 'tecnico_limpieza', ''], ['U3', 'eva' + T, '', 'suspendido', 'supervisor', h('x')], ['U5', 'otro' + T, 'ext' + T, 'activo', '', h('x')], ['U6', 'marcado' + T, '', 'activo', 'admin_secundario', h('x')]];
+    const n = { activos: 6, listos: 2, sinCuenta: 1, sinPermiso: 1, suspendidos: 1, sinClaveNueva: 1, faltan: 4 }, c = (q, m) => w.pide(q, Object.assign({ action: 'cuentaAccesos' }, m));
+    ok(igual(c('', { robot: ROBOT }).data, n) && igual(c('jefa').data, n), 'cuentas: solo números, para el robot y el administrador principal'); ok(['ana', 'eva', 'segundo', ''].every(q => !c(q).ok), 'cuentas: nadie más las pide'); }
   console.log(bien + ' bien'); process.exit(fallo);
 })();

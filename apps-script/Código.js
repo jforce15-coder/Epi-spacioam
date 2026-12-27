@@ -35,7 +35,7 @@ function route(e) {
       return webhookHospitable_(p);
     if      (p.action === "getAll")         r = getAll({ light: truthy_(p.light), days: Number(p.days || 0), offset: Number(p.offset || 0), limit: Number(p.limit || 0) });
     else if (p.action === "getReport")      r = getReport_(p.id);
-    else if (p.action === "saveReport")     r = saveReport(p.data);
+    else if (p.action === "saveReport")     { r = saveReport(p.data); if (r && r.action === "created") epiContarEnvio_("reporte", p, __ses); }   // un reporte cuenta una vez (reportes.js)
     else if (p.action === "deleteReport")   r = deleteReport(p.id);
     else if (p.action === "getConfig")      { var __cfg = getConfig({ slim: truthy_(p.slim) }); epiRecordarFicha_(__ses, __cfg); r = epiCfgPara_(__cfg, p, __ses); if (__ses) r.yo = epiYo_(__ses, epiListaDe_(__cfg)); }   // según quién lee (lecturas.js); «yo»: con qué papel lo ve el servidor
     else if (p.action === "miPapel")        r = epiMiPapel_(p);   // lo mismo, preguntado al login en ese momento (permisos.js)
@@ -43,7 +43,9 @@ function route(e) {
     else if (p.action === "getHeavy")       r = getHeavy_();
     else if (p.action === "saveConfig")     r = saveConfigDe_(p, __ses);   // la lista del equipo, según el papel de la sesión (permisos.js)
     else if (p.action === "guardarPagos")   r = epiPagosDe_(p, __ses);   // historial de pagos sin pisar (pagosguardar.js)
-    else if (p.action === "uploadFile")     r = uploadFile(p.b64, p.name, p.mime, p.subfolder);
+    else if (p.action === "uploadFile")     { r = uploadFile(p.b64, p.name, p.mime, p.subfolder); epiContarEnvio_("archivo", p, __ses); }
+    else if (p.action === "cuentaEnvios")   r = epiCuentaEnvios_(p, __ses);   // solo números por día (reportes.js)
+    else if (p.action === "cuentaAccesos")  r = epiCuentaAccesosDe_(p, __ses);   // cuántas personas faltan de entrar con su cuenta (accesos.js)
     else if (p.action === "syncHospitable") r = syncHospitable(p.days || 14);
     else if (p.action === "syncReservas")    r = syncReservas(p.days || 21);
     else if (p.action === "programar")       r = cronProgramar18();
@@ -62,7 +64,7 @@ function route(e) {
     else if (p.action === "notify")         r = epiAviso_(p, __ses);   // solo al equipo, con sesión y tope (lecturas.js)
     else if (p.action === "saludoNavidad")  r = saludoNavidad_(p);   // solo el robot; vence el 26-dic-2026 (saludo.js)
     else if (p.action === "getBitacora")    r = epiBitacora_(p, __ses);   // solo administradores (lecturas.js)
-    else if (p.action === "logEvento")      r = bitLog_(p.tipo, p.detalle, p.usuario, p.extra);
+    else if (p.action === "logEvento")      { r = bitLog_(p.tipo, p.detalle, p.usuario, p.extra); epiContarEnvio_("nota", p, __ses); }
     else if (p.action === "ai")             r = aiSummary(p);
     else if (p.action === "nuevaClaveTecnico") r = nuevaClaveTecnico_(p.email, p.actual, p.nueva);
     else if (p.action === "loginEpi")       r = loginEpi_(p.email, p.clave);
