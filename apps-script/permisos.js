@@ -98,6 +98,8 @@ function epiClaveDeCuentas_(key) {
 function saveConfigDe_(p, ses) {
   var opts = { borrar: p.borrar };
   var cuentas = epiClaveDeCuentas_(p.key), parte = EPI_RX_PARTE_.test(p.key);
+  if (p.key === "notifprefs" && !esRobot_(p) && !epiEsPrincipal_(ses, epiVendors_())) throw new Error("Las notificaciones las cambia el administrador principal. No se guardó nada.");
+  if (/^(nomAjustes|regSol)$/.test(p.key) && (esRobot_(p) || epiEsPrincipal_(ses, epiVendors_()))) return epiUnirParte_(p);   // lo que la pantalla no conocía se conserva (lecturas.js)
   if ((!cuentas && !parte) || p.key === "adminpin" || esRobot_(p)) return saveConfig(p.key, p.value, opts);
   var lista = epiVendors_();
   if (parte) return epiEsPrincipal_(ses, lista) ? saveConfig(p.key, p.value, opts) : epiGuardarParte_(p, ses);   // no recibió la lista completa (lecturas.js)
@@ -106,17 +108,18 @@ function saveConfigDe_(p, ses) {
   return epiEsPrincipal_(hoy, lista) ? saveConfig(p.key, epiCompletar_(p.value, lista), opts) : epiGuardarMio_(p, hoy);
 }
 function epiPideSesion_(p, ses) {
-  return p.action === "saveConfig" && !ses && !esRobot_(p) && /^(vendors|adelantos$|nomAjustes$)/i.test(String(p.key).trim());   // sin sesión no se entregan, así que tampoco se guardan
+  if (ses || esRobot_(p)) return false;
+  return p.action === "guardarPagos" || p.action === "getBitacora" || (p.action === "saveConfig" && /^(vendors|adelantos$|nomAjustes$|notifprefs$)/i.test(String(p.key).trim()));   // sin sesión no se entregan, así que tampoco se guardan
 }
 
 function epiGuardarMio_(p, ses) {
   var llega = p.value;
   if (typeof llega === "string") { try { llega = JSON.parse(llega); } catch (e) { llega = null; } }
-  if (p.key === "vendors_n" || !Array.isArray(llega) || !llega.length) return { saved: true, soloMio: true };   // el tamaño de la lista no lo pone esta persona
+  if (p.key === "vendors_n" || !Array.isArray(llega) || !llega.length) return { saved: false, soloMio: true, descartados: [] };   // el tamaño de la lista no lo pone esta persona
   var sh = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Config");
   epiSinRepetidas_(sh.getDataRange().getValues());
   if (epiHayClavesEnConfig_(sh.getDataRange().getValues())) epiMoverClaves_();   // antes del candado: esta función toma el suyo
-  var antes = epiVendors_(), mias = epiMisFichas_(ses, antes), nuevos = {}, correos = {}, avisa = false;
+  var antes = epiVendors_(), mias = epiMisFichas_(ses, antes), nuevos = {}, correos = {}, avisa = false, no = [], L = epiLector_(p, ses, antes);
   if (!mias.length && !epiFichasPorOtroCorreo_(ses, antes).length) throw new Error("Tu usuario no está en la lista del equipo. Pídele al administrador principal que lo revise. No se guardó nada.");
   llega.forEach(function (v) { if (v && typeof v === "object" && v.id != null) nuevos[String(v.id)] = v; });
   /* Lo que pide internet va antes del candado: con el candado puesto, nadie más puede guardar. */
@@ -139,13 +142,15 @@ function epiGuardarMio_(p, ses) {
         var r = v;
         if (ids[String(v.id)] || otras[String(v.id)]) { var m = epiMiFicha_(v, n, correos[String(v.id)], lista, !ids[String(v.id)]); r = m.ficha; falta = falta || m.falta; }
         if (avisa) r = epiConAviso_(r, n);
+        var ve = epiFichaPara_(v, L); if (Object.keys(n).some(function (k) { return k !== "_r" && k !== "password" && !epiIgual_(n[k], ve[k]) && !epiIgual_(n[k], r[k]); })) no.push(String(v.id));
         if (JSON.stringify(r) !== JSON.stringify(v)) { x.lista[i] = r; x.toca = cambio = true; }
       });
     });
     if (cambio) epiEscribirPartes_(sh, partes);
   } finally { lock.releaseLock(); }
   if (falta) throw new Error(falta);
-  return { saved: true, soloMio: true, mias: mias, aviso: avisa };   // la pantalla compara y avisa si algo de lo que mandó no quedó
+  var hay = {}; antes.forEach(function (v) { hay[String(v.id)] = 1; }); Object.keys(nuevos).forEach(function (id) { if (!hay[id]) no.push(id); });
+  return { saved: !no.length, soloMio: true, mias: mias, aviso: avisa, descartados: no };   // la pantalla compara y avisa si algo de lo que mandó no quedó
 }
 function epiMiAdmin_(ids, lista) { return lista.some(function (v) { return v && ids[String(v.id)] && v.isAdmin === true; }); }
 function epiConAviso_(v, n) {

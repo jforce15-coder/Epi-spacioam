@@ -1291,8 +1291,8 @@ function notifyTemplate(to, type, data) {
   var list = (Array.isArray(to)?to:[to]).filter(Boolean);
   if (!list.length) return;
   apiCall("notify",{to:list, type:type, data:data||{}}).then(function(r){
-    var no=r&&r.sent===0;
-    epiLogCorreo({type:type, to:list, ok:!no, error:no?("No salió"+(r.motivo?": "+r.motivo:"")):""});
+    var no=r&&r.sent===0, corta=r&&r.recortados>0;
+    epiLogCorreo({type:type, to:list, ok:!no&&!corta, error:no||corta?((no?"No salió":"No salió a todos")+(r.motivo?": "+r.motivo:"")):""});
   }).catch(function(e){
     console.warn("Notificación no enviada (actualiza el Apps Script con el módulo de correos):", e&&e.message);
     epiLogCorreo({type:type, to:list, ok:false, error:(e&&e.message)||"Sin conexión"});
@@ -2060,7 +2060,22 @@ function v_quedoFuera(antes, ahora, r){
 }
 var V_FUERA = "Eso lo cambia el administrador principal. No se guardó.";
 
-async function saveConfigItem(key, value) {
+/* Ajustes de planilla y solicitudes: los ids que esta pantalla conoce. El servidor conserva los que no conocía. */
+var PARTE_VIO = {nomAjustes:{}, regSol:{}};
+function parte_vio(key, lista, deCero){
+  if(deCero) PARTE_VIO[key]={};
+  (lista||[]).forEach(function(x){ if(x&&x.id!=null) PARTE_VIO[key][String(x.id)]=1; });
+}
+async function parte_guardar(key, lista, set){
+  var r=await saveConfigItem(key, lista, {vio:Object.keys(PARTE_VIO[key])});
+  if(!r) return r;
+  if(r.saved===false){ try{ alert(r.motivo||V_FUERA); }catch(_){} return r; }
+  parte_vio(key, lista); parte_vio(key, r.conservados);
+  if(r.conservados&&r.conservados.length) set(function(prev){ var hay={}; (prev||[]).forEach(function(x){ hay[String(x.id)]=1; }); return (prev||[]).concat(r.conservados.filter(function(x){ return !hay[String(x.id)]; })); });
+  return r;
+}
+
+async function saveConfigItem(key, value, mas) {
   if(IS_CLAUDE_SANDBOX){
     var ls_km={vendors:"c:v",props:"c:p",pin:"c:pin",company:"c:co",extcats:"c:ec",notifprefs:"c:notif",nomAjustes:"c:nomaj",regSol:"c:regsol",reservas:"c:resv",ausencias:"c:aus",swaps:"c:swaps",formcfg:"c:formcfg"};
     ls_set(ls_km[key]||key,value);
@@ -2090,7 +2105,7 @@ async function saveConfigItem(key, value) {
   try {
     /* Se devuelve la respuesta: el historial de versiones la necesita para adoptar
        el mapa ya mezclado que arma el servidor. */
-    return await apiCall("saveConfig",{key:km[key]||key,value:value});
+    return await apiCall("saveConfig",Object.assign({key:km[key]||key,value:value},mas||{}));
   } catch(e) {
     console.error("saveConfig failed for key "+key+":", e.message);
     /* El historial no tiene respaldo local que valga: si no llegó al servidor, no
@@ -2244,10 +2259,10 @@ function App() {
   const [pagosReady, setPagosReady] = useState(false);
   /* Planilla administrativa: bonos y ajustes asignados por el admin principal. */
   const [nomAjustes, setNomAjustes] = useState([]);
-  async function svNomAjustes(v){ if(!pagosReady&&!IS_CLAUDE_SANDBOX) return; setNomAjustes(v); saveConfigItem("nomAjustes", v); }   /* sin la lista cargada no se guarda encima */
+  async function svNomAjustes(v){ if(!pagosReady&&!IS_CLAUDE_SANDBOX) return; setNomAjustes(v); return parte_guardar("nomAjustes", v, setNomAjustes); }   /* sin la lista cargada no se guarda encima */
   /* Solicitudes recibidas por los enlaces públicos de registro. */
   const [regSol, setRegSol] = useState([]);
-  async function svRegSol(v){ setRegSol(v); saveConfigItem("regSol", v); }
+  async function svRegSol(v){ setRegSol(v); return parte_guardar("regSol", v, setRegSol); }
   /* Programación propia: reservas traídas de Hospitable (de ahí salen los checkouts
      que generan cada limpieza) y ausencias reportadas por los técnicos. */
   const [reservas, setReservas] = useState([]);
@@ -2273,12 +2288,16 @@ function App() {
      y se migran/ligan a su técnico en el .then de carga. */
   /* opts.borrar = ids que se quitan a propósito (eliminar o unificar). Sin eso, el
      servidor no deja que desaparezca un adelanto sin pagar. */
-  async function svAdelantos(v, opts){ setAdelantos(v); return adv_persist(v, opts); }
+  async function svAdelantos(v, opts){
+    setAdelantos(v);
+    return adv_quedo(await adv_persist(v, opts), v, adelantos, setAdelantos, opts);
+  }
   /* Comprobantes de pago — historial consultable por admin y técnico. */
   async function svPagos(v, opts){
     setPagos(v);
     var r=await pg_persist(v, opts);
     if(r&&r.cambios&&r.lista) setPagos(r.lista);   // lo que otra pantalla guardó, folios corregidos, soportes
+    if(r&&r.descartados){ try{ alert(r.motivo||V_FUERA); }catch(_){} }
     return r;
   }
   /* Preferencias de notificaciones — qué perfiles reciben cada tipo de correo. */
@@ -2367,9 +2386,9 @@ function App() {
         }catch(_){}
       }
       setPagos(pgFinal);
-      setNomAjustes(Array.isArray(d.nomAjustes)?d.nomAjustes:[]);
-      setPagosReady(true);   /* al final: la planilla se genera solo con todo cargado */
-      setRegSol(Array.isArray(d.regSol)?d.regSol:[]);
+      setNomAjustes(Array.isArray(d.nomAjustes)?d.nomAjustes:[]); parte_vio("nomAjustes", d.nomAjustes, true);
+      setPagosReady(!!EPI_YO||IS_CLAUDE_SANDBOX);   /* al final: la planilla se genera solo con todo cargado; sin sesión los pagos y ajustes no llegan */
+      setRegSol(Array.isArray(d.regSol)?d.regSol:[]); parte_vio("regSol", d.regSol, true);
       setReservas(Array.isArray(d.reservas)?d.reservas:[]);
       setAusencias(Array.isArray(d.ausencias)?d.ausencias:[]);
       setSwaps(Array.isArray(d.swaps)?d.swaps:[]);
@@ -2652,7 +2671,7 @@ function App() {
     EPI_YO=null; turnoCarga.current++;
     try { localStorage.removeItem("sam_sess"); } catch(e){}
     limpiarCopias(true);
-    setPagos([]); setAdelantos([]); setRegSol([]); setNomAjustes([]); ADV_LEIDOS=false; PG_SEEN_MAX=0; PG_IDS={}; VENDORS_SAFE=false;
+    setPagos([]); setAdelantos([]); setRegSol([]); setNomAjustes([]); parte_vio("nomAjustes", [], true); parte_vio("regSol", [], true); setPagosReady(false); ADV_LEIDOS=false; PG_SEEN_MAX=0; PG_IDS={}; VENDORS_SAFE=false;
     setVendors(function(l){ return (l||[]).map(function(v){ return Object.assign(v_copia(v),{_r:1}); }); });
     try { SubidaAdelantada.borrar(); RutaCopia.limpiar(""); } catch(e){}
     try { if(window.SASesion&&window.SASesion.borrar) window.SASesion.borrar(); } catch(e){}
@@ -19015,8 +19034,20 @@ function adv_persist(list, opts){
   var body={key:"adelantos",value:list};
   var borrar=(opts&&Array.isArray(opts.borrar))?opts.borrar.filter(function(x){return x!=null;}):[];
   if(borrar.length) body.borrar=borrar;
-  try{ apiCall("saveConfig",body).catch(function(e){ adv_avisar("El servidor no guardó los adelantos: "+((e&&e.message)||e)); }); }catch(e){}
-  return true;
+  return apiCall("saveConfig",body).then(function(r){ return r&&r.descartados?r:true; })
+    .catch(function(e){ adv_avisar("El servidor no guardó los adelantos: "+((e&&e.message)||e)); return false; });
+}
+/* ¿Quedó guardado lo que esta persona cambió? Si el servidor no tomó algo (r.descartados), en la pantalla queda lo que él
+   tiene (r.vivos). Un adelanto que ya había cambiado en otra pantalla se pone al día sin avisar. */
+function adv_quedo(r, lista, antes, set, opts){
+  if(!r||!r.descartados) return !!r;
+  var vivos={}, no={}, era=antes||[]; (r.vivos||[]).forEach(function(a){ vivos[String(a.id)]=a; }); r.descartados.forEach(function(id){ no[String(id)]=1; });
+  var mal=lista.some(function(a){ return no[String(a.id)]&&era.indexOf(a)<0; })||era.some(function(a){ return no[String(a.id)]&&!lista.some(function(x){ return x.id===a.id; }); });
+  if(!mal&&opts&&opts.confirmar) set(lista);
+  set(function(prev){ var hay={}; (prev||[]).forEach(function(a){ hay[String(a.id)]=1; });
+    return (prev||[]).filter(function(a){ return !no[String(a.id)]||vivos[String(a.id)]; }).map(function(a){ return vivos[String(a.id)]||a; }).concat((r.vivos||[]).filter(function(a){ return !hay[String(a.id)]; })); });
+  if(mal&&!(opts&&(opts.solo||opts.confirmar))){ try{ alert(r.motivo||V_FUERA); }catch(_){} }
+  return !mal;
 }
 /* Lo que llegó en la carga → lista lista para usar, o null si los adelantos NO llegaron.
    Solo una lista real (o la confirmación del servidor de que la clave no existe) habilita guardar. */
@@ -19595,7 +19626,7 @@ function pg_persist(list, opts){
     PG_SEEN_MAX=Math.max(PG_SEEN_MAX,fin.length);
     pgRecordarIds(fin);
     pg_guardarLocal([]);
-    return {ok:true, lista:fin, cambios:cambios, folios:folios};
+    return {ok:true, lista:fin, cambios:cambios, folios:folios, descartados:r.descartados, motivo:r.motivo};
   }).catch(function(e){
     /* No llegó al Sheet: queda la copia de este navegador y vuelve sola al abrir Epi otra vez. */
     try{ apiCall("logEvento",{tipo:"error",detalle:"No se pudo guardar el historial de pagos: "+((e&&e.message)||"sin conexión")+" · queda la copia de este navegador",usuario:"app"}).catch(function(){}); }catch(_){}
@@ -21119,7 +21150,7 @@ function useDocsFirmas(adelantos, onSvAdelantos, vendors, soloEmails){
       if(!Object.keys(cambios).length) return;
       var cur=ref.current||[];
       /* Se relee la lista actual: solo se toca lo que sigue esperando firma. */
-      await onSvAdelantos(cur.map(function(x){ return cambios[x.id]&&x.status==="por_firmar"?Object.assign({},x,cambios[x.id]):x; }));
+      await onSvAdelantos(cur.map(function(x){ return cambios[x.id]&&x.status==="por_firmar"?Object.assign({},x,cambios[x.id]):x; }), {solo:true});
       firmados.forEach(function(a){
         try{ notifyTemplate(resolveNotifRecipients("adelantoFirmado", vendors||ADV_VENDORS, [a.vendorEmail]), "adelantoFirmado", {tecnico:a.vendorName, monto:"Q"+advQ(a.monto||0), cuota:advCuotaLabel(a), folio:(a.docs&&a.docs.folio)||""}); }catch(_){}
       });
@@ -21291,7 +21322,7 @@ function AdvanceRequest({vendor, reps, adelantos, allAdelantos, onSvAdelantos}){
     /* El contrato se crea y se firma en Docs; si Docs falla, no se toca nada. */
     updated.docs=await docsCrearAdelanto(updated);
     updated.status="por_firmar";
-    await onSvAdelantos(base.map(function(a){return a.id===adv.id?updated:a;}));
+    if((await onSvAdelantos(base.map(function(a){return a.id===adv.id?updated:a;})))===false) throw new Error("Tu solicitud no se guardó. Actualiza la página e intenta de nuevo.");
     setEnviado({url:updated.docs.url, email:updated.vendorEmail, correo:updated.docs.correo});
   }
   var maxTotal = maxAdvanceForVendor(reps, vendor);
@@ -21350,7 +21381,8 @@ function AdvanceRequest({vendor, reps, adelantos, allAdelantos, onSvAdelantos}){
        responde, la solicitud no se guarda y se avisa — no queda nada a medias. */
     try{ adv.docs = await docsCrearAdelanto(adv); }
     catch(e){ setBusy(false); return setErr((e&&e.message)||"No se pudo preparar el contrato. Intenta de nuevo."); }
-    try{ await onSvAdelantos([adv].concat(base)); }catch(e){}
+    var quedo=true; try{ quedo=await onSvAdelantos([adv].concat(base)); }catch(e){}
+    if(quedo===false){ setBusy(false); return setErr("Tu solicitud no se guardó. Actualiza la página e intenta de nuevo."); }
     setEnviado({url:adv.docs.url, email:vendor.email, correo:adv.docs.correo});
     try{ notifyTemplate(resolveNotifRecipients("solicitudAdelanto", ADV_VENDORS, [vendor.email]), "solicitudAdelanto", {tecnico:vendorDisplay(vendor), monto:"Q"+montoN.toLocaleString(), cuotas:cuotas+" semanas", cuota:"Q"+semanal.toLocaleString()}); }catch(_){}
     setBusy(false); setDpiPhoto(null); setDpiNum(""); setMonto(""); setCuotas(8);

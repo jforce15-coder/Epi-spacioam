@@ -61,7 +61,7 @@ function route(e) {
     else if (p.action === "recoverPhotos")  r = recoverPhotos();
     else if (p.action === "notify")         r = epiAviso_(p, __ses);   // solo al equipo, con sesión y tope (lecturas.js)
     else if (p.action === "saludoNavidad")  r = saludoNavidad_(p);   // solo el robot; vence el 26-dic-2026 (saludo.js)
-    else if (p.action === "getBitacora")    r = bitLeer_(p.limit || 150);
+    else if (p.action === "getBitacora")    r = epiBitacora_(p, __ses);   // solo administradores (lecturas.js)
     else if (p.action === "logEvento")      r = bitLog_(p.tipo, p.detalle, p.usuario, p.extra);
     else if (p.action === "ai")             r = aiSummary(p);
     else if (p.action === "nuevaClaveTecnico") r = nuevaClaveTecnico_(p.email, p.actual, p.nueva);
@@ -925,7 +925,7 @@ function advCandado_(prev, next, borrar) {
     var id = a.id != null ? String(a.id) : null;
     if (id && quitar[id]) { explicados++; return; }
     if (id && nuevos[id]) { if (!abierto(nuevos[id])) explicados++; return; }
-    if (id) perdidos.push((a.vendorName || "sin nombre") + " (" + id + ")");
+    if (id) perdidos.push(id);
   });
   if (perdidos.length) return "desaparecería(n) " + perdidos.length + " adelanto(s) sin pagar: " + perdidos.join(", ");
   var abiertosDespues = next.filter(abierto).length;

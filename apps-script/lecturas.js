@@ -106,29 +106,95 @@ function epiCompletar_(valor, lista) {
   });
 }
 
+/* ¿Es lo mismo? Un campo vacío y uno que falta cuentan igual. */
+function epiIgual_(a, b) { var t = function (x) { return x == null || x === "" || (Array.isArray(x) && !x.length) ? "" : JSON.stringify(x); }; return t(a) === t(b); }
+function epiCambia_(pide, queda) { return Object.keys(pide).some(function (k) { return k !== "_r" && !epiIgual_(pide[k], queda[k]); }); }
+
+/* Ajustes de planilla y solicitudes, guardados por el administrador principal. La pantalla dice qué ids había recibido
+   («vio»): lo guardado que no esté ahí se conserva, porque esa pantalla no lo conocía. Sin «vio» no se quita nada.
+   Un ajuste ya aplicado y una solicitud ya resuelta no vuelven atrás con una lista anterior. */
+function epiUnirParte_(p) {
+  var llega = epiArr_(p.value), vio = {}, lock = LockService.getScriptLock(); if (!llega) throw new Error("Guardado bloqueado: «" + p.key + "» debe ser una lista. No se tocó la hoja.");
+  (Array.isArray(p.vio) ? p.vio : []).forEach(function (id) { vio[String(id)] = 1; });
+  lock.waitLock(20000);
+  try {
+    var viva = epiListaViva_(p.key), esta = {}, van = {}, sueltos = {};
+    viva.forEach(function (x) { if (x && x.id != null) esta[String(x.id)] = x; });
+    var fin = llega.filter(function (x) { return x && typeof x === "object"; }).map(function (x) {
+      if (x.id == null) { sueltos[JSON.stringify(x)] = 1; return x; }
+      var a = esta[String(x.id)]; van[String(x.id)] = 1; if (!a) return x;
+      if (p.key === "nomAjustes" && a.aplicado && !x.aplicado) return Object.assign({}, x, { aplicado: true, aplicadoEn: a.aplicadoEn });
+      return p.key === "regSol" && a.estado && a.estado !== "nueva" && (x.estado || "nueva") === "nueva" ? a : x;
+    });
+    var quedan = viva.filter(function (x) { return x && (x.id == null ? !sueltos[JSON.stringify(x)] : !van[String(x.id)] && !vio[String(x.id)]); });
+    fin = fin.concat(quedan);
+    if (JSON.stringify(fin) !== JSON.stringify(viva)) { if (viva.length) cfgHistGuardar_(p.key, JSON.stringify(viva)); saveConfigPlano_(p.key, fin, {}); }
+    return { saved: true, conservados: quedan };
+  } finally { lock.releaseLock(); }
+}
+/* La lista guardada en Config, con el candado puesto. Si no se puede leer, no se guarda encima. */
+function epiListaViva_(key) {
+  var fila = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Config").getDataRange().getValues().filter(function (f) { return f[0] === key; })[0];
+  var viva = fila && fila[1] !== "" ? epiArr_(fila[1]) : [];
+  if (!viva) throw new Error("La lista guardada no se pudo leer. No se guardó nada: avísale al administrador principal.");
+  return viva;
+}
+
+/* Lo que cada persona pone en su propio adelanto: lo pide, completa sus datos y lo firma. Aprobar, depositar, los montos y
+   cerrar son del administrador principal, y lo guardado manda. */
+var EPI_ADV_PIDE_ = ["id", "vendorEmail", "vendorName", "dpiNumber", "dpiPhoto", "monto", "cuotas", "cobroSemanal", "fechaDeposito", "fechaInicio", "firma", "contractText", "docs", "createdAt"];
+function epiAdelantoNuevo_(n) {
+  var o = epiSolo_(n, EPI_ADV_PIDE_), m = Number(o.monto), c = Number(o.cuotas);
+  if (!(m > 0) || !(c >= 1) || !isFinite(m) || !isFinite(c)) return null;
+  o.monto = m; o.cuotas = Math.round(c); o.cobroSemanal = Math.ceil(m / o.cuotas); o.pausas = [];
+  o.status = o.docs && o.docs.id ? "por_firmar" : "pendiente"; if (o.docs && o.docs.estado === "firmado") o.docs = Object.assign({}, o.docs, { estado: "enviado" });
+  return o;
+}
+function epiAdelantoMio_(a, n) {
+  var docs = n.docs && typeof n.docs === "object" ? n.docs : null;
+  if (a.status === "pendiente_tecnico" && n.status === "por_firmar" && docs && docs.id)
+    return Object.assign({}, a, epiSolo_(n, ["dpiPhoto", "dpiNumber", "vendorName", "contractText", "firma", "docs"]), { status: "por_firmar" });
+  if (a.status !== "por_firmar" || !docs || !a.docs || String(docs.id) !== String(a.docs.id)) return a;
+  var o = Object.assign({}, a, { docs: Object.assign({}, a.docs, epiSolo_(docs, ["estado", "certificado", "revisadoEn", "correo", "correoError"])) });
+  if (n.status === "por_depositar" && docs.estado === "firmado") { o.status = "por_depositar"; if (n.firmadoEn != null) o.firmadoEn = n.firmadoEn; }
+  return o;
+}
+
 /* Adelantos, ajustes de planilla y solicitudes que guarda alguien que no recibió la lista completa: lo suyo se pone sobre la
-   lista viva y lo demás queda como está. */
+   lista viva y lo demás queda como está. Si algo de lo que mandó no quedó, la respuesta no dice «guardado»: dice qué
+   (descartados) y cómo está de verdad (vivos). */
 var EPI_RX_PARTE_ = /^(adelantos|nomAjustes|regSol)$/;
 function epiGuardarParte_(p, ses) {
   var llega = epiArr_(p.value); if (!llega) throw new Error("Guardado bloqueado: «" + p.key + "» debe ser una lista. No se tocó la hoja.");
   var equipo = epiVendors_(), L = epiConEquipo_(epiLector_(p, ses, equipo), equipo), lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
-    var fila = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Config").getDataRange().getValues().filter(function (f) { return f[0] === p.key; })[0];
-    var viva = fila && fila[1] !== "" ? epiArr_(fila[1]) : [], opts = {};
-    if (!viva) throw new Error("La lista guardada no se pudo leer. No se guardó nada: avísale al administrador principal.");
+    var viva = epiListaViva_(p.key), opts = {}, no = [];
     var nuevo = {}, esta = {}, fin; llega.forEach(function (x) { if (x && typeof x === "object" && x.id != null) nuevo[String(x.id)] = x; }); viva.forEach(function (x) { if (x) esta[String(x.id)] = 1; });
     var altas = llega.filter(function (x) { return x && typeof x === "object" && x.id != null && !esta[String(x.id)]; });
-    if (p.key === "regSol") fin = epiSolicitudes_(altas, viva).concat(viva);
-    else if (p.key === "nomAjustes") fin = viva;   // los ajustes de planilla los lleva el administrador principal
+    if (p.key === "regSol") {
+      var pone = epiSolicitudes_(altas, viva); fin = pone.concat(viva);
+      altas.slice(1).forEach(function (s) { no.push(String(s.id)); });
+      if (L.nivel) viva.forEach(function (x) { var n = x && nuevo[String(x.id)]; if (n && epiCambia_(n, x)) no.push(String(x.id)); });
+    }
+    else if (p.key === "nomAjustes") { fin = viva; no = llega.map(function (x) { return String(x && x.id); }); }   // los ajustes de planilla los lleva el administrador principal
     else {
-      var mio = function (a) { return !!a && L.mio(a.vendorEmail, a.vendorName); }, quita = {};
-      (Array.isArray(p.borrar) ? p.borrar : []).forEach(function (id) { quita[String(id)] = 1; });
-      opts.borrar = viva.filter(function (a) { return mio(a) && quita[String(a.id)] && !nuevo[String(a.id)]; }).map(function (a) { return a.id; });
-      fin = viva.filter(function (a) { return !a || opts.borrar.indexOf(a.id) < 0; }).map(function (a) { var n = mio(a) && nuevo[String(a.id)]; return n && !n._r ? n : a; })
-        .concat(altas.filter(function (a) { return mio(a) && !a._r; }));
+      var mio = function (a) { return !!a && L.mio(a.vendorEmail, a.vendorName); };
+      no = (Array.isArray(p.borrar) ? p.borrar : []).map(String).filter(function (id) { return esta[id]; });   // quitar un adelanto es del administrador principal
+      fin = viva.map(function (a) {
+        var n = a && nuevo[String(a.id)]; if (!n) return a;
+        var q = mio(a) && !n._r ? epiAdelantoMio_(a, n) : a;
+        if (epiCambia_(n, q)) no.push(String(a.id)); return q;
+      }).concat(altas.map(function (n) {
+        var q = mio(n) && !n._r ? epiAdelantoNuevo_(n) : null;
+        if (q && !epiCambia_(n, q)) return q;   // si pide más de lo suyo, no se crea a medias
+        no.push(String(n.id)); return null;
+      }).filter(function (q) { return q; }));
     }
     if (JSON.stringify(fin) !== JSON.stringify(viva)) saveConfigPlano_(p.key, fin, opts);
-    return { saved: true, soloMio: true };
+    if (!no.length) return { saved: true, soloMio: true };
+    var r = { saved: false, soloMio: true, descartados: no, motivo: "Eso lo cambia el administrador principal. No se guardó." };
+    if (p.key === "adelantos") r.vivos = fin.filter(function (a) { return a && no.indexOf(String(a.id)) >= 0; }).map(function (a) { return epiAdelantoPara_(a, L); }).filter(function (a) { return a; });
+    return r;
   } finally { lock.releaseLock(); }
 }
 /* El formulario público de registro solo agrega su solicitud. */
@@ -144,12 +210,17 @@ function epiSolicitudes_(altas, viva) {
 }
 
 /* guardarPagos de quien no recibe todo el historial: lo que ya está guardado queda como está en la hoja; entra lo nuevo.
-   La respuesta trae solo lo que esa persona puede ver. */
+   La respuesta trae solo lo que esa persona puede ver y lo que no quedó. Quitar un comprobante o su soporte es del
+   administrador principal. */
 function epiPagosDe_(p, ses) {
+  if (!ses && !esRobot_(p)) throw new Error("session");
   var o = { borrar: p.borrar, quitarSoporte: p.quitarSoporte }, lista = epiVendors_(), L = epiConEquipo_(epiLector_(p, ses, lista), lista);
   if (L.nivel === 4 || !Array.isArray(p.lista)) return pggGuardar_(p.lista, o);
-  o.parcial = true;
-  var r = pggGuardar_(p.lista.filter(function (x) { return x && !x.nomina && !x.nomKey; }), o), tenia = {};   // la planilla la genera el administrador principal, que recibe salarios y ajustes
+  o = { parcial: true };
+  var r = pggGuardar_(p.lista.filter(function (x) { return x && !x.nomina && !x.nomKey; }), o), tenia = {}, no = [];   // la planilla la genera el administrador principal, que recibe salarios y ajustes
+  [].concat(p.borrar || [], p.quitarSoporte || []).forEach(function (id) { no.push(String(id)); });
+  p.lista.forEach(function (x) { var g = x && r.ya[pggClave_(x)], v = g && epiPagoPara_(g, L); if (x && (g ? v && epiCambia_(pggLean_(x), v) : x.nomina || x.nomKey)) no.push(String(x.id)); });
+  delete r.ya; if (no.length) { r.guardado = false; r.descartados = no; r.motivo = "Eso lo cambia el administrador principal. No se guardó."; }
   p.lista.forEach(function (x) { tenia[pggClave_(x)] = 1; });
   r.recuperados = r.recuperados.filter(function (x) { return !tenia[pggClave_(x)]; }).map(function (x) { return epiPagoPara_(x, L); }).filter(function (x) { return x; });
   r.soportes = [];
@@ -160,6 +231,7 @@ function epiPagosDe_(p, ses) {
    Solo con sesión, solo los avisos que la app tiene, solo a correos del equipo o a los que el administrador puso en
    Notificaciones, y con un tope por persona. El robot y los avisos automáticos del servidor llaman a notify y siguen igual. */
 var EPI_AVISOS_ = /^(programacion|programacionCambio|limpiezaCancelada|mantenimientoProgramado|ausencia|limpiezaAprobada|correccion(Inmediata|Futura|Atendida|Duda)|listaSupervision|ratingRevision|danoUrgente|solicitudAdelanto|adelanto(Firma|Firmado|Depositado)|comprobantePago|intercambio(Solicitud|Respuesta|Aceptado|Rechazado))$/;
+var EPI_AVISOS_A_ = 60;       // destinatarios de un mismo aviso
 var EPI_AVISOS_HORA_ = 200;   // correos por persona y hora: un día de rutas y pagos de todo el equipo cabe varias veces
 function epiAviso_(p, ses) {
   if (esRobot_(p)) return notify(p);
@@ -171,8 +243,9 @@ function epiAviso_(p, ses) {
   /* En un intercambio, la pantalla del equipo no conoce el correo de avisos de la otra persona: se pone aquí. */
   if (/^intercambio/.test(p.type)) lista.forEach(function (v) { if (v.active !== false && v.email && epiCorreo_(v.notifEmail)) van[epiCorreo_(v.email)] = epiCorreo_(v.notifEmail); });
   var pref = cfg.notifprefs || {}; Object.keys(pref).forEach(function (k) { String((pref[k] && pref[k].extra) || "").split(/[,;\s]+/).forEach(function (e) { e = epiCorreo_(e); if (e.indexOf("@") > 0 && !van[e]) van[e] = e; }); });
-  (Array.isArray(p.to) ? p.to : [p.to]).slice(0, 60).forEach(function (t) { var e = van.hasOwnProperty(epiCorreo_(t)) && van[epiCorreo_(t)]; if (!e) { if (t) fuera++; } else if (va.indexOf(e) < 0) va.push(e); });
-  if (!va.length) return { sent: 0, fuera: fuera, motivo: "ese correo no es del equipo" };
+  var pide = (Array.isArray(p.to) ? p.to : [p.to]).filter(function (t) { return t; }), corta = Math.max(0, pide.length - EPI_AVISOS_A_);
+  pide.slice(0, EPI_AVISOS_A_).forEach(function (t) { var e = van.hasOwnProperty(epiCorreo_(t)) && van[epiCorreo_(t)]; if (!e) { if (t) fuera++; } else if (va.indexOf(e) < 0) va.push(e); });
+  if (!va.length) return { sent: 0, fuera: fuera, recortados: corta, motivo: "ese correo no es del equipo" };
   var datos = p.data && typeof p.data === "object" ? Object.assign({}, p.data) : {};
   if (datos.url && !/^https:\/\/([a-z0-9-]+\.)*spacioam\.com(\/|$)/i.test(String(datos.url))) delete datos.url;
   if (JSON.stringify(datos).length > 30000) throw new Error("El aviso es demasiado largo.");
@@ -183,6 +256,23 @@ function epiAviso_(p, ses) {
   }
   c.put(k, String(n + va.length), 3700);
   var r = notify({ to: va, type: p.type, data: datos });
-  bitLog_("correo", "Aviso «" + p.type + "»: " + r.sent + (r.sent === 1 ? " correo" : " correos") + (fuera ? " · " + fuera + " sin enviar: no son del equipo" : ""), L.correo);
-  r.fuera = fuera; return r;
+  bitLog_("correo", "Aviso «" + p.type + "»: " + r.sent + (r.sent === 1 ? " correo" : " correos") + (fuera ? " · " + fuera + " sin enviar: no son del equipo" : "") + (corta ? " · " + corta + " sin enviar: pasan de " + EPI_AVISOS_A_ + " por aviso" : ""), L.correo);
+  r.fuera = fuera; r.recortados = corta;
+  if (corta) r.motivo = "se mandó a los primeros " + EPI_AVISOS_A_ + "; faltaron " + corta;
+  return r;
+}
+
+/* ═══ BITÁCORA ═══
+   La leen los administradores. El principal, entera; el secundario, sin nombres ni correos de las personas. */
+function epiBitacora_(p, ses) {
+  var lista = epiVendors_(), nivel = epiLector_(p, ses, lista).nivel, r;
+  if (nivel < 3) throw new Error("La bitácora la ven los administradores.");
+  r = bitLeer_(p.limit || 150); if (nivel === 4) return r;
+  var nombres = []; lista.forEach(function (v) { [v.name, v.empresa, [v.primerNombre, v.primerApellido].filter(Boolean).join(" "), [v.primerNombre, v.segundoNombre, v.primerApellido, v.segundoApellido].filter(Boolean).join(" ")]
+    .forEach(function (n) { n = String(n || "").replace(/\s+/g, " ").trim(); if (n.length > 2 && nombres.indexOf(n) < 0) nombres.push(n); }); });
+  nombres.sort(function (a, b) { return b.length - a.length; });
+  var rx = nombres.length ? new RegExp("(^|[^A-Za-zÀ-ÿ0-9])(" + nombres.map(function (n) { return n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }).join("|") + ")(?![A-Za-zÀ-ÿ0-9])", "gi") : null;
+  var limpia = function (t) { t = String(t || "").replace(/[^\s<>()"',;:]+@[^\s<>()"',;]+/g, "una persona"); return rx ? t.replace(rx, "$1una persona") : t; };
+  r.eventos.forEach(function (e) { e.detalle = limpia(e.detalle); e.usuario = limpia(e.usuario); e.extra = ""; });
+  return r;
 }

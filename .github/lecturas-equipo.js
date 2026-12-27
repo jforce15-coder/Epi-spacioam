@@ -50,7 +50,7 @@ prueba('vendors de vuelta', () => {
 });
 const guarda = (w, q, key, value, mas) => w.pide(q, Object.assign({ action: 'saveConfig', key, value }, mas));
 prueba('adelantos', () => {
-  let w = M(), r = guarda(w, 'ana', 'adelantos', [Object.assign(adv('a1', 'ana'), { firma: 'nueva' }), adv('a3', 'ana'), adv('a4', 'eva')]); ok(r.ok && con(val(w, 'adelantos'), 'a1,a2,a3') && val(w, 'adelantos')[0].firma === 'nueva' && igual(val(w, 'adelantos')[1], adv('a2', 'eva')), 'adelantos, equipo: entra lo suyo y lo de los demás queda');
+  let w = M(), r = guarda(w, 'ana', 'adelantos', [Object.assign(adv('a1', 'ana'), { firma: 'nueva' }), Object.assign(adv('a3', 'ana'), { status: 'pendiente', cobroSemanal: 25 }), Object.assign(adv('a4', 'eva'), { status: 'pendiente', cobroSemanal: 25 })]); ok(r.ok && con(val(w, 'adelantos'), 'a1,a2,a3') && igual(val(w, 'adelantos').slice(0, 2), [adv('a1', 'ana'), adv('a2', 'eva')]) && val(w, 'adelantos')[2].status === 'pendiente', 'adelantos, equipo: entra lo suyo y lo de los demás queda');
   w = M(); r = guarda(w, 'segundo', 'adelantos', lee(w, 'segundo').adelantos.map(a => Object.assign(a, { monto: 1 })), { borrar: ['a1'] }); ok(r.ok && igual(val(w, 'adelantos'), [adv('a1', 'ana'), adv('a2', 'eva')]), 'adelantos, administrador secundario: guardar lo recibido no borra ni cambia nada');
   w = M(); r = guarda(w, '', 'adelantos', []); ok(!r.ok && val(w, 'adelantos').length === 2, 'adelantos: sin sesión no se guardan');
   w = M(); r = guarda(w, 'jefa', 'adelantos', [adv('a1', 'ana'), Object.assign(adv('a2', 'eva'), { monto: 70 })]); ok(r.ok && val(w, 'adelantos')[1].monto === 70, 'adelantos, administrador principal: igual que siempre');
@@ -72,7 +72,61 @@ prueba('pagos', () => {
   w = M(); r = pg(w, 'jefa', [pago('otro', ['eva'], { nomKey: 'k-eva', totalNeto: 1 })]); ok(r.ok && guardado(w, 'p3') && !guardado(w, 'otro') && todos(w).length === 4, 'pagos: una planilla generada otra vez no cambia la que ya está');
 });
 
-/* 3. El login de la app y los correos */
+/* 3. Una pantalla que no conocía toda la lista no la reemplaza, y si algo no queda, la respuesta lo dice */
+const n4 = () => ['n1', 'n2', 'n3', 'n4'].map((id, i) => ({ id, monto: i + 1 })), s2 = () => ['s1', 's2'].map(id => ({ id, estado: 'nueva', email: id + '@prueba.test', cuenta: '1', createdAt: 1 }));
+const con4 = () => { const w = M(); w.cfg.find(f => f[0] === 'nomAjustes')[1] = JSON.stringify(n4()); w.cfg.find(f => f[0] === 'regSol')[1] = JSON.stringify(s2()); return w; };
+prueba('ajustes', () => {
+  for (const [nombre, archivo] of PAGINAS) {   // la pantalla abrió antes de entrar, no recibió la lista y agrega uno
+    const src = fs.readFileSync(archivo, 'utf8'), corta = (m, fin) => { const i = src.indexOf(m); return i < 0 ? '' : src.slice(i, src.indexOf(fin, i) + fin.length); }, w = con4(), pide = [];
+    const cx = vm.createContext({ IS_CLAUDE_SANDBOX: false, VENDORS_NO: '', V_FUERA: '', console: { error() {} }, ls_set() {}, alert() {}, apiCall: (action, p) => { const j = w.pide('jefa', Object.assign({ action }, copia(p))); pide.push(j); return { then: f => f(j.data) }; } });
+    vm.runInContext(corta('var PARTE_VIO', ';\n') + corta('function parte_vio(', '\n}\n') + corta('async function saveConfigItem(', '\n}\n') + corta('async function parte_guardar(', '\n}\n') + 'this.f = typeof parte_guardar === "function" ? (k, l) => parte_guardar(k, l, () => {}) : saveConfigItem;', cx);
+    cx.f('nomAjustes', [{ id: 'n5', monto: 9 }]); cx.f('regSol', []);
+    ok(pide.length === 2 && con(val(w, 'nomAjustes'), 'n5,n1,n2,n3,n4') && igual(val(w, 'regSol'), s2()), nombre + ': agregar un ajuste sin haber recibido los demás los conserva, y una lista vacía de solicitudes también');
+  }
+  let w = con4(), r = guarda(w, 'jefa', 'nomAjustes', n4().slice(1), { vio: ['n1', 'n2', 'n3', 'n4'] }); ok(r.ok && con(val(w, 'nomAjustes'), 'n2,n3,n4') && w.hojas.Config_historial.some(f => f[1] === 'nomAjustes' && /n1/.test(f[4])), 'ajustes: quitar uno que la pantalla sí recibió, y queda copia de la lista anterior');
+  w = con4(); r = guarda(w, 'jefa', 'nomAjustes', [n4()[1]], { vio: ['n1', 'n2'] }); ok(con(val(w, 'nomAjustes'), 'n2,n3,n4') && con(r.data.conservados, 'n3,n4'), 'ajustes: lo que esa pantalla no recibió se conserva y se le devuelve');
+  w = con4(); r = guarda(w, 'jefa', 'nomAjustes', n4().slice(1)); ok(con(val(w, 'nomAjustes'), 'n2,n3,n4,n1'), 'ajustes: sin decir qué recibió no se quita nada');
+  w = con4(); guarda(w, 'jefa', 'nomAjustes', n4().map(a => Object.assign(a, { aplicado: true, aplicadoEn: 'k' }))); guarda(w, 'jefa', 'nomAjustes', n4()); ok(val(w, 'nomAjustes').every(a => a.aplicado && a.aplicadoEn === 'k'), 'ajustes: uno ya aplicado no vuelve a quedar pendiente con una lista anterior');
+  w = con4(); guarda(w, 'jefa', 'regSol', s2().map(x => (x.id === 's1' ? Object.assign(x, { estado: 'creada' }) : x)), { vio: ['s1', 's2'] }); guarda(w, 'jefa', 'regSol', s2()); ok(val(w, 'regSol')[0].estado === 'creada', 'solicitudes: una resuelta no vuelve a quedar nueva');
+  w = con4(); w.cfg.find(f => f[0] === 'nomAjustes')[1] = '[{"id":"n1"'; r = guarda(w, 'jefa', 'nomAjustes', []); ok(!r.ok && w.cfg.find(f => f[0] === 'nomAjustes')[1] === '[{"id":"n1"', 'ajustes: si la lista guardada no se puede leer, no se guarda encima');
+});
+prueba('quitar pagos', () => {
+  const pg = (w, q, lista, mas) => w.pide(q, Object.assign({ action: 'guardarPagos', lista }, mas)), todos = w => ['pagos', 'pagos_2'].reduce((a, k) => a.concat(val(w, k) || []), []);
+  const S = o => { const w = M(o), l = val(w, 'pagos'); l[0].soporte = { url: 'https://x.test/a' }; w.cfg.find(f => f[0] === 'pagos')[1] = JSON.stringify(l); return w; };
+  for (const q of ['ana', 'eva', 'segundo']) { const w = S(), antes = JSON.stringify(todos(w)), r = pg(w, q, [], { borrar: ['p1', 'p2', 'p3', 'p4'], quitarSoporte: ['p1'] }); ok(r.ok && JSON.stringify(todos(w)) === antes && r.data.guardado === false && r.data.descartados.includes('p1'), 'pagos, ' + q + ': no quita comprobantes ni soportes, y la respuesta lo dice'); }
+  let w = S(), r = pg(w, 'jefa', todos(w).filter(p => p.id !== 'p2').map(p => { p = copia(p); delete p.soporte; return p; }), { borrar: ['p2'], quitarSoporte: ['p1'] }); ok(r.ok && todos(w).length === 3 && !todos(w).some(p => p.soporte), 'pagos, administrador principal: quita, como siempre');
+  for (const e of ['', '1', '0']) { w = S({ props: { SESION_EXIGIR: e } }); const antes = JSON.stringify(w.cfg); r = pg(w, '', [pago('p7', ['ana'])], { borrar: ['p1'] }); ok(!r.ok && r.error === 'session' && JSON.stringify(w.cfg) === antes, 'pagos: sin sesión no se guardan (SESION_EXIGIR «' + e + '»)'); }
+  w = M(); r = pg(w, 'segundo', pagosDe(lee(w, 'segundo')).concat(pago('p5', ['ana']))); ok(r.data.guardado === true && !r.data.descartados, 'pagos, administrador secundario: pagar dice «guardado»');
+  w = M(); r = pg(w, 'segundo', pagosDe(lee(w, 'segundo')).map(p => Object.assign(p, { totalNeto: 1 }))); ok(r.data.guardado === false && r.data.descartados.length === 3, 'pagos, administrador secundario: cambiar uno guardado no queda, y la respuesta lo dice');
+});
+prueba('notificaciones y bitácora', () => {
+  for (const q of ['', 'ana', 'eva', 'segundo']) { const w = M(), antes = JSON.stringify(w.cfg), r = guarda(w, q, 'notifprefs', {}); ok(!r.ok && JSON.stringify(w.cfg) === antes, 'notificaciones, ' + (q || 'sin sesión') + ': no se cambian'); }
+  let w = M(); ok(guarda(w, 'jefa', 'notifprefs', { a: 1 }).ok && val(w, 'notifprefs').a === 1 && guarda(w, '', 'notifprefs', { a: 2 }, { robot: ROBOT }).ok && val(w, 'notifprefs').a === 2, 'notificaciones: las cambian el administrador principal y el robot');
+  w = M(); w.cx.bitLog_('correo', 'Ruta del 2026-12-01 enviada a avisos.ana@prueba.test — Externo y EVA; Analía no', 'app · Segundo', { x: 'Ana' });
+  for (const q of ['', 'ana', 'eva']) ok(!w.pide(q, { action: 'getBitacora' }).ok, 'bitácora, ' + (q || 'sin sesión') + ': no se lee');
+  let e = w.pide('jefa', { action: 'getBitacora' }).data.eventos[0]; ok(/avisos\.ana@prueba\.test — Externo/.test(e.detalle) && /Segundo/.test(e.usuario), 'bitácora, administrador principal: entera');
+  e = w.pide('segundo', { action: 'getBitacora' }).data.eventos[0]; ok(e.detalle === 'Ruta del 2026-12-01 enviada a una persona — una persona y una persona; Analía no' && e.usuario === 'app · una persona' && !e.extra, 'bitácora, administrador secundario: sin nombres ni correos');
+  w = M(); const r = guarda(w, 'jefa', 'adelantos', [adv('a1', 'ana')]); ok(!r.ok && !/eva/i.test(r.error) && !/eva/i.test(JSON.stringify(w.hojas.Bitacora)), 'adelantos: el aviso de lo que se detuvo no lleva nombres');
+});
+prueba('adelanto propio', () => {
+  const doc = { id: 'd1', estado: 'enviado', url: 'https://docs.test/d1' }, pon = (w, l) => { w.cfg.find(f => f[0] === 'adelantos')[1] = JSON.stringify(l); return w; }, A = mas => Object.assign(adv('a1', 'ana'), mas), uno = w => val(w, 'adelantos')[0];
+  const pide = Object.assign(A({ id: 'a7', status: 'por_firmar', docs: doc, monto: 100, cuotas: 3, cobroSemanal: 34, fechaInicio: '2026-12-01', createdAt: 5 }));
+  let w = pon(M(), []), r = guarda(w, 'ana', 'adelantos', [pide]); ok(r.data.saved === true && igual(Object.entries(uno(w)).sort(), Object.entries(pide).sort()), 'adelanto propio: pedirlo queda tal cual');
+  for (const mas of [{ status: 'activo' }, { status: 'por_depositar' }, { status: 'pagado' }, { cobroSemanal: 1 }, { modo: 'quincenal' }, { frozenDebited: 100 }, { ajustes: [1] }, { docs: Object.assign({}, doc, { estado: 'firmado' }) }]) { w = pon(M(), []); r = guarda(w, 'ana', 'adelantos', [Object.assign(copia(pide), mas)]); ok(r.data.saved === false && !val(w, 'adelantos').length && r.data.descartados.join() === 'a7', 'adelanto propio nuevo: ' + JSON.stringify(mas) + ' no queda, y la respuesta lo dice'); }
+  for (const st of ['activo', 'por_firmar', 'por_depositar', 'pendiente', 'pendiente_tecnico']) for (const mas of [{ status: 'pagado' }, { status: 'activo', docs: Object.assign({}, doc, { id: 'otro' }) }, { monto: 1 }, { cuotas: 99 }, { pausas: ['2026-12-01'] }]) { const a = A({ status: st, docs: doc }); if (a.status === mas.status && !mas.docs) continue; w = pon(M(), [a]); r = guarda(w, 'ana', 'adelantos', [Object.assign(copia(a), mas)]); ok(r.data.saved === false && igual(uno(w), a) && r.data.vivos[0].monto === 50, 'adelanto propio ' + st + ': ' + Object.keys(mas) + ' = ' + (mas.status || '…') + ' no cambia'); }
+  w = pon(M(), [A({ status: 'pendiente_tecnico' })]); r = guarda(w, 'ana', 'adelantos', [A({ status: 'por_firmar', docs: doc, dpiNumber: 'n', contractText: 'k' })]); ok(r.data.saved === true && uno(w).status === 'por_firmar' && uno(w).dpiNumber === 'n', 'adelanto propio: completar el que inició el administrador');
+  w = pon(M(), [A({ status: 'por_firmar', docs: doc })]); r = guarda(w, 'ana', 'adelantos', [A({ status: 'por_depositar', firmadoEn: 9, docs: Object.assign({}, doc, { estado: 'firmado', certificado: 'c' }) })]); ok(r.data.saved === true && uno(w).status === 'por_depositar' && uno(w).docs.certificado === 'c' && uno(w).firmadoEn === 9, 'adelanto propio: firmado pasa a «por depositar»');
+  w = pon(M(), [A({ status: 'por_firmar', docs: doc })]); r = guarda(w, 'ana', 'adelantos', [A({ status: 'por_firmar', docs: Object.assign({}, doc, { correo: false, correoError: 'cupo' }) })]); ok(r.data.saved === true && uno(w).docs.correoError === 'cupo', 'adelanto propio: queda anotado si el correo de firma no salió');
+  { const src = fs.readFileSync(PAGINAS[0][1], 'utf8'), i = src.indexOf('function adv_quedo('), cx = vm.createContext({ V_FUERA: '', alert: () => { cx.av++; }, av: 0 }); vm.runInContext(src.slice(i, src.indexOf('\n}\n', i) + 3), cx);
+    const a = { id: 1, status: 'por_firmar' }, b = { id: 2 }, c = { id: 3 }, viva = { id: 1, status: 'activo' }, usa = (r, l, antes, o) => { let e = antes; cx.av = 0; const q = cx.adv_quedo(r, l, antes, x => { e = typeof x === 'function' ? x(e) : x; }, o); return [q, e, cx.av]; };
+    ok(igual(usa({ descartados: ['1'], vivos: [viva] }, [c, a, b], [a, b], { confirmar: true }), [true, [c, viva, b], 0]) && igual(usa({ descartados: ['3'], vivos: [] }, [c, a, b], [a, b], { confirmar: true }), [false, [a, b], 0]) && usa({ descartados: ['1'], vivos: [viva] }, [Object.assign({}, a, { monto: 9 }), b], [a, b])[2] === 1 && usa(true, [a], [a])[0] === true && usa(false, [a], [a])[0] === false, 'la pantalla: lo que cambió en otra se pone al día; solo falla si no quedó lo que esta persona cambió'); }
+  w = M(); r = guarda(w, 'ana', 'adelantos', [], { borrar: ['a1'] }); ok(r.data.saved === false && val(w, 'adelantos').length === 2, 'adelanto propio: no se borra desde su pantalla');
+  w = M(); r = guarda(w, 'segundo', 'nomAjustes', []); ok(r.data.saved === true, 'nada que cambiar: dice «guardado»'); r = guarda(w, 'segundo', 'nomAjustes', [{ id: 'x' }]); ok(r.data.saved === false, 'ajustes, administrador secundario: la respuesta no dice «guardado»');
+  w = M(); r = w.guarda('ana', w.lista().map(v => (v.id === 'v3' ? Object.assign(v, { phone: '1' }) : v))); ok(r.data.saved === true, 'equipo: cambiar el teléfono propio dice «guardado»');
+  w = M(); r = w.guarda('ana', w.lista().map(v => (v.id === 'v5' ? Object.assign(v, { tarifaLimpieza: 1 }) : v))); ok(r.data.saved === false && r.data.descartados.includes('v5'), 'equipo: cambiar lo de otra persona no dice «guardado»');
+});
+
+/* 4. El login de la app y los correos */
 prueba('loginEpi', () => { const w = M(); w.cx.epiClaveVendorOk_ = () => true; const r = w.pide('', { action: 'loginEpi', email: 'ana@prueba.test', clave: 'x' }), v = r.data && r.data.vendor; ok(v && v.id === 'v3' && Object.keys(v).every(k => LARGA.includes(k)), 'loginEpi: solo lo general de la ficha'); });
 prueba('avisos', () => {
   const correo = (o) => { const w = M(o); w.van = []; w.cx.GmailApp = { sendEmail: (a, s, t, x) => { w.van.push({ a, s, html: x.htmlBody }); } }; return w; }, av = (w, q, to, type, data, mas) => w.pide(q, Object.assign({ action: 'notify', to, type, data: data || {} }, mas)), a = w => w.van.map(x => x.a).join();
@@ -85,13 +139,14 @@ prueba('avisos', () => {
   w = correo(); r = av(w, 'ana', ['eva@prueba.test'], 'inventado'); ok(!r.ok && !w.van.length, 'avisos: un aviso que la app no tiene no sale');
   w = correo(); av(w, 'segundo', ['ana@prueba.test'], 'programacion', { url: 'https://spacioam.com.otro.test/x' }, { subject: 'Otro asunto', body: 'Otro cuerpo' }); ok(w.van.length === 1 && !/otro\.test|Otro cuerpo/.test(w.van[0].html) && w.van[0].s !== 'Otro asunto', 'avisos: el texto y el botón son los de la plantilla');
   w = correo(); let n = 0; for (let i = 0; i < 205; i++) if (av(w, 'ana', ['eva@prueba.test'], 'ausencia').ok) n++; ok(n === 200 && w.van.length === 200 && av(w, 'segundo', ['ana@prueba.test'], 'programacion').ok && w.hojas.Bitacora.filter(f => /Tope de avisos/.test(f.join())).length === 1, 'avisos: tope por persona y hora, anotado una vez; los demás siguen');
+  w = correo(); r = av(w, 'segundo', ['ana@prueba.test'].concat(Array.from({ length: 70 }, (_, i) => 'x' + i + '@otro.test')), 'programacion'); ok(r.data.sent === 1 && r.data.recortados === 11 && /faltaron 11/.test(r.data.motivo) && w.hojas.Bitacora.some(f => /pasan de 60/.test(f.join())), 'avisos: si son demasiados destinatarios, dice cuántos faltaron');
   w = correo(); r = w.pide('', { action: 'notify', robot: ROBOT, to: 'proveedor@otro.test', subject: 'S', body: 'B' }); ok(r.ok && a(w) === 'proveedor@otro.test' && w.van[0].s === 'S', 'avisos: la vía del robot sigue igual');
   w = correo(); w.cx.notify({ to: ['proveedor@otro.test'], type: 'ausencia', data: {} }); ok(w.van.length === 1, 'avisos: los automáticos del servidor siguen igual');
   /* Todo aviso que manda la página está en la lista, y en la anterior también. */
   for (const [nombre, archivo] of PAGINAS) { const t = new Set(); fs.readFileSync(archivo, 'utf8').replace(/notifyTemplate\([^;]*?["']([a-z]+[A-Z][A-Za-z]+|programacion|ausencia)["']\s*,\s*\{/g, (x, y) => { t.add(y); }); const no = [...t].filter(x => !w.cx.EPI_AVISOS_.test(x)); ok(t.size > 8 && !no.length, nombre + ': sus ' + t.size + ' avisos están en la lista' + (no.length ? ' · faltan ' + no : '')); }
 });
 
-/* 4. Lo que queda en el dispositivo */
+/* 5. Lo que queda en el dispositivo */
 prueba('copias', () => {
   const src = fs.readFileSync(PAGINAS[0][1], 'utf8'), corta = (m, fin) => { const i = src.indexOf(m); if (i < 0) throw new Error('falta ' + m); return src.slice(i, src.indexOf(fin, i) + fin.length); };
   const abre = salir => { const m = { 'sam_c:v': JSON.stringify(equipo()), 'sam_c:regsol': '[1]', 'sam_c:nomaj': '[1]', sam_adelantos: '[1]', 'epi:mailLog': '[1]', sam_pagos: JSON.stringify([pago('p1', ['ana']), pago('p3', ['eva'], { nomina: {} })]) };

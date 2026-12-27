@@ -156,7 +156,7 @@ function pggGuardar_(lista, o) {
           (r.renumerados.length ? ' · folio repetido cambiado: ' + r.renumerados.map(function (x) { return x.de + ' → ' + x.a; }).join(', ') : ''), 'servidor');
       } catch (e) { }
     }
-    return { guardado: true, n: r.lista.length, recuperados: r.recuperados, renumerados: r.renumerados, soportes: r.soportes };
+    return { guardado: true, n: r.lista.length, recuperados: r.recuperados, renumerados: r.renumerados, soportes: r.soportes, ya: o.parcial ? ya : undefined };   // ya: solo para epiPagosDe_
   } finally { lock.releaseLock(); }
 }
 
