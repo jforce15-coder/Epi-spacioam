@@ -155,7 +155,7 @@ function epiAdelantoMio_(a, n) {
   if (a.status === "pendiente_tecnico" && n.status === "por_firmar" && docs && docs.id)
     return Object.assign({}, a, epiSolo_(n, ["dpiPhoto", "dpiNumber", "vendorName", "contractText", "firma", "docs"]), { status: "por_firmar" });
   if (a.status !== "por_firmar" || !docs || !a.docs || String(docs.id) !== String(a.docs.id)) return a;
-  var o = Object.assign({}, a, { docs: Object.assign({}, a.docs, epiSolo_(docs, ["estado", "certificado", "revisadoEn", "correo", "correoError"])) });
+  var o = Object.assign({}, a, { docs: Object.assign({}, a.docs, epiSolo_(docs, ["estado", "certificado", "revisadoEn", "correo", "correoError", "faltaFirma"])) });
   if (n.status === "por_depositar" && docs.estado === "firmado") { o.status = "por_depositar"; if (n.firmadoEn != null) o.firmadoEn = n.firmadoEn; }
   return o;
 }
