@@ -20760,6 +20760,13 @@ function docsCuerpoAdelanto(adv){
   }).join("\n");
 }
 function docsLinkFirma(id){ return DOCS_HOST+"index.html?firmar="+encodeURIComponent(id); }
+/* Por qué Docs no pudo, en palabras de quien lo lee. */
+function docsPorque(r){
+  var e=String((r&&r.error)||"");
+  if(e==="sin_permiso") return "Docs pide que el contrato vaya al mismo correo con el que entraste. Pídele a administración que lo cree.";
+  if(e==="session") return "Tu sesión terminó. Vuelve a entrar e intenta de nuevo.";
+  return "Revisa la conexión e intenta de nuevo.";
+}
 /* Crea el contrato en Docs y manda la solicitud de firma. Devuelve el vínculo
    que se guarda en el adelanto. Si Docs no confirma que guardó el documento,
    falla: un enlace de firma que no abre es peor que no mandar nada. */
@@ -20770,7 +20777,7 @@ async function docsCrearAdelanto(adv){
   if(!nombre||!email) throw new Error("Falta el nombre o el correo del técnico.");
   if(!String(adv.dpiNumber||"").trim()) throw new Error("Falta el número de DPI: el contrato lo necesita.");
   var cuota=advCuota(adv);
-  var doc=D.create({
+  var doc=D.nuevo({
     tipo:"emp_adelanto", origen:"epi",
     firmantes:[{nombre:nombre, email:email}],
     data:{ fecha:todayStr(), empNombre:nombre, empDPI:String(adv.dpiNumber||"").trim(),
@@ -20780,13 +20787,12 @@ async function docsCrearAdelanto(adv){
   });
   /* Folio propio de EPI: el contador de Docs vive en cada navegador y el de EPI
      empezaría desde cero — chocaría con un folio real y pisaría su fila. */
-  doc=D.update(doc.id,function(d){ d.folio="SAM-E"+Date.now().toString(36).toUpperCase(); d.epiAdelantoId=adv.id; return d; })||doc;
-  var w=await S.push("crear",doc);
-  if(!(w&&w.doc&&w.doc.ok)) throw new Error("Docs no confirmó que guardó el contrato. Revisa la conexión e intenta de nuevo.");
+  doc.folio="SAM-E"+Date.now().toString(36).toUpperCase(); doc.epiAdelantoId=adv.id;
+  var w=await S.crear(doc);
+  if(!(w&&w.ok&&w.doc)) throw new Error("Docs no confirmó que guardó el contrato. "+docsPorque(w));
+  doc=w.doc;
   var m=await S.correo("solicitudFirma",doc);
   var ok=!!(m&&m.ok);
-  doc=D.update(doc.id,function(d){ return D.log(d, ok?"Solicitud de firma enviada desde EPI a "+email:"El correo de firma no salió desde EPI"+(m&&m.error?" ("+m.error+")":"")); })||doc;
-  try{ S.push("actualizar",doc); }catch(_){}
   return {id:doc.id, folio:doc.folio, url:docsLinkFirma(doc.id), estado:doc.estado, enviadoEn:Date.now(), correo:ok, correoError:ok?"":((m&&m.error)||"sin respuesta")};
 }
 async function docsLeer(id){
@@ -20804,11 +20810,12 @@ async function docsRecordar(adv){
 async function docsCancelar(adv, motivo){
   await docsLib();
   var D=window.Docs, S=window.SpacioSync;
-  var d=await docsLeer(adv.docs.id); if(!d) return false;
-  if(d.estado==="firmado") return false;
-  d=D.cancel(d.id, motivo||"Cancelado desde EPI")||d;
-  try{ await S.push("cancelar",d); }catch(_){}
-  try{ S.correo("envioCancelado",d,{motivo:motivo||""}); }catch(_){}
+  var r=await S.getDoc(adv.docs.id);
+  if(!(r&&r.ok&&r.doc)){ if(r&&r.noExiste) return false; throw new Error("No se canceló el contrato en Docs. "+docsPorque(r)); }
+  if(r.doc.estado==="firmado") return false;
+  r=await D.cancel(adv.docs.id, motivo||"Cancelado desde EPI");
+  if(!(r&&r.ok&&r.doc)) throw new Error("No se canceló el contrato en Docs. "+docsPorque(r));
+  try{ await S.correo("envioCancelado",r.doc,{motivo:motivo||""}); }catch(_){}
   return true;
 }
 function docsFirmaTs(d){
@@ -21361,7 +21368,10 @@ function AdvancesAdmin({adelantos, reps, vendors, onSvAdelantos}){
   async function cancelarFirma(a){
     if(!confirm("¿Cancelar el contrato de "+(a.vendorName||a.vendorEmail)+"? El enlace de firma deja de funcionar y el adelanto queda rechazado.")) return;
     setDocsBusy(a.id);
-    try{ await docsCancelar(a, "Cancelado por administración"); }catch(_){}
+    setDocsMsg(null);
+    /* Si Docs no lo canceló, el enlace sigue vivo: el adelanto no se da por rechazado. */
+    try{ await docsCancelar(a, "Cancelado por administración"); }
+    catch(e){ setDocsBusy(""); return setDocsMsg({id:a.id, err:true, txt:(e&&e.message)||"No se pudo cancelar en Docs. Intenta de nuevo."}); }
     update(a.id,{status:"rechazado", docs:Object.assign({},a.docs,{estado:"cancelado"})});
     setDocsBusy("");
   }

@@ -12,6 +12,7 @@ on:
       - ".github/carga-perezosa.js"
       - "apps-script/**"
       - ".github/instante.js"
+      - ".github/docs-adelanto.js"
       - ".github/workflows/revisar-carga.yml"
 
 jobs:
@@ -23,6 +24,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+
+      - name: Traer Docs (los archivos que Epi carga)
+        uses: actions/checkout@v4
+        with:
+          repository: jforce15-coder/Docs-spacioam
+          path: .docs
+          persist-credentials: false
+
+      - name: El contrato de adelanto se hace con lo que Docs da hoy
+        run: node .github/docs-adelanto.js .docs
 
       - name: Epi arranca sin gráficas, imagen ni PDF
         run: node .github/carga-perezosa.js .
