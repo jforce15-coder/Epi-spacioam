@@ -47,7 +47,7 @@ function mundo(o = {}) {
     ContentService: { MimeType: { JSON: 1, TEXT: 2 }, createTextOutput: t => ({ t, setMimeType() { return this; } }) },
     SpreadsheetApp: { openById: () => ({ getSheetByName: n => (n === 'Config' || w.hojas[n] ? hoja(n) : null), insertSheet: n => { w.hojas[n] = []; return hoja(n); } }) }, DriveApp: {}, MailApp: {}, GmailApp: {}, ScriptApp: { getProjectTriggers: () => [] }, Session: { getScriptTimeZone: () => 'GMT-6' },
     UrlFetchApp: { fetch: (u, p) => {
-      const b = JSON.parse(p.payload), s = String(b.session || '').replace('firmada.', ''), yo = Object.values(w.login).find(x => x.user_id === s); w.pidio.push(b.action + (candado ? '!' : ''));
+      const b = JSON.parse(p.payload), s = String(b.session || '').replace('firmada.', ''), yo = Object.values(w.login).find(x => x.user_id === s); w.pidio.push(b.action + (candado ? '!' : '')); if ('token' in b) w.conLlave = true;
       if (w.sinLogin) throw new Error('sin red');
       if (b.action === 'verify') return resp(JSON.stringify(yo ? { ok: true, profile: yo } : { ok: false, error: 'session' }));
       if (w.mudo) throw new Error('sin red');
@@ -101,6 +101,7 @@ for (const [q, id] of [['ana', 'v3'], ['eva', 'v4'], ['ext', 'v5'], ['segundo', 
   let w = mundo(), l = cambia(w.lista(), 'v3', { email: N, phone: '8' }), r = w.guarda('ana', l); ok(!r.ok && /administrador/.test(r.error) && w.ficha('v3').email === 'ana@prueba.test' && w.ficha('v3').phone === '8', 'sin que el login lo tenga, el correo no cambia y lo dice; el teléfono sí');
   w = mundo(); w.mudo = true; r = w.guarda('ana', l); ok(!r.ok && /no contestó/.test(r.error) && w.ficha('v3').email === 'ana@prueba.test', 'si el login no contesta, el correo tampoco cambia');
   w = mundo(); r = w.guarda('ana', cambia(w.lista(), 'v3', { email: 'eva@prueba.test' })); ok(!r.ok && /en uso/.test(r.error) && w.ficha('v3').email === 'ana@prueba.test', 'el correo de otra persona no se puede tomar');
+  ok(['verify', 'profile'].every(x => w.pidio.some(y => y.replace('!', '') === x)) && !w.conLlave, 'al login se le pregunta solo con la sesión, sin llave');
   w = mundo(); r = w.guarda('ana', cambia(w.lista(), 'v3', { email: 'vieja@prueba.test', phone: '8' })); ok(r.ok && w.ficha('v3').email === 'ana@prueba.test' && w.ficha('v3').phone === '8', 'un correo anterior es una pantalla de antes: se ignora sin error');
   w = mundo(); r = w.guarda('ana', cambia(w.lista(), 'v3', { prevEmails: ['eva@prueba.test'], notifEmail: 'eva@prueba.test' })); ok(igual(w.lista(), EQUIPO()), 'los correos anteriores y el de avisos no se ponen a mano');
   w = mundo(); w.guarda('ana', w.lista()); w.pidio.length = 0; const vieja = w.ses('ana'); mueve(w, 'ana', N); r = w.guarda('', l, { session: vieja }); ok(r.ok && w.ficha('v3').email === N && w.ficha('v3').prevEmails.join() === 'vieja@prueba.test,ana@prueba.test', 'el login ya lo cambió y la sesión es la de antes: se guarda, con el anterior en su historial');
