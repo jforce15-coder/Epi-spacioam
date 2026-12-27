@@ -3,7 +3,7 @@
    1. Sesión firmada válida → entra aunque el login no conteste; la siguiente ya no gasta una llamada que va a fallar.
    2. Firma de otra llave, alterada, vencida, texto sin firma o sin LOGIN_SECRETO → no entra (no se abre nada).
    3. Con internet, la sesión se sigue comprobando con el login (suspensiones) y el «no» del login manda.
-   4. verify va sin llave; si el login responde «token», la firma decide (Decisión 169 del Hub).
+   4. verify va sin llave; si el login responde «token», la firma decide (Decisión 221 del Hub).
    5. «__loginSecreto»: solo con la llave del robot, nunca devuelve el valor y rechaza una llave corta.
    Falla si alguien vuelve a poner una llamada a internet en el camino de entrar sin respaldo local.
    node .github/entrar-sin-cupo.js [carpeta apps-script] */
@@ -61,7 +61,7 @@ ok(r3 && r3.nombre === 'Juan del login' && llamadas === 1, 'con internet: la ses
 limpiar(); respuestaLogin = { ok: false, error: 'suspended' };
 ok(ctx.sesionDe_({ session: sesion() }) === null, 'con internet: si el login dice que no (suspendido), no entra');
 
-/* Decisión 169 del Hub (docs/decisiones/169-verify-sin-llave.md): verify va sin llave, y un login que todavía la pide no deja a nadie afuera. */
+/* Decisión 221 del Hub (docs/decisiones/221-verify-sin-llave.md): verify va sin llave, y un login que todavía la pide no deja a nadie afuera. */
 limpiar(); props.LOGIN_TOKEN = 'llave-de-propiedad'; respuestaLogin = { ok: true, profile: prof };
 ctx.sesionDe_({ session: sesion() });
 ok(enviado && enviado.action === 'verify' && !('token' in enviado), 'verify va sin llave: ni escrita en el código ni de la propiedad');
