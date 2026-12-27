@@ -8845,19 +8845,55 @@ function bounceCountFor(email){
   return n;
 }
 /* El correo es del login unificado: se cambia allá primero (30 s de espera), y solo si la lista del equipo ya cargó y se puede
-   guardar después. Devuelve "" si quedó, o el motivo para la persona. */
-async function epiCambiarCorreo(actual, nuevo){
+   guardar después. Devuelve "" si quedó, o el motivo para la persona. `c.aceptado` es el último correo que el login aceptó y
+   `c.duda` el que se pidió sin saber cómo terminó: antes de repetir o de decir que no, se le pregunta al login de quién es. */
+function epiEsperar(p, ms){
+  return Promise.race([p, new Promise(function(s){ setTimeout(function(){ s({tarde:true}); },ms); })]).catch(function(){ return {tarde:true}; });
+}
+function epiCorreoIgual(a,b){ return String(a||"").trim().toLowerCase()===String(b||"").trim().toLowerCase(); }
+/* true: ese correo ya es de esa persona (user_id) · false: no lo es · null: el login no contestó */
+async function epiCorreoEsDe(correo, id){
+  if(!id) return null;
+  var r=await epiEsperar(window.SAAuth.profile(correo),15000), p=r&&r.ok&&r.profile;
+  if(p) return String(p.user_id||"")===id&&epiCorreoIgual(p.email,correo);
+  return r&&(r.error==="no_user"||r.error==="forbidden")?false:null;   /* el propio siempre contesta */
+}
+/* Antes de guardar: solo si cambia el correo con el que entró y puede cambiarlo (un administrador principal). */
+function epiAvisoCorreo(actual, nuevo){
+  var p=null; try{ p=window.SASesion&&window.SASesion.perfilRapido(); }catch(_){}
+  var a=(p&&p.apps)||{};
+  if(!p||!epiCorreoIgual(p.email,actual)||!String(nuevo||"").trim()||epiCorreoIgual(nuevo,actual)||!Object.keys(a).some(function(k){ return a[k]==="admin_principal"; })) return "";
+  return "Con el correo nuevo tendrás que activar Face ID otra vez. Si la conexión se corta al guardar, quizá también debas volver a entrar.";
+}
+async function epiIdDe(correo){
+  var p=null; try{ p=window.SASesion&&window.SASesion.perfilRapido(); }catch(_){}
+  if(!p||!epiCorreoIgual(p.email,correo)){ var r=await epiEsperar(window.SAAuth.profile(correo),15000); p=r&&r.ok&&r.profile; }
+  return String(p&&p.user_id||"");
+}
+async function epiCambiarCorreo(enLista, nuevo, c){
   if(!VENDORS_SAFE) return EPI_SIN_LISTA;
-  var r=null;
-  try{ r=await Promise.race([window.SAAuth.setEmail(actual, nuevo), new Promise(function(s){ setTimeout(function(){ s({tarde:true}); },30000); })]); }catch(_){}
-  if(r&&r.ok) return "";
-  if(r&&r.tarde) return "Tardó demasiado y no sabemos si el correo cambió. Vuelve a abrir Epi antes de intentarlo de nuevo.";
-  var e=r&&r.error;
+  var actual=c.aceptado||enLista, d=c.duda, id=d&&d.id||await epiIdDe(actual);
+  function quedo(correo){ c.aceptado=correo.toLowerCase(); c.duda=null; return ""; }
+  if(d){
+    var ya=await epiCorreoEsDe(d.correo,id);
+    if(ya===null) return EPI_DUDA_CORREO;
+    if(ya){ quedo(d.correo); actual=d.correo; }
+  }
+  if(epiCorreoIgual(nuevo,actual)) return !c.duda||await epiCorreoEsDe(actual,id)?quedo(actual):EPI_DUDA_CORREO;
+  var r=await epiEsperar(window.SAAuth.setEmail(actual, nuevo),30000), e=r&&r.error;
+  if(r&&r.ok) return quedo(nuevo);
+  if(e==="bad_email") return "Escribe un correo válido.";
+  if(e==="session"||e==="token") return "Tu sesión terminó. Vuelve a entrar a Epi y revisa tu correo.";
+  var claro=["forbidden","email_taken","no_user"].indexOf(e)>=0, es=await epiCorreoEsDe(nuevo,id);
+  if(es) return quedo(nuevo);
+  if(!claro) c.duda={correo:nuevo,id:id};
+  if(e==="email_taken"&&es===false) return "Ese correo ya está en uso por otro usuario.";
+  if(c.duda||(es===null&&(id||e!=="no_user"))) return EPI_DUDA_CORREO;
   if(e==="forbidden") return "El correo de acceso lo cambia un administrador. Pídeselo. No se guardó nada.";
   if(e==="email_taken") return "Ese correo ya está en uso por otro usuario.";
-  if(e==="bad_email") return "Escribe un correo válido.";
-  return "No se pudo cambiar el correo. No se guardó nada; intenta de nuevo.";
+  return "No se pudo cambiar el correo. Vuelve a entrar a Epi e intenta de nuevo.";
 }
+var EPI_DUDA_CORREO="No sabemos si el correo ya cambió. Espera un momento y toca Guardar otra vez; si sigue igual, vuelve a abrir Epi.";
 var EPI_SIN_LISTA="La lista del equipo todavía no carga. Espera un momento e intenta de nuevo. No se guardó nada.";
 var EPI_FALTA_LISTA="Tu correo de acceso ya cambió, pero faltó guardarlo en la lista del equipo. Toca Guardar otra vez.";
 function BounceGate({vendor, allVendors, onSvV}){
@@ -8867,7 +8903,7 @@ function BounceGate({vendor, allVendors, onSvV}){
   const [ack,setAck] = useState(false);
   const [enviando,setEnviando] = useState(false);
   const lista = useRef(allVendors); lista.current=allVendors;   /* la lista de ahora, no la de antes de esperar al login */
-  const aceptado = useRef("");   /* el correo que el login ya aceptó: si falta guardar la lista, no se pide otra vez */
+  const login = useRef({aceptado:"",duda:null});   /* cómo va el cambio de correo en el login (epiCambiarCorreo) */
   var em=String(vendor&&vendor.email||"").toLowerCase().trim();
   var fallos=bounceCountFor(em);
   var ackKey="epi_bounce_ack_"+em+"_"+fallos;
@@ -8881,12 +8917,11 @@ function BounceGate({vendor, allVendors, onSvV}){
     var conflict=(allVendors||[]).find(function(v){return v.id!==vendor.id&&String(v.email||"").toLowerCase()===ne.toLowerCase();});
     if(conflict){ setErr("Ese correo ya está en uso por otro usuario."); return; }
     if(!VENDORS_SAFE){ setErr(EPI_SIN_LISTA); return; }
-    var actual=aceptado.current||em;
+    var c=login.current;
     setEnviando(true);
-    if(ne.toLowerCase()!==actual){
-      var mal=await epiCambiarCorreo(actual, ne);
-      if(mal){ setEnviando(false); setNuevo(""); setErr(mal); return; }
-      aceptado.current=ne.toLowerCase();
+    if(c.duda||!epiCorreoIgual(ne,c.aceptado||em)){
+      var mal=await epiCambiarCorreo(em, ne, c);
+      if(mal){ setEnviando(false); if(mal!==EPI_DUDA_CORREO) setNuevo(""); setErr(mal); return; }
     }
     var bien=await onSvV((lista.current||[]).map(function(v){
       if(v.id!==vendor.id) return v;
@@ -8895,7 +8930,7 @@ function BounceGate({vendor, allVendors, onSvV}){
       return Object.assign({},v,{email:ne,prevEmails:prev});
     }));
     setEnviando(false);
-    if(bien===false){ setErr(aceptado.current&&aceptado.current!==em?EPI_FALTA_LISTA:"No se guardó. Intenta de nuevo en un momento."); return; }
+    if(bien===false){ setErr(c.aceptado&&c.aceptado!==em?EPI_FALTA_LISTA:"No se guardó. Intenta de nuevo en un momento."); return; }
     vendor.email=ne;
     try{ localStorage.setItem("epi_bounce_ack_"+ne.toLowerCase()+"_"+fallos,"1"); }catch(_){}
     setMode("done");
@@ -8919,10 +8954,11 @@ function BounceGate({vendor, allVendors, onSvV}){
               <div style={{fontSize:13,color:C.earth,marginTop:10,lineHeight:1.7,textWrap:"pretty"}}>Escribe el correo correcto donde quieres recibir los avisos.</div>
               <input value={nuevo} onChange={function(e){setNuevo(e.target.value);setErr("");}} placeholder="tucorreo@ejemplo.com" inputMode="email" autoFocus
                 style={{width:"100%",boxSizing:"border-box",marginTop:14,border:"1.5px solid "+(err?C.red:C.gray),borderRadius:12,padding:"12px 14px",fontSize:14,fontFamily:"Montserrat,sans-serif",outline:"none",minHeight:48}}/>
+              {epiAvisoCorreo(login.current.aceptado||em,nuevo)&&<div role="status" style={{fontSize:12,color:C.earth,marginTop:7,lineHeight:1.6}}>{epiAvisoCorreo(login.current.aceptado||em,nuevo)}</div>}
               {err&&<div style={{fontSize:12,color:C.red,marginTop:7,fontWeight:600}}>{err}</div>}
               <div style={{display:"flex",gap:9,flexWrap:"wrap",marginTop:16}}>
                 <button onClick={guardar} disabled={enviando} style={{flex:1,minWidth:150,padding:"13px",minHeight:48,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"Montserrat,sans-serif",opacity:enviando?.5:1}}>{enviando?"Guardando…":"Guardar correo"}</button>
-                <button onClick={function(){setMode("ask");}} style={{padding:"13px 18px",minHeight:48,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:C.surface,color:C.earth,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Atrás</button>
+                <button onClick={function(){setMode("ask");}} disabled={enviando} style={{padding:"13px 18px",minHeight:48,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:C.surface,color:C.earth,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif",opacity:enviando?.5:1}}>Atrás</button>
               </div>
             </>
           : <>
@@ -9734,7 +9770,7 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
   const [ctMsg,   setCtMsg]   = useState(null);
   const [enviando,setEnviando]= useState(false);
   const lista = useRef(allVendors); lista.current=allVendors;   /* la lista de ahora, no la de antes de esperar al login */
-  const aceptado = useRef("");   /* el correo que el login ya aceptó: si falta guardar la lista, no se pide otra vez */
+  const login = useRef({aceptado:"",duda:null});   /* cómo va el cambio de correo en el login (epiCambiarCorreo) */
 
   /* Password change */
   const [cur,  setCur]  = useState("");
@@ -9781,13 +9817,12 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
     /* Check email not used by another vendor */
     var conflict = allVendors.find(function(v){return v.id!==vendor.id&&v.email.toLowerCase()===email.toLowerCase().trim();});
     if (conflict) { setCtMsg({ok:false,t:"Ese correo ya está en uso por otro usuario."}); return; }
-    var enLista=String(vendor.email||vendor.notifEmail||"").trim(), actual=aceptado.current||enLista;
+    var enLista=String(vendor.email||vendor.notifEmail||"").trim(), c=login.current, actual=c.aceptado||enLista;
     if (!VENDORS_SAFE) { setCtMsg({ok:false,t:EPI_SIN_LISTA}); return; }
     setCtMsg(null); setEnviando(true);
-    if (actual && actual.toLowerCase()!==email.trim().toLowerCase()) {
-      var mal=await epiCambiarCorreo(actual, email.trim());
-      if (mal) { setEnviando(false); setEmail(actual); setCtMsg({ok:false,t:mal}); return; }
-      aceptado.current=email.trim().toLowerCase();
+    if (actual && (c.duda || !epiCorreoIgual(actual,email))) {
+      var mal=await epiCambiarCorreo(enLista, email.trim(), c);
+      if (mal) { setEnviando(false); if(mal!==EPI_DUDA_CORREO) setEmail(c.aceptado||enLista); setCtMsg({ok:false,t:mal}); return; }
     }
     var bien=await onSvV(lista.current.map(function(v){
       if(v.id!==vendor.id) return v;
@@ -9798,7 +9833,7 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
       return Object.assign({},v,{phone:phone.trim(),email:ne,prevEmails:prev});
     }));
     setEnviando(false);
-    if (bien===false) { setCtMsg({ok:false,t:aceptado.current&&aceptado.current!==enLista.toLowerCase()?EPI_FALTA_LISTA:"No se guardó. Intenta de nuevo en un momento."}); return; }
+    if (bien===false) { setCtMsg({ok:false,t:c.aceptado&&c.aceptado!==enLista.toLowerCase()?EPI_FALTA_LISTA:"No se guardó. Intenta de nuevo en un momento."}); return; }
     vendor.phone=phone.trim(); vendor.email=email.trim();
     setCtMsg({ok:true,t:"✓ Datos de contacto actualizados."}); setTimeout(function(){setCtMsg(null);},3000);
   }
@@ -9847,6 +9882,7 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
           <F label="Correo electrónico">
             <input type="email" placeholder="tu@correo.com" value={email} onChange={function(e){setEmail(e.target.value);}}/>
           </F>
+          {epiAvisoCorreo(login.current.aceptado||vendor.email,email)&&<div role="status" style={{fontSize:12,color:C.earth,marginTop:7,lineHeight:1.6}}>{epiAvisoCorreo(login.current.aceptado||vendor.email,email)}</div>}
           <F label="WhatsApp / Teléfono">
             <input type="tel" placeholder="+502 9999 9999" value={phone} onChange={function(e){setPhone(e.target.value);}}/>
           </F>
