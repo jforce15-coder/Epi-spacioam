@@ -98,18 +98,18 @@ function epiClaveDeCuentas_(key) {
 function saveConfigDe_(p, ses) {
   var opts = { borrar: p.borrar };
   var cuentas = epiClaveDeCuentas_(p.key), parte = EPI_RX_PARTE_.test(p.key);
-  if (p.key === "notifprefs" && !esRobot_(p) && !epiEsPrincipal_(ses, epiVendors_())) throw new Error("Las notificaciones las cambia el administrador principal. No se guardó nada.");
+  if (/^(notifprefs|pagos_anulados)$/.test(p.key) && !esRobot_(p) && !epiEsPrincipal_(ses, epiVendors_())) throw new Error((p.key === "notifprefs" ? "Las notificaciones las" : "Los comprobantes anulados los") + " cambia el administrador principal. No se guardó nada.");
   if (/^(nomAjustes|regSol)$/.test(p.key) && (esRobot_(p) || epiEsPrincipal_(ses, epiVendors_()))) return epiUnirParte_(p);   // lo que la pantalla no conocía se conserva (lecturas.js)
   if ((!cuentas && !parte) || p.key === "adminpin" || esRobot_(p)) return saveConfig(p.key, p.value, opts);
   var lista = epiVendors_();
-  if (parte) return epiEsPrincipal_(ses, lista) ? saveConfig(p.key, p.value, opts) : epiGuardarParte_(p, ses);   // no recibió la lista completa (lecturas.js)
+  if (parte) return epiEsPrincipal_(ses, lista) ? saveConfig(p.key, p.key === "adelantos" ? epiCompletar_(p.value, epiListaViva_(p.key), EPI_ADV_VE_) : p.value, opts) : epiGuardarParte_(p, ses);   // no recibió la lista completa (lecturas.js)
   if (!epiEsPrincipal_(ses, lista)) return epiGuardarMio_(p, ses);
   var hoy = epiSesionViva_(p.session);
   return epiEsPrincipal_(hoy, lista) ? saveConfig(p.key, epiCompletar_(p.value, lista), opts) : epiGuardarMio_(p, hoy);
 }
 function epiPideSesion_(p, ses) {
   if (ses || esRobot_(p)) return false;
-  return p.action === "guardarPagos" || p.action === "getBitacora" || (p.action === "saveConfig" && /^(vendors|adelantos$|nomAjustes$|notifprefs$)/i.test(String(p.key).trim()));   // sin sesión no se entregan, así que tampoco se guardan
+  return p.action === "guardarPagos" || p.action === "getBitacora" || (p.action === "saveConfig" && /^(vendors|adelantos$|nomAjustes$|notifprefs$|pagos_anulados$)/i.test(String(p.key).trim()));   // sin sesión no se entregan, así que tampoco se guardan
 }
 
 function epiGuardarMio_(p, ses) {

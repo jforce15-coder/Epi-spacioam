@@ -94,20 +94,27 @@ function epiCfgPara_(cfg, p, ses) {
   return r;
 }
 
-/* Una lista que se puede guardar pero trae fichas recortadas: lo que esa pantalla no recibió sale de la ficha viva. */
-function epiCompletar_(valor, lista) {
+/* Una lista que se puede guardar pero trae fichas (o adelantos) recortados: lo que esa pantalla no recibió sale de lo guardado.
+   campos: los que sí recibió; con ellos, uno recortado que ya no está guardado no vuelve. */
+function epiCompletar_(valor, lista, campos) {
   var l = epiArr_(valor); if (!l || !l.some(function (v) { return v && v._r; })) return valor;
   var viva = {}; lista.forEach(function (v) { viva[String(v.id)] = v; });
   return l.map(function (v) {
     if (!v || !v._r) return v;
-    var ve = EPI_FICHA_VE_[v._r] || EPI_FICHA_TODOS_, o = epiSolo_(v, ve.concat(["password"])), a = viva[String(v.id)];
+    if (campos && !viva[String(v.id)]) return null;
+    var ve = campos || EPI_FICHA_VE_[v._r] || EPI_FICHA_TODOS_, o = epiSolo_(v, ve.concat(["password"])), a = viva[String(v.id)];
     if (a) Object.keys(a).forEach(function (k) { if (ve.indexOf(k) < 0) o[k] = a[k]; });
     return o;
-  });
+  }).filter(function (v) { return v !== null || !campos; });
 }
 
-/* ¿Es lo mismo? Un campo vacío y uno que falta cuentan igual. */
-function epiIgual_(a, b) { var t = function (x) { return x == null || x === "" || (Array.isArray(x) && !x.length) ? "" : JSON.stringify(x); }; return t(a) === t(b); }
+/* ¿Es lo mismo? Un campo vacío y uno que falta cuentan igual, y el orden de los campos no importa. */
+function epiOrden_(x) {
+  if (Array.isArray(x)) return x.map(epiOrden_);
+  if (!x || typeof x !== "object") return x;
+  var o = {}; Object.keys(x).sort().forEach(function (k) { o[k] = epiOrden_(x[k]); }); return o;
+}
+function epiIgual_(a, b) { var t = function (x) { return x == null || x === "" || (Array.isArray(x) && !x.length) ? "" : JSON.stringify(epiOrden_(x)); }; return t(a) === t(b); }
 function epiCambia_(pide, queda) { return Object.keys(pide).some(function (k) { return k !== "_r" && !epiIgual_(pide[k], queda[k]); }); }
 
 /* Ajustes de planilla y solicitudes, guardados por el administrador principal. La pantalla dice qué ids había recibido
@@ -219,7 +226,7 @@ function epiPagosDe_(p, ses) {
   o = { parcial: true };
   var r = pggGuardar_(p.lista.filter(function (x) { return x && !x.nomina && !x.nomKey; }), o), tenia = {}, no = [];   // la planilla la genera el administrador principal, que recibe salarios y ajustes
   [].concat(p.borrar || [], p.quitarSoporte || []).forEach(function (id) { no.push(String(id)); });
-  p.lista.forEach(function (x) { var g = x && r.ya[pggClave_(x)], v = g && epiPagoPara_(g, L); if (x && (g ? v && epiCambia_(pggLean_(x), v) : x.nomina || x.nomKey)) no.push(String(x.id)); });
+  p.lista.forEach(function (x) { var g = x && r.ya[pggClave_(x)], v = g && epiPagoPara_(g, L); if (x && (g ? v && epiCambia_(pggLean_(x), v) : x._r || x.nomina || x.nomKey)) no.push(String(x.id)); });
   delete r.ya; if (no.length) { r.guardado = false; r.descartados = no; r.motivo = "Eso lo cambia el administrador principal. No se guardó."; }
   p.lista.forEach(function (x) { tenia[pggClave_(x)] = 1; });
   r.recuperados = r.recuperados.filter(function (x) { return !tenia[pggClave_(x)]; }).map(function (x) { return epiPagoPara_(x, L); }).filter(function (x) { return x; });

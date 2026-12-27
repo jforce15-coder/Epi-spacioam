@@ -130,9 +130,9 @@ function pggGuardar_(lista, o) {
     campos.forEach(function (c) { guardados = guardados.concat(c.lista.filter(function (p) { return p && typeof p === 'object'; })); });
 
     /* Lo que ya está guardado no lo cambia una pantalla que no lo recibió completo (parcial, lecturas.js), ni un comprobante de
-       planilla que se generó otra vez sin haber visto el de la hoja (misma llave, otro id). */
+       planilla que se generó otra vez sin haber visto el de la hoja (misma llave, otro id). Uno recortado (_r) nunca entra. */
     var ya = {}; guardados.forEach(function (g) { var k = pggClave_(g); if (k && !ya[k]) ya[k] = g; });
-    lista = lista.filter(function (p) { var g = ya[pggClave_(p)]; return !g || (!o.parcial && !(p.nomKey && String(g.id) !== String(p.id))); });
+    lista = lista.filter(function (p) { if (p && p._r) return false; var g = ya[pggClave_(p)]; return !g || (!o.parcial && !(p.nomKey && String(g.id) !== String(p.id))); });
     var r = pggUnir_(lista, guardados, { borrar: o.borrar, quitarSoporte: o.quitarSoporte, extra: o.extra, anulados: anul, foliosAnulados: folAnul });
     var shards = pggShards_(r.lista), porKey = {};
     shards.forEach(function (sh, n) { porKey[n === 0 ? 'pagos' : 'pagos_' + (n + 1)] = JSON.stringify(sh); });
