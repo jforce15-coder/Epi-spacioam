@@ -16,6 +16,7 @@ on:
       - ".github/correo-cuenta.js"
       - ".github/permisos-equipo.js"
       - ".github/lecturas-equipo.js"
+      - ".github/un-comprobante.js"
       - ".github/reportes-equipo.js"
       - ".github/workflows/revisar-carga.yml"
 
@@ -55,3 +56,5 @@ jobs:
         run: node .github/lecturas-equipo.js .
       - name: Reportes que llegan del teléfono
         run: node .github/reportes-equipo.js .
+      - name: Un trabajo va en un solo comprobante (con dobles)
+        run: node .github/un-comprobante.js .

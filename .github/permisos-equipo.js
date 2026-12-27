@@ -45,7 +45,7 @@ function mundo(o = {}) {
     PropertiesService: { getScriptProperties: () => almacen(w.props) }, LockService: { getScriptLock: () => lock, getUserLock: () => ({ hasLock: () => false, tryLock: () => true, releaseLock() {} }) },
     CacheService: { getScriptCache: () => ({ get: k => (k in w.cache ? w.cache[k] : null), getAll: ks => Object.fromEntries(ks.filter(k => k in w.cache).map(k => [k, w.cache[k]])), put: (k, v) => { w.cache[k] = String(v); }, putAll: m => Object.assign(w.cache, m), remove: k => { delete w.cache[k]; } }) },
     ContentService: { MimeType: { JSON: 1, TEXT: 2 }, createTextOutput: t => ({ t, setMimeType() { return this; } }) },
-    SpreadsheetApp: { openById: () => ({ getSheetByName: n => (n === 'Config' || w.hojas[n] ? hoja(n) : null), insertSheet: n => { w.hojas[n] = []; return hoja(n); } }) }, DriveApp: {}, MailApp: {}, GmailApp: {}, ScriptApp: { getProjectTriggers: () => [] }, Session: { getScriptTimeZone: () => 'GMT-6' },
+    SpreadsheetApp: { flush() { w.flush = candado; }, openById: () => ({ getSheetByName: n => (n === 'Config' || w.hojas[n] ? hoja(n) : null), insertSheet: n => { w.hojas[n] = []; return hoja(n); } }) }, DriveApp: {}, MailApp: {}, GmailApp: {}, ScriptApp: { getProjectTriggers: () => [] }, Session: { getScriptTimeZone: () => 'GMT-6' },
     UrlFetchApp: { fetch: (u, p) => {
       const b = JSON.parse(p.payload), s = String(b.session || '').replace('firmada.', ''), yo = Object.values(w.login).find(x => x.user_id === s); w.pidio.push(b.action + (candado ? '!' : '')); if ('token' in b) w.conLlave = true;
       if (w.sinLogin) throw new Error('sin red');
