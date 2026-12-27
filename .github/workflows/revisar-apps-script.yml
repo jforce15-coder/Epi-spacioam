@@ -14,6 +14,7 @@ on:
       - ".github/red-salidas.js"
       - ".github/permisos-equipo.js"
       - ".github/lecturas-equipo.js"
+      - ".github/reportes-equipo.js"
       - ".github/workflows/revisar-apps-script.yml"
 
 jobs:
@@ -92,3 +93,5 @@ jobs:
 
       - name: Cada papel lee lo suyo y no borra lo que no ve (con dobles)
         run: node .github/lecturas-equipo.js .
+      - name: Reportes que llegan del teléfono
+        run: node .github/reportes-equipo.js .
