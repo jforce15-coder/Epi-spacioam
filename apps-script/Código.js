@@ -26,6 +26,7 @@ function route(e) {
     var __diag = accesosDiag_(p) || cupoDiag_(p) || loginSecretoDiag_(p) || (typeof epiTrasladoDiag_ === 'function' && epiTrasladoDiag_(p)); if (__diag) return __diag;   // fase 1b: resumen de accesos (robot)
     var __ses = sesionDe_(p); registrarAcceso_(p.action, __ses ? true : esRobot_(p) ? 'r' : false);
     var __bloq = (typeof p.action === 'string' && p.action.indexOf('.') > 0) ? null : exigirSesion_(p.action, !!__ses, p, ['ping', 'nuevaClaveTecnico', 'loginEpi', 'loginAdminEpi', 'cambiarClaveEpi', 'cambiarPinEpi', '']); if (__bloq) return __bloq;   // fase 1c: públicas = webhooks de Hospitable, ping, entrar y cambio de clave (el servidor comprueba la contraseña)
+    if (epiPideSesion_(p, __ses)) return out({ ok: false, error: "session" });   // la lista del equipo siempre pide sesión (permisos.js)
     var r = {};
     /* Webhooks de Hospitable: su payload trae action = "review.created",
        "reservation.changed", etc. (con punto). Se atiende ANTES del router
@@ -36,10 +37,10 @@ function route(e) {
     else if (p.action === "getReport")      r = getReport_(p.id);
     else if (p.action === "saveReport")     r = saveReport(p.data);
     else if (p.action === "deleteReport")   r = deleteReport(p.id);
-    else if (p.action === "getConfig")      r = getConfig({ slim: truthy_(p.slim) });
+    else if (p.action === "getConfig")      { r = getConfig({ slim: truthy_(p.slim) }); epiRecordarFicha_(__ses, r); }
     else if (p.action === "listaDashboard") r = listaDashboard_();
     else if (p.action === "getHeavy")       r = getHeavy_();
-    else if (p.action === "saveConfig")     r = saveConfig(p.key, p.value, { borrar: p.borrar });
+    else if (p.action === "saveConfig")     r = saveConfigDe_(p, __ses);   // la lista del equipo, según el papel de la sesión (permisos.js)
     else if (p.action === "guardarPagos")   r = pggGuardar_(p.lista, { borrar: p.borrar, quitarSoporte: p.quitarSoporte });   // historial de pagos sin pisar (pagosguardar.js)
     else if (p.action === "uploadFile")     r = uploadFile(p.b64, p.name, p.mime, p.subfolder);
     else if (p.action === "syncHospitable") r = syncHospitable(p.days || 14);

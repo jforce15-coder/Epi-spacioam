@@ -9,17 +9,19 @@ const GUARDAR = corta(src.slice(src.indexOf('function BounceGate(')), /^  (async
 const CUENTA = src.slice(src.indexOf('function VendorAccount('));
 const CONTACTO = corta(CUENTA, /^  function saMirror\(/m, '\n') + corta(CUENTA, /^  (async )?function saveContact\(/m, '\n  }\n');
 let fallo = 0; const ok = (c, m) => { console.log((c ? '✓ ' : '::error::') + m); if (!c) fallo = 1; };
+process.exitCode = 1;   // si algo se queda colgado antes del final, la revisión falla
 process.on('unhandledRejection', () => {});   // un rechazo que nadie espera se cuenta en el caso, no tumba la prueba
 async function caso(donde, nuevo, resp, tel, o = {}) {
   const v = { err: '', bien: false, lista: null, login: [], campo: nuevo, preguntas: [] }, guarda = (o.guarda || []).slice();
   const vendor = { id: 1, email: 'ana@prueba.test', phone: '1' }, ANTES = [{ id: 1, email: 'ana@prueba.test' }, { id: 2, email: 'eva@prueba.test' }];
   const lista = { current: ANTES };
-  const cx = vm.createContext({ vendor, allVendors: ANTES, lista, em: 'ana@prueba.test', fallos: 2, nuevo, email: nuevo, phone: tel || '1', enviando: false, setEnviando() {}, login: { current: { aceptado: '', duda: null } }, VENDORS_SAFE: !o.sinLista, Promise, setTimeout: (f, ms) => { if (ms === 30000 && v.colgado) f(); if (ms === 15000 && v.mudo) f(); }, setNuevo: x => { v.campo = x; }, setEmail: x => { v.campo = x; }, setCampo: x => { cx.nuevo = cx.email = x; }, localStorage: { setItem() {} },
-    setErr: x => { v.err = x; }, setMode: x => { v.bien = x === 'done'; }, setCtMsg: x => { v.err = x && !x.ok ? x.t : ''; v.bien = !!(x && x.ok); }, onSvV: async x => { v.lista = x; return guarda.length ? guarda.shift() : true; } });
+  const cx = vm.createContext({ vendor, allVendors: ANTES, lista, em: 'ana@prueba.test', fallos: 2, nuevo, email: nuevo, phone: tel || '1', enviando: false, setEnviando: x => { v.espera = x; }, login: { current: { aceptado: '', duda: null } }, VENDORS_SAFE: !o.sinLista, Promise, setTimeout: (f, ms) => { if (ms === 30000 && v.colgado) f(); if (ms === 15000 && v.mudo) f(); }, setNuevo: x => { v.campo = x; }, setEmail: x => { v.campo = x; }, setCampo: x => { cx.nuevo = cx.email = x; }, localStorage: { setItem() {}, getItem: k => (o.mia && k === 'sam_sess' ? JSON.stringify({ vendor: { id: o.mia } }) : null) },
+    setErr: x => { v.err = x; }, setMode: x => { v.bien = x === 'done'; }, setCtMsg: x => { v.err = x && !x.ok ? x.t : ''; v.bien = !!(x && x.ok); }, onSvV: async x => { v.lista = x; const g = guarda.length ? guarda.shift() : true; if (g instanceof Error) throw g; return g; } });
   cx.window = { SAAuth: { setEmail: async (a, b) => { v.login.push(a + '>' + b); lista.current = ANTES.concat({ id: 3, email: 'luz@prueba.test' }); const x = Array.isArray(resp) ? resp.shift() : resp; v.colgado = x === 'tarde'; if (x instanceof Error) throw x; return x === 'tarde' ? new Promise(() => {}) : x; },
     profile: async m => { v.preguntas.push(m); const x = o.perfil ? o.perfil(m, v.login.length) : { ok: false, error: 'no_user' }; v.mudo = x === 'tarde'; return v.mudo ? new Promise(() => {}) : x; } }, SASesion: { perfilRapido: () => ({ user_id: 'U1', email: o.sesion || 'ana@prueba.test', apps: { epi: o.rol || 'admin_principal' } }) } };
+  if (o.sinLogin) delete cx.window.SAAuth;
   vm.runInContext(AYUDA + (donde === 'guardar' ? GUARDAR : CONTACTO) + '\nthis.f = ' + donde + '; this.aviso = epiAvisoCorreo;', cx); v.aviso = cx.aviso;
-  for (let i = 0; i < (o.veces || 1); i++) { if (i && o.luego) cx.setCampo(o.luego); await cx.f(); await new Promise(r => setImmediate(r)); } v.vendor = vendor; return v;
+  for (let i = 0; i < (o.veces || 1); i++) { if (i && o.luego) cx.setCampo(o.luego); try { await cx.f(); } catch (x) { v.roto = true; } await new Promise(r => setImmediate(r)); } v.vendor = vendor; return v;
 }
 const DUDA = /^No sabemos si el correo ya cambió/, N = 'nuevo@prueba.test', A = 'ana@prueba.test', de = (id, mail) => ({ ok: true, profile: { user_id: id, email: mail } });
 (async () => {
@@ -52,8 +54,37 @@ const DUDA = /^No sabemos si el correo ya cambió/, N = 'nuevo@prueba.test', A =
     ok(/Face ID/.test(mio.aviso(A, N)) && !mio.aviso(A, ' ANA@prueba.test') && !mio.aviso(A, ''), 'antes de guardar su propio correo avisa de Face ID, y solo si lo cambió');
     ok(!otra.aviso(A, N) && !tec.aviso(A, N), 'el aviso no sale para el correo de otra persona ni para quien no puede cambiarlo');
     ok((src.match(/\{epiAvisoCorreo\(login\.current\.aceptado\|\|(em,nuevo|vendor\.email,email)\)&&/g) || []).length === 2, 'el aviso está en las dos pantallas'); }
+  /* Recargó con el correo ya aceptado por el login: la sesión trae el nuevo y falta la lista. */
+  for (const [f, m] of [['guardar', 'Correos sin recibir'], ['saveContact', 'Datos de contacto']]) {
+    const nuevoYa = { sesion: N, mia: 1, perfil: () => ({ ok: false, error: 'no_user' }) };
+    let w = await caso(f, N, { ok: false, error: 'no_user' }, '2', nuevoYa); ok(w.bien && !w.err && !w.login.length && w.lista[0].email === N && w.lista[0].prevEmails.join() === A, m + ': al recargar y repetir, si la sesión ya trae el correo nuevo solo guarda la lista');
+    w = await caso(f, N, { ok: false, error: 'no_user' }, '2', Object.assign({}, nuevoYa, { mia: 2 })); ok(!w.bien && !w.lista, m + ': si la ficha abierta es de otra persona, no');
+    w = await caso(f, N, { ok: false, error: 'email_taken' }, '2', { sesion: N, mia: 1, perfil: c => c === A ? de('U9', A) : de('U1', N) }); ok(!w.bien && !w.lista, m + ': si el correo de antes es de otra cuenta, no');
+    w = await caso(f, N, null, '2', { sinLogin: true }); ok(/Recarga Epi/.test(w.err) && !w.bien && !w.lista && w.campo === N && w.espera === false, m + ': sin el servicio de acceso lo dice, no borra lo escrito y el botón queda libre');
+    w = await caso(f, N, { ok: true }, '2', { guarda: [new Error('x')] }); ok(/Algo falló/.test(w.err) && !w.bien && w.espera === false, m + ': si algo se rompe al guardar, lo dice y el botón queda libre');
+  }
+  /* Usuarios › Editar el correo de una ficha */
+  const EDITA = corta(src.slice(src.indexOf('function VendorsCfg(')), /^  async function confirmaCorreo\(/m, '\n  }\n');
+  const edita = async (nuevo, login, perfil, guarda) => { const v = { err: '', lista: null, login: [], cerro: false, espera: null }, L = [{ id: 1, email: A }, { id: 2, email: 'eva@prueba.test' }];
+    const cx = vm.createContext({ Promise, setTimeout: () => 0, VENDORS_SAFE: true, vendors: L, listaV: { current: L }, login: { current: { aceptado: '', duda: null } }, editId: 1, editVal: nuevo, edVa: false, setEdErr: x => { v.err = x; }, setEdVa: x => { v.espera = x; }, cierraEdit() { v.cerro = true; },
+      onSave: async x => { v.lista = x; return guarda !== false; }, window: { SASesion: { perfilRapido: () => ({ user_id: 'J', email: 'jefa@prueba.test' }) }, SAAuth: { setEmail: async (a, b) => { v.login.push(a + '>' + b); return login; }, profile: async m => perfil(m) } } });
+    vm.runInContext(AYUDA + EDITA + '\nthis.f = confirmaCorreo;', cx); await cx.f(); return v; };
+  { const no = () => ({ ok: false, error: 'no_user' }), suyo = m => m === A ? de('U1', A) : no();
+    let w = await edita(N, { ok: true }, suyo); ok(w.cerro && w.login.join() === A + '>' + N && w.lista[0].email === N && w.lista[0].prevEmails.join() === A, 'Usuarios: el correo pasa por el login y guarda el anterior');
+    w = await edita(N, { ok: false, error: 'email_taken' }, suyo); ok(/en uso/.test(w.err) && !w.lista && !w.cerro && w.espera === false, 'Usuarios: si el login dice que no, se ve el motivo y no se guarda');
+    w = await edita(N, { ok: false, error: 'no_user' }, no); ok(w.cerro && w.lista[0].email === N, 'Usuarios: quien no tiene cuenta en el login solo cambia en la lista');
+    w = await edita('eva@prueba.test', { ok: true }, suyo); ok(/en uso/.test(w.err) && !w.login.length, 'Usuarios: el correo de otra ficha no');
+    w = await edita(N, { ok: true }, suyo, false); ok(/Faltó/.test(w.err) && !w.cerro, 'Usuarios: si la lista no se guardó, lo dice'); }
+  /* Primer ingreso: el correo no se ofrece, y espera a que la hoja guarde */
+  const PRIMERO = src.slice(src.indexOf('function OnboardModal('), src.indexOf('function Login({')), HACE = corta(PRIMERO, /^  (async )?function commit\(/m, '\n  }\n');
+  ok(!/setEmail\(/.test(PRIMERO), 'primer ingreso: no se puede escribir otro correo');
+  for (const guarda of [true, false]) { const v = { err: '', cerro: false }, m = {}; const cx = vm.createContext({ allVendors: [{ id: 1, email: A, notifEmail: 'antes@prueba.test' }, { id: 2 }], vendor: { id: 1, email: A }, email: A, pass: 'clave-1', enviando: false, setEnviando: x => { v.espera = x; }, setErr: x => { v.err = x; }, onClose() { v.cerro = true; }, onSvV: async l => { v.lista = l; return guarda; }, localStorage: { setItem: (k, x) => { m[k] = x; } } });
+    vm.runInContext(AYUDA + HACE + '\nthis.f = commit;', cx); await cx.f(); const f = v.lista[0];
+    ok(f.email === A && f.notifEmail === A && f.password === 'clave-1' && f.prevEmails.join() === 'antes@prueba.test' && v.cerro === guarda && !!v.err === !guarda && Object.keys(m).length === (guarda ? 1 : 0) && v.espera === false, 'primer ingreso: ' + (guarda ? 'guardado, se cierra' : 'si no se guardó lo dice y sigue abierto')); }
   const svV = corta(src, /^  async function svV\(/m, '\n  }\n');
-  for (const [safe, r, bien] of [[true, undefined, true], [true, false, false], [false, undefined, false]]) { const cx = vm.createContext({ VENDORS_SAFE: safe, alert() {}, setVendors() {}, saveConfigItem: async () => r }); vm.runInContext(svV + '\nthis.f = svV;', cx); ok(await cx.f([]) === bien, 'guardar la lista dice si quedó: ' + bien); }
+  for (const [safe, r, bien] of [[true, undefined, true], [true, false, false], [false, undefined, false]]) { const cx = vm.createContext({ VENDORS_SAFE: safe, VENDORS_NO: '', vendors: [], alert() {}, setVendors() {}, saveConfigItem: async () => r }); vm.runInContext(svV + '\nthis.f = svV;', cx); ok(await cx.f([]) === bien, 'guardar la lista dice si quedó: ' + bien); }
+  { const antes = [1], nueva = [2], v = { hoja: antes }; const cx = vm.createContext({ VENDORS_SAFE: true, VENDORS_NO: '', vendors: antes, alert: x => { v.dijo = x; }, setVendors: x => { v.hoja = typeof x === 'function' ? x(v.hoja) : x; }, saveConfigItem: async () => { cx.VENDORS_NO = 'Lo cambia un administrador.'; return false; } });
+    vm.runInContext(svV + '\nthis.f = svV;', cx); ok(await cx.f(nueva) === false && v.hoja === antes && /administrador/.test(v.dijo), 'si el servidor no guarda la lista, se ve por qué y la pantalla vuelve a como estaba'); }
   ok(/onClick=\{function\(\)\{setMode\("ask"\);\}\} disabled=\{enviando\}/.test(src), 'Correos sin recibir: «Atrás» espera mientras se envía');
   process.exit(fallo);
 })();

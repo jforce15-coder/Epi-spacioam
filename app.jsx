@@ -1217,6 +1217,8 @@ var SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzPnUMHeLudInuDl4p29MO
    `svV` NO guarda usuarios — así una edición hecha en modo desconectado nunca puede
    sobrescribir y borrar la lista real de técnicos en el Sheet. */
 var VENDORS_SAFE = false;
+/* Por qué el servidor no guardó la lista del equipo la última vez ("" si guardó o si no contestó). */
+var VENDORS_NO = "";
 
 /* Lista de técnicos disponible para el cálculo de adelantos (se mantiene sincronizada
    con el estado `vendors`). Permite que advanceState reconozca TODOS los correos de
@@ -2019,6 +2021,7 @@ async function saveConfigItem(key, value) {
   if(key==="vendors"){
     /* Usuarios: guardar repartido en varios campos y espejar SIEMPRE a localStorage
        (respaldo local), escribiendo el contador al final para lecturas consistentes. */
+    VENDORS_NO="";
     try{
       var shards=v_shard(value);
       for(var si=0; si<shards.length; si++){ await apiCall("saveConfig",{key:si===0?"vendors":"vendors_"+(si+1),value:shards[si]}); }
@@ -2027,6 +2030,8 @@ async function saveConfigItem(key, value) {
       try{ ls_set("c:v",v_sinClave(value)); }catch(_){}
     }catch(e){
       console.error("saveConfig vendors failed:", e&&e.message);
+      var dijo=/^Error: ([\s\S]+)/.exec(String(e&&e.message||""));
+      if(dijo){ VENDORS_NO=dijo[1]; return false; }   /* lo rechazó el servidor: tampoco queda como copia de este navegador */
       try{ ls_set("c:v",v_sinClave(value)); }catch(_){}
       return false;
     }
@@ -2154,6 +2159,7 @@ var RutaCopia = {
 function App() {
   const [sess,     setSess]     = useState(null);
   const [onbDone,  setOnbDone]  = useState(false);
+  const onbVivo = useRef(null);   /* el primer ingreso sigue a la vista hasta que la hoja lo guarde */
   const [reps,     setReps]     = useState([]);
   const [vendors,  setVendors]  = useState(DEF_V);
   const [props,    setProps]    = useState(DEF_P);
@@ -2464,7 +2470,11 @@ function App() {
       try { alert("⚠ No se guardaron los cambios de usuarios.\n\nLa app todavía no cargó la lista real de usuarios desde Google Sheets (puede estar sin conexión o cargando). Para proteger tus técnicos de borrarse, no se guarda nada hasta que la conexión muestre “● SHEETS” en verde.\n\nRecarga la página hasta ver “● SHEETS” y vuelve a intentar."); } catch(_){}
       return false;
     }
-    setVendors(v); return (await saveConfigItem("vendors",v))!==false;   /* true solo si quedó en la hoja */
+    var antes=vendors;
+    setVendors(v);
+    if((await saveConfigItem("vendors",v))!==false) return true;   /* true solo si quedó en la hoja */
+    if(VENDORS_NO){ setVendors(function(x){ return x===v?antes:x; }); try{ alert(VENDORS_NO); }catch(_){} }
+    return false;
   }
   async function svP(v) { setProps(v);   saveConfigItem("props",v); }
   async function svPin(v) { setPin(v);     saveConfigItem("pin",v); }
@@ -2603,7 +2613,8 @@ function App() {
     var freshV = vendors.find(function(x){return x.id===sess.vendor.id;}) || vendors.find(function(x){return x.email===sess.vendor.email;}) || sess.vendor;
     /* Un técnico no debe recibir la programación de sus compañeros ni en memoria. */
     var misSchedules = (schedules||[]).filter(function(s){ return schedMatchesVendor(s, freshV); });
-    var needsOnb = isEpiLimpieza(freshV) && !freshV.notifSetupDone && !onbDone;
+    var needsOnb = isEpiLimpieza(freshV) && (!freshV.notifSetupDone || onbVivo.current===freshV.id) && !onbDone;
+    if(needsOnb) onbVivo.current=freshV.id;
     try{ if(localStorage.getItem("epi_onboard_done_"+freshV.id)) needsOnb=false; }catch(_){}
     inner = (<><VendorApp vendor={freshV} allVendors={vendors} allReps={reps} reps={reps.filter(function(r){return repMatchesVendor(r,freshV);})} props={props} company={company} schedules={misSchedules} codigos={codigos} ausencias={ausencias} onSvAusencias={svAusencias} swaps={swaps} onSvSwaps={svSwaps} allSchedules={schedules} onSvSchedules={svSchedules} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} onSubmit={upsert} onUpdate={upsert} onSvV={svV} onSvFeedback={function(fb){ svFeedback((feedback||[]).concat([fb])); }} onLogout={logout} reviews={reviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} reservas={reservas}/>{needsOnb&&<OnboardModal vendor={freshV} allVendors={vendors} onSvV={svV} onClose={function(){setOnbDone(true);}}/>}</>);
   } else {
@@ -2635,42 +2646,40 @@ function LoginField({label,type,value,onChange,ph,err,onEnter,autoFocus,campoRef
 function LoginBtn({onClick,dis,children}) {
   return <button onClick={onClick} disabled={dis} style={{marginTop:6,width:"100%",border:"none",cursor:dis?"default":"pointer",background:C.black,color:C.alabaster,borderRadius:14,padding:"16px",fontFamily:"Montserrat,sans-serif",fontSize:11.5,fontWeight:500,letterSpacing:".24em",textTransform:"uppercase",opacity:1,transition:"opacity .18s",display:"flex",alignItems:"center",justifyContent:"center",gap:10}}><svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 11V8a5 5 0 0110 0v3M5.5 11h13a1 1 0 011 1v8a1 1 0 01-1 1h-13a1 1 0 01-1-1v-8a1 1 0 011-1z"></path></svg>{children}</button>;
 }
-/* ═══ ONBOARDING — primer ingreso EPI Limpieza interno: define correo de notificaciones + nueva contraseña */
+/* ═══ ONBOARDING — primer ingreso EPI Limpieza interno: confirma su correo y define su contraseña.
+   El correo no se cambia aquí: el de acceso lo cambia un administrador (epiCambiarCorreo). */
 function OnboardModal({vendor, allVendors, onSvV, onClose}) {
   const [step,  setStep]  = useState(0);
-  const [email, setEmail] = useState(vendor.email||"");
+  const email = String(vendor.email||"").trim();
   const [pass,  setPass]  = useState("");
   const [pass2, setPass2] = useState("");
   const [err,   setErr]   = useState("");
+  const [enviando,setEnviando]= useState(false);
   /* El campo malo se sacude y queda en rojo con su texto (ds/movimiento.md, regla 4) */
-  const rEmail=useRef(null), rPass=useRef(null), rPass2=useRef(null);
+  const rPass=useRef(null), rPass2=useRef(null);
   function sacudir(r){ if(window.SAMov) SAMov.sacudir(r.current); }
 
-  function goEmail(){
-    var e=(email||"").trim().toLowerCase();
-    if(!e||e.indexOf("@")<1||e.indexOf(".")<0){ setErr("Escribe un correo electrónico válido."); sacudir(rEmail); return; }
-    var conflict=(allVendors||[]).find(function(v){return v.id!==vendor.id&&(v.email||"").toLowerCase()===e;});
-    if(conflict){ setErr("Ese correo ya está en uso por otro usuario."); sacudir(rEmail); return; }
-    setErr(""); setStep(1);
-  }
   function goPass(){
     if((pass||"").length<4){ setErr("La contraseña debe tener al menos 4 caracteres."); sacudir(rPass); return; }
     if(pass!==pass2){ setErr("Las contraseñas no coinciden."); sacudir(rPass2); return; }
     setErr(""); setStep(2);
   }
-  function commit(){
-    var e=(email||"").trim();
-    var updated=(allVendors||[]).map(function(v){
-      if(v.id!==vendor.id) return v;
-      /* Conservar correos anteriores para no perder el historial de reportes */
-      var prev=(v.prevEmails||[]).slice();
-      [v.email,v.notifEmail].forEach(function(old){ if(old&&String(old).toLowerCase().trim()!==e.toLowerCase()&&prev.indexOf(old)<0) prev.push(old); });
-      return Object.assign({},v,{email:e,notifEmail:e,password:pass,notifSetupDone:true,prevEmails:prev});
-    });
-    try{ onSvV(updated); }catch(_){}
-    vendor.email=e; vendor.notifEmail=e; vendor.password=pass; vendor.notifSetupDone=true;
-    try{ localStorage.setItem("epi_onboard_done_"+vendor.id,"1"); }catch(_){}
-    onClose();
+  async function commit(){
+    if(enviando) return;
+    setErr(""); setEnviando(true);
+    try{
+      var bien=await onSvV((allVendors||[]).map(function(v){
+        if(v.id!==vendor.id) return v;
+        /* El correo de avisos anterior se conserva para no perder el historial de reportes */
+        var prev=(v.prevEmails||[]).slice(), old=v.notifEmail;
+        if(old&&!epiCorreoIgual(old,email)&&prev.indexOf(old)<0) prev.push(old);
+        return Object.assign({},v,{notifEmail:email,password:pass,notifSetupDone:true,prevEmails:prev});
+      }));
+      if(bien===false){ setErr("No se guardó. Intenta de nuevo en un momento."); return; }
+      try{ localStorage.setItem("epi_onboard_done_"+vendor.id,"1"); }catch(_){}
+      onClose();
+    }catch(x){ setErr("No se guardó. Intenta de nuevo en un momento."); }
+    finally{ setEnviando(false); }
   }
 
   var card={width:"100%",maxWidth:430,background:"#fff",borderRadius:22,padding:"32px 28px",boxShadow:"var(--sa-shadow-lg)",maxHeight:"92vh",overflowY:"auto"};
@@ -2688,11 +2697,11 @@ function OnboardModal({vendor, allVendors, onSvV, onClose}) {
 
         {step===0&&(
           <>
-            <h2 style={titleStyle}>¿A qué correo electrónico podemos enviarte las notificaciones?</h2>
-            <p style={{fontSize:13,lineHeight:1.6,color:C.earth,margin:"0 0 22px"}}>Este será también el correo con el que iniciarás sesión de ahora en adelante.</p>
-            <F label="Correo electrónico"><input ref={rEmail} type="email" value={email} placeholder="tu@correo.com" onChange={function(e){setEmail(e.target.value);setErr("");}}/></F>
-            {err&&<div style={{fontSize:12,color:C.red,fontWeight:600,margin:"10px 0 0"}}>⚠ {err}</div>}
-            <div style={{marginTop:22}}><button onClick={goEmail} style={primaryBtn}>Continuar</button></div>
+            <h2 style={titleStyle}>Este es tu correo en Epi</h2>
+            <p style={{fontSize:13,lineHeight:1.6,color:C.earth,margin:"0 0 18px"}}>Con él entras y ahí te llegan los avisos.</p>
+            <div style={{background:C.surfaceWarm,borderRadius:14,padding:"16px 18px",border:"1px solid "+C.line,fontSize:15,fontWeight:600,color:C.black,wordBreak:"break-word"}}>{email||"—"}</div>
+            <p style={{fontSize:12,lineHeight:1.6,color:C.earth,margin:"12px 0 0"}}>Si no es el tuyo, pídele a un administrador que lo cambie. Puedes seguir mientras tanto.</p>
+            <div style={{marginTop:22}}><button onClick={function(){setErr("");setStep(1);}} style={primaryBtn}>Continuar</button></div>
           </>
         )}
 
@@ -2719,7 +2728,7 @@ function OnboardModal({vendor, allVendors, onSvV, onClose}) {
             <div style={{background:C.surfaceWarm,borderRadius:14,padding:"16px 18px",border:"1px solid "+C.line,display:"flex",flexDirection:"column",gap:12,marginBottom:14}}>
               <div>
                 <div style={{fontSize:10,fontWeight:700,color:C.earth,letterSpacing:".14em",textTransform:"uppercase",marginBottom:4}}>Correo electrónico</div>
-                <div style={{fontSize:15,fontWeight:600,color:C.black,wordBreak:"break-all"}}>{(email||"").trim()}</div>
+                <div style={{fontSize:15,fontWeight:600,color:C.black,wordBreak:"break-all"}}>{email}</div>
               </div>
               <div style={{height:1,background:C.line}}></div>
               <div>
@@ -2728,9 +2737,11 @@ function OnboardModal({vendor, allVendors, onSvV, onClose}) {
               </div>
             </div>
             <div style={{fontSize:11.5,color:C.taupe,lineHeight:1.6,marginBottom:18}}>¿Te equivocaste? Presiona “Regresar y corregir”.</div>
+            {err&&<div style={{fontSize:12,color:C.red,fontWeight:600,margin:"0 0 12px"}}>⚠ {err}</div>}
             <div style={{display:"flex",flexDirection:"column",gap:10}}>
-              <button onClick={commit} style={primaryBtn}>Continuar</button>
-              <button onClick={function(){setStep(0);}} style={ghostBtn}>← Regresar y corregir</button>
+              <button onClick={commit} disabled={enviando} style={primaryBtn}>{enviando?"Guardando…":"Continuar"}</button>
+              <button onClick={function(){setErr("");setStep(1);}} disabled={enviando} style={ghostBtn}>← Regresar y corregir</button>
+              {err&&<button onClick={onClose} style={ghostBtn}>Ahora no</button>}
             </div>
           </>
         )}
@@ -7161,9 +7172,35 @@ function VendorsCfg({vendors, extCats, onSave, onSaveExtCats, props:cfgProps, re
   const [editFld,  setEFld]     = useState(null);
   const [editVal,  setEVal]     = useState("");
 
-  function startEdit(id,fld,cur){setEditId(id);setEFld(fld);setEVal(fld==="password"?"":cur||"");}
-  function cancelEdit(){setEditId(null);setEFld(null);setEVal("");}
+  const [edErr,    setEdErr]    = useState("");
+  const [edVa,     setEdVa]     = useState(false);
+  const listaV = useRef(vendors); listaV.current=vendors;   /* la lista de ahora, no la de antes de esperar al login */
+  const login = useRef({aceptado:"",duda:null});   /* cómo va el cambio de correo en el login (epiCambiarCorreo) */
+
+  function startEdit(id,fld,cur){if(edVa)return;login.current={aceptado:"",duda:null};setEdErr("");setEditId(id);setEFld(fld);setEVal(fld==="password"?"":cur||"");}
+  function cancelEdit(){if(edVa)return;cierraEdit();}
+  function cierraEdit(){setEdErr("");setEditId(null);setEFld(null);setEVal("");}
+  /* El correo pasa por el login, igual que en «Datos de contacto». Quien no tiene cuenta ahí solo cambia en la lista. */
+  async function confirmaCorreo(){
+    var id=editId, ne=editVal.trim(), v=vendors.find(function(x){return x.id===id;}), c=login.current;
+    if(edVa||!v) return;
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ne)){ setEdErr("Escribe un correo válido."); return; }
+    if(vendors.some(function(x){return x.id!==id&&epiCorreoIgual(x.email,ne);})){ setEdErr("Ese correo ya está en uso por otro usuario."); return; }
+    c.equipo=true; c.mia=epiFichaMia(id);
+    setEdErr(""); setEdVa(true);
+    try{
+      if(v.email&&(c.duda||!epiCorreoIgual(ne,c.aceptado||v.email))){
+        var mal=await epiCambiarCorreo(v.email, ne, c);
+        if(mal){ setEdErr(mal); return; }
+      }
+      var bien=await onSave(listaV.current.map(function(x){ return x.id===id?epiConCorreo(x,ne):x; }));
+      if(bien===false){ setEdErr("Faltó guardarlo en la lista del equipo. Toca OK otra vez."); return; }
+      cierraEdit();
+    }catch(x){ setEdErr(EPI_FALLO_CORREO); }
+    finally{ setEdVa(false); }
+  }
   function confirmEdit(){
+    if(editFld==="email"&&editVal){ confirmaCorreo(); return; }
     if(editVal!==null&&editVal!==""){
       var val=NOM_NUMF[editFld]?(parseFloat(editVal)||0):editVal;
       var updated=vendors.map(function(v){if(v.id===editId){var u=Object.assign({},v);u[editFld]=val;u.name=vendorDisplay(u);return u;}return v;});
@@ -7213,10 +7250,11 @@ function VendorsCfg({vendors, extCats, onSave, onSaveExtCats, props:cfgProps, re
             <div style={{display:"flex",alignItems:"center",gap:8}}>
               <span style={{fontSize:9.5,fontWeight:700,color:C.earth,letterSpacing:".1em",textTransform:"uppercase",minWidth:72}}>{label}</span>
               {isMe?(
-                <div style={{display:"flex",gap:6,alignItems:"center",flex:1}}>
-                  <input value={editVal} onChange={function(e){setEVal(e.target.value);}} type={type||"text"} style={{flex:1,maxWidth:200,border:"1.5px solid "+C.earth,borderRadius:6,padding:"4px 9px",fontSize:12,fontFamily:"Montserrat,sans-serif",outline:"none"}}/>
-                  <button onClick={confirmEdit} style={{fontSize:11,fontWeight:700,color:C.green,background:"#E8F2ED",border:"none",borderRadius:6,padding:"4px 9px",cursor:"pointer"}}>OK</button>
-                  <button onClick={cancelEdit}  style={{fontSize:11,color:C.earth,background:"none",border:"none",cursor:"pointer"}}>✕</button>
+                <div style={{display:"flex",gap:6,alignItems:"center",flex:1,flexWrap:"wrap"}}>
+                  <input value={editVal} disabled={edVa} onChange={function(e){setEVal(e.target.value);setEdErr("");}} type={type||"text"} style={{flex:1,minWidth:120,maxWidth:200,border:"1.5px solid "+C.earth,borderRadius:6,padding:"4px 9px",fontSize:12,fontFamily:"Montserrat,sans-serif",outline:"none"}}/>
+                  <button onClick={confirmEdit} disabled={edVa} style={{fontSize:11,fontWeight:700,color:C.green,background:"#E8F2ED",border:"none",borderRadius:6,padding:"4px 9px",cursor:"pointer"}}>{edVa?"Guardando…":"OK"}</button>
+                  <button onClick={cancelEdit} disabled={edVa} style={{fontSize:11,color:C.earth,background:"none",border:"none",cursor:"pointer"}}>✕</button>
+                  {field==="email"&&(edErr||epiAvisoCorreo(v.email,editVal))&&<div role="status" style={{flexBasis:"100%",fontSize:11.5,color:edErr?C.red:C.earth,lineHeight:1.5}}>{edErr||epiAvisoCorreo(v.email,editVal)}</div>}
                 </div>
               ):(
                 <div style={{display:"flex",gap:8,alignItems:"center",flex:1}}>
@@ -8870,10 +8908,31 @@ async function epiIdDe(correo){
   if(!p||!epiCorreoIgual(p.email,correo)){ var r=await epiEsperar(window.SAAuth.profile(correo),15000); p=r&&r.ok&&r.profile; }
   return String(p&&p.user_id||"");
 }
+/* ¿La ficha abierta es la de quien entró? En «Ver como» es la de otra persona. */
+function epiFichaMia(id){
+  try{ var s=JSON.parse(localStorage.getItem("sam_sess")||"null"); return !!(s&&s.vendor&&id!=null&&s.vendor.id===id); }catch(_){ return false; }
+}
+function epiCorreoSesion(){
+  try{ var p=window.SASesion&&window.SASesion.perfilRapido(); return String(p&&p.email||""); }catch(_){ return ""; }
+}
+/* La ficha con su correo nuevo. El anterior se conserva para no perder el historial de reportes. */
+function epiConCorreo(v, ne){
+  var prev=(v.prevEmails||[]).slice();
+  if(v.email&&!epiCorreoIgual(v.email,ne)&&prev.indexOf(v.email)<0) prev.push(v.email);
+  return Object.assign({},v,{email:ne,prevEmails:prev});
+}
+/* c: aceptado, duda (cómo va en el login) · mia: la ficha es la de quien entró · equipo: la edita un administrador en Usuarios */
 async function epiCambiarCorreo(enLista, nuevo, c){
   if(!VENDORS_SAFE) return EPI_SIN_LISTA;
-  var actual=c.aceptado||enLista, d=c.duda, id=d&&d.id||await epiIdDe(actual);
+  if(!window.SAAuth) return EPI_SIN_LOGIN;
+  var actual=c.aceptado||enLista, d=c.duda;
   function quedo(correo){ c.aceptado=correo.toLowerCase(); c.duda=null; return ""; }
+  /* El login ya lo había aceptado, faltó la lista y se recargó: la sesión ya trae el correo nuevo. Solo falta la lista. */
+  if(!d&&c.mia&&!epiCorreoIgual(nuevo,actual)&&epiCorreoIgual(epiCorreoSesion(),nuevo)){
+    var otro=await epiEsperar(window.SAAuth.profile(actual),15000);
+    if(!(otro&&otro.ok&&otro.profile)) return quedo(nuevo);   /* el de antes ya no es de nadie */
+  }
+  var id=d&&d.id||await epiIdDe(actual);
   if(d){
     var ya=await epiCorreoEsDe(d.correo,id);
     if(ya===null) return EPI_DUDA_CORREO;
@@ -8883,6 +8942,7 @@ async function epiCambiarCorreo(enLista, nuevo, c){
   var r=await epiEsperar(window.SAAuth.setEmail(actual, nuevo),30000), e=r&&r.error;
   if(r&&r.ok) return quedo(nuevo);
   if(e==="bad_email") return "Escribe un correo válido.";
+  if(e==="no_user"&&c.equipo&&!d&&!id) return quedo(nuevo);   /* no tiene cuenta en el login con ese correo: solo está en la lista */
   if(e==="session"||e==="token") return "Tu sesión terminó. Vuelve a entrar a Epi y revisa tu correo.";
   var claro=["forbidden","email_taken","no_user"].indexOf(e)>=0, es=await epiCorreoEsDe(nuevo,id);
   if(es) return quedo(nuevo);
@@ -8894,6 +8954,8 @@ async function epiCambiarCorreo(enLista, nuevo, c){
   return "No se pudo cambiar el correo. Vuelve a entrar a Epi e intenta de nuevo.";
 }
 var EPI_DUDA_CORREO="No sabemos si el correo ya cambió. Espera un momento y toca Guardar otra vez; si sigue igual, vuelve a abrir Epi.";
+var EPI_SIN_LOGIN="No se pudo abrir el servicio de acceso. Recarga Epi e intenta de nuevo. No se guardó nada.";
+var EPI_FALLO_CORREO="Algo falló al guardar. Recarga Epi y revisa tu correo antes de intentar otra vez.";
 var EPI_SIN_LISTA="La lista del equipo todavía no carga. Espera un momento e intenta de nuevo. No se guardó nada.";
 var EPI_FALTA_LISTA="Tu correo de acceso ya cambió, pero faltó guardarlo en la lista del equipo. Toca Guardar otra vez.";
 function BounceGate({vendor, allVendors, onSvV}){
@@ -8917,20 +8979,17 @@ function BounceGate({vendor, allVendors, onSvV}){
     var conflict=(allVendors||[]).find(function(v){return v.id!==vendor.id&&String(v.email||"").toLowerCase()===ne.toLowerCase();});
     if(conflict){ setErr("Ese correo ya está en uso por otro usuario."); return; }
     if(!VENDORS_SAFE){ setErr(EPI_SIN_LISTA); return; }
-    var c=login.current;
+    var c=login.current; c.mia=epiFichaMia(vendor.id);
     setEnviando(true);
-    if(c.duda||!epiCorreoIgual(ne,c.aceptado||em)){
-      var mal=await epiCambiarCorreo(em, ne, c);
-      if(mal){ setEnviando(false); if(mal!==EPI_DUDA_CORREO) setNuevo(""); setErr(mal); return; }
-    }
-    var bien=await onSvV((lista.current||[]).map(function(v){
-      if(v.id!==vendor.id) return v;
-      var prev=(v.prevEmails||[]).slice();
-      if(v.email&&String(v.email).toLowerCase()!==ne.toLowerCase()&&prev.indexOf(v.email)<0) prev.push(v.email);
-      return Object.assign({},v,{email:ne,prevEmails:prev});
-    }));
-    setEnviando(false);
-    if(bien===false){ setErr(c.aceptado&&c.aceptado!==em?EPI_FALTA_LISTA:"No se guardó. Intenta de nuevo en un momento."); return; }
+    try{
+      if(c.duda||!epiCorreoIgual(ne,c.aceptado||em)){
+        var mal=await epiCambiarCorreo(em, ne, c);
+        if(mal){ if(mal!==EPI_DUDA_CORREO&&mal!==EPI_SIN_LOGIN) setNuevo(""); setErr(mal); return; }
+      }
+      var bien=await onSvV((lista.current||[]).map(function(v){ return v.id===vendor.id?epiConCorreo(v,ne):v; }));
+      if(bien===false){ setErr(c.aceptado&&c.aceptado!==em?EPI_FALTA_LISTA:"No se guardó. Intenta de nuevo en un momento."); return; }
+    }catch(x){ setErr(EPI_FALLO_CORREO); return; }
+    finally{ setEnviando(false); }
     vendor.email=ne;
     try{ localStorage.setItem("epi_bounce_ack_"+ne.toLowerCase()+"_"+fallos,"1"); }catch(_){}
     setMode("done");
@@ -9819,21 +9878,17 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
     if (conflict) { setCtMsg({ok:false,t:"Ese correo ya está en uso por otro usuario."}); return; }
     var enLista=String(vendor.email||vendor.notifEmail||"").trim(), c=login.current, actual=c.aceptado||enLista;
     if (!VENDORS_SAFE) { setCtMsg({ok:false,t:EPI_SIN_LISTA}); return; }
+    c.mia=epiFichaMia(vendor.id);
     setCtMsg(null); setEnviando(true);
-    if (actual && (c.duda || !epiCorreoIgual(actual,email))) {
-      var mal=await epiCambiarCorreo(enLista, email.trim(), c);
-      if (mal) { setEnviando(false); if(mal!==EPI_DUDA_CORREO) setEmail(c.aceptado||enLista); setCtMsg({ok:false,t:mal}); return; }
-    }
-    var bien=await onSvV(lista.current.map(function(v){
-      if(v.id!==vendor.id) return v;
-      var ne=email.trim();
-      /* Conservar el correo anterior para no perder el historial de reportes */
-      var prev=(v.prevEmails||[]).slice();
-      if(v.email&&String(v.email).toLowerCase()!==ne.toLowerCase()&&prev.indexOf(v.email)<0) prev.push(v.email);
-      return Object.assign({},v,{phone:phone.trim(),email:ne,prevEmails:prev});
-    }));
-    setEnviando(false);
-    if (bien===false) { setCtMsg({ok:false,t:c.aceptado&&c.aceptado!==enLista.toLowerCase()?EPI_FALTA_LISTA:"No se guardó. Intenta de nuevo en un momento."}); return; }
+    try {
+      if (actual && (c.duda || !epiCorreoIgual(actual,email))) {
+        var mal=await epiCambiarCorreo(enLista, email.trim(), c);
+        if (mal) { if(mal!==EPI_DUDA_CORREO&&mal!==EPI_SIN_LOGIN) setEmail(c.aceptado||enLista); setCtMsg({ok:false,t:mal}); return; }
+      }
+      var bien=await onSvV(lista.current.map(function(v){ return v.id===vendor.id?Object.assign(epiConCorreo(v,email.trim()),{phone:phone.trim()}):v; }));
+      if (bien===false) { setCtMsg({ok:false,t:c.aceptado&&c.aceptado!==enLista.toLowerCase()?EPI_FALTA_LISTA:"No se guardó. Intenta de nuevo en un momento."}); return; }
+    } catch(x) { setCtMsg({ok:false,t:EPI_FALLO_CORREO}); return; }
+    finally { setEnviando(false); }
     vendor.phone=phone.trim(); vendor.email=email.trim();
     setCtMsg({ok:true,t:"✓ Datos de contacto actualizados."}); setTimeout(function(){setCtMsg(null);},3000);
   }
