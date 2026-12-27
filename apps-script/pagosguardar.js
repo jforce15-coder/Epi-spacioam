@@ -139,8 +139,8 @@ function pggGuardar_(lista, o) {
       if (c) {
         if (c.raw === val) return;
         if (c.raw !== '' && c.raw !== '[]') cfgHistGuardar_(key, c.raw);   // copia de lo anterior (Config_historial)
-        sheet.getRange(c.fila + 1, 2).setValue(val);
-      } else if (val !== '[]') sheet.appendRow([key, val]);
+        sheet.getRange(c.fila + 1, 2).setValue(hojaTexto_(val));
+      } else if (val !== '[]') sheet.appendRow([key, hojaTexto_(val)]);
     });
     if (filaN >= 0) { if (Number(data[filaN][1]) !== shards.length) sheet.getRange(filaN + 1, 2).setValue(shards.length); }
     else sheet.appendRow(['pagos_n', shards.length]);
