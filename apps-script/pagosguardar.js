@@ -129,6 +129,10 @@ function pggGuardar_(lista, o) {
     var guardados = [];
     campos.forEach(function (c) { guardados = guardados.concat(c.lista.filter(function (p) { return p && typeof p === 'object'; })); });
 
+    /* Lo que ya está guardado no lo cambia una pantalla que no lo recibió completo (parcial, lecturas.js), ni un comprobante de
+       planilla que se generó otra vez sin haber visto el de la hoja (misma llave, otro id). */
+    var ya = {}; guardados.forEach(function (g) { var k = pggClave_(g); if (k && !ya[k]) ya[k] = g; });
+    lista = lista.filter(function (p) { var g = ya[pggClave_(p)]; return !g || (!o.parcial && !(p.nomKey && String(g.id) !== String(p.id))); });
     var r = pggUnir_(lista, guardados, { borrar: o.borrar, quitarSoporte: o.quitarSoporte, extra: o.extra, anulados: anul, foliosAnulados: folAnul });
     var shards = pggShards_(r.lista), porKey = {};
     shards.forEach(function (sh, n) { porKey[n === 0 ? 'pagos' : 'pagos_' + (n + 1)] = JSON.stringify(sh); });
@@ -139,19 +143,20 @@ function pggGuardar_(lista, o) {
       if (c) {
         if (c.raw === val) return;
         if (c.raw !== '' && c.raw !== '[]') cfgHistGuardar_(key, c.raw);   // copia de lo anterior (Config_historial)
-        sheet.getRange(c.fila + 1, 2).setValue(val);
-      } else if (val !== '[]') sheet.appendRow([key, val]);
+        sheet.getRange(c.fila + 1, 2).setValue(hojaTexto_(val));
+      } else if (val !== '[]') sheet.appendRow([key, hojaTexto_(val)]);
     });
     if (filaN >= 0) { if (Number(data[filaN][1]) !== shards.length) sheet.getRange(filaN + 1, 2).setValue(shards.length); }
     else sheet.appendRow(['pagos_n', shards.length]);
     cacheBump_();
-    if (r.recuperados.length || r.renumerados.length) {
+    var falto = o.parcial ? 0 : r.recuperados.length;   // parcial: esa pantalla no recibe todo el historial (lecturas.js)
+    if (falto || r.renumerados.length) {
       try {
-        bitLog_('pagos', 'Historial de pagos: se conservaron ' + r.recuperados.length + ' comprobante(s) que esta pantalla no tenía' +
+        bitLog_('pagos', 'Historial de pagos: se conservaron ' + falto + ' comprobante(s) que esta pantalla no tenía' +
           (r.renumerados.length ? ' · folio repetido cambiado: ' + r.renumerados.map(function (x) { return x.de + ' → ' + x.a; }).join(', ') : ''), 'servidor');
       } catch (e) { }
     }
-    return { guardado: true, n: r.lista.length, recuperados: r.recuperados, renumerados: r.renumerados, soportes: r.soportes };
+    return { guardado: true, n: r.lista.length, recuperados: r.recuperados, renumerados: r.renumerados, soportes: r.soportes, ya: o.parcial ? ya : undefined };   // ya: solo para epiPagosDe_
   } finally { lock.releaseLock(); }
 }
 
