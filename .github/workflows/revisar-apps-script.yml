@@ -12,6 +12,8 @@ on:
       - ".github/entrar-sin-cupo.js"
       - ".clasp.json"
       - ".github/red-salidas.js"
+      - ".github/aviso-resena.js"
+      - ".github/textos-documentos.js"
       - ".github/permisos-equipo.js"
       - ".github/lecturas-equipo.js"
       - ".github/un-comprobante.js"
@@ -88,6 +90,12 @@ jobs:
       # 16-nov-2026 (Narama 623, 15-nov): una salida nunca se queda sin limpieza en silencio.
       - name: Red de salidas (con dobles)
         run: node .github/red-salidas.js apps-script
+
+      - name: Una reseña nueva se lee de Hospitable (con dobles)
+        run: node .github/aviso-resena.js .
+
+      - name: Las direcciones que se guardan son las que se pueden abrir
+        run: node .github/textos-documentos.js .
 
       - name: La lista del equipo se guarda según el papel de la sesión (con dobles)
         run: node .github/permisos-equipo.js .
