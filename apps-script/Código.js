@@ -207,7 +207,7 @@ function notify(p) {
     try {
       var arm = emailShellFromText_(subject, textBody);
       htmlBody = arm.html; textBody = arm.text;
-    } catch (eS) { htmlBody = String(textBody || "").replace(/\n/g, "<br>"); }
+    } catch (eS) { htmlBody = emailEsc_(textBody).replace(/\n/g, "<br>"); }
   }
 
   var sent = 0;
@@ -681,7 +681,7 @@ function saveReport__base(rep) {
   var sheet = ss.getSheetByName("Reportes");
   if (!sheet) sheet = ss.insertSheet("Reportes");
   if (sheet.getLastRow() === 0) sheet.appendRow(COLS);
-
+  rep = epiConEnlaces_(rep);   // solo direcciones que se pueden abrir (enlaces.js)
   var fotosBlob = {};
   camposDeFoto_(rep).forEach(function (k) {
     var v = sinFotoCompleta_(rep[k]);
@@ -835,6 +835,7 @@ function saveConfigPlano_(key, value, opts) {
     if (typeof value === "string") { try { value = JSON.parse(value); } catch (e) { } }
     if (!Array.isArray(value))
       throw new Error("Guardado bloqueado: «" + key + "» debe ser una lista. No se tocó la hoja.");
+    value = epiConEnlaces_(value);   // enlaces.js
   }
   var val  = (typeof value === "object") ? JSON.stringify(value) : String(value);
   var data = sheet.getDataRange().getValues();
@@ -1364,7 +1365,8 @@ function rvWriteSheet_(list) {
 }
 
 /* Mezcla lo nuevo con lo que ya hay en la hoja, por ID. */
-function rvUpsertSheet_(nuevas) {
+function rvUpsertSheet_(nuevas) { return rvConCandado_(function () { return rvUpsertSheet__base(nuevas); }); }   // leer y reescribir la hoja, uno a la vez (avisoresena.js)
+function rvUpsertSheet__base(nuevas) {
   var prev = rvReadSheet_(true);
   var byId = {}, orden = [];
   prev.forEach(function (r) { if (!byId[r.id]) orden.push(r.id); byId[r.id] = r; });
@@ -1384,7 +1386,7 @@ function rvUpsertSheet_(nuevas) {
 
 /* Guarda la lista que manda el app (cargas manuales y ediciones). Conserva las
    filas sin nota de limpieza, que el app no ve y por tanto no puede reenviar. */
-function saveReviews_(){ try { return saveReviews___base.apply(this, arguments); } finally { cacheBump_(); } }
+function saveReviews_(list){ try { return rvConCandado_(function () { return saveReviews___base(list); }); } finally { cacheBump_(); } }
 function saveReviews___base(list) {
   list = Array.isArray(list) ? list : [];
   var byId = {};
@@ -1963,27 +1965,18 @@ function diagnosticoReviews() {
      Tipos = Reviews  (puedes marcar también Reservations si lo quieres)
    Luego pulsa «Test»: manda tu última review y queda guardada al instante.
    Con «Send historic webhooks» (los 3 puntitos) te reenvía el histórico.
+   El aviso solo dice qué review mirar: lo que se guarda se lee de Hospitable (avisoresena.js).
    ═══════════════════════════════════════════════════════════════════════════ */
 function webhookHospitable_(p) {
   try {
     var accion = String(p.action || "");
-    if (accion.indexOf("review") !== 0) return out({ ok: true, ignored: accion });
-
-    var rv = p.data || p.review || p;
-    var token = HOSPITABLE_TOKEN || PropertiesService.getScriptProperties().getProperty("HOSPITABLE_TOKEN") || "";
-    var names = {};
-    try { names = rvProperties_(token).names; } catch (e) {}
-
-    var norm = rvFromReview_(rv, names, rv.reservation || (p.data && p.data.reservation) || null);
-    if (!norm) { console.log("webhook review sin ID reconocible: " + JSON.stringify(rv).slice(0, 1500)); return out({ ok: true, skipped: "sin ID" }); }
-
-    var up = rvUpsertSheet_([norm]);
-    saveConfig("reviews_sync", new Date().toISOString());
-    console.log("webhook " + accion + " guardada: " + norm.id + " · limpieza " + norm.ratingLimpieza);
-    return out({ ok: true, saved: norm.id, total: up.total });
+    if (accion.indexOf("review") !== 0) return out({ ok: true, ignored: accion.slice(0, 60) });
+    var r = rvAvisoLeer_(p);
+    console.log("webhook review: " + r.como);
+    return out({ ok: true, saved: r.guardadas > 0 });
   } catch (err) {
     console.error("webhookHospitable_: " + err);
-    return out({ ok: true, error: String(err) }); /* 200 siempre, para que no reintente en bucle */
+    return out({ ok: true, saved: false }); /* 200 siempre, para que no reintente en bucle */
   }
 }
 
