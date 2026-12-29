@@ -70,24 +70,37 @@ function epiRevisarPagos_(lista, ya, vistos, equipo, props) {
   }), marcados: marcados };
 }
 
-/* ─── Borrar un reporte ─── */
+/* ─── Borrar un reporte ───
+   Con el candado del script, el mismo de guardar (deleteReport__base, Código.js): la fila se busca y se marca en un solo turno.
+   Si la hoja está ocupada no se borra, y se dice. */
 function epiBorrarReporte_(p, ses) {
-  var L = epiLector_(p, ses, epiVendors_()), sh = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Reportes"), n = sh ? sh.getLastRow() - 1 : 0, id = String(p.id == null ? "" : p.id);
-  if (n < 1 || !id) return { deleted: false };
-  var i = sh.getRange(2, 1, n, 1).getValues().findIndex(function (f) { return String(f[0]) === id; }); if (i < 0) return { deleted: false };
-  var f = sh.getRange(i + 2, 1, 1, 11).getValues()[0], correo = epiCorreo_(f[5]), dia = function (t) { return Utilities.formatDate(new Date(t), "GMT-6", "yyyy-MM-dd"); };
-  if (epiBorrado_(f[4])) return { deleted: true, ya: true };
-  if (L.nivel < 3) {
-    var suyo = !!correo && L.propias.some(function (v) { return [v.email, v.notifEmail].concat(v.prevEmails || []).some(function (e) { return e && epiCorreo_(e) === correo; }); });
-    var creado = Number(f[1]) || (f[1] instanceof Date ? f[1].getTime() : 0), pagado = f[9] === true || /^(true|verdadero|1|s[ií])$/i.test(String(f[9]));
-    var no = !suyo ? "Solo puedes borrar un reporte tuyo." : pagado ? "Ese reporte ya está pagado: lo borra un administrador." : !creado || dia(creado) !== dia(Date.now()) ? "Ese reporte ya no es de hoy: lo borra un administrador." : "";
-    if (no) { bitLog_("reportes", "No se borró el reporte " + id + ": " + no, (ses && ses.email) || "equipo"); throw new Error(no); }
-  }
+  var L = epiLector_(p, ses, epiVendors_()), id = String(p.id == null ? "" : p.id), quien = (ses && ses.email) || "robot", no = "";
+  if (!id) return { deleted: false };
+  var r;
+  try {
+    r = deleteReport(id, function (sh, fila) {
+      var f = sh.getRange(fila, 1, 1, 11).getValues()[0], correo = epiCorreo_(f[5]), dia = function (t) { return Utilities.formatDate(new Date(t), "GMT-6", "yyyy-MM-dd"); };
+      if (epiBorrado_(f[4])) return { deleted: true, ya: true };
+      if (L.nivel < 3) {
+        var suyo = epiEsSuyo_(L, correo);
+        var creado = Number(f[1]) || (f[1] instanceof Date ? f[1].getTime() : 0), pagado = f[9] === true || /^(true|verdadero|1|s[ií])$/i.test(String(f[9]));
+        no = !suyo ? "Solo puedes borrar un reporte tuyo." : pagado ? "Ese reporte ya está pagado: lo borra un administrador." : !creado || dia(creado) !== dia(Date.now()) ? "Ese reporte ya no es de hoy: lo borra un administrador." : "";
+        if (no) throw new Error(no);
+      }
+      return epiMarcarBorrado_(sh, fila, quien);
+    });
+  } catch (e) { if (no) bitLog_("reportes", "No se borró el reporte " + id + ": " + no, (ses && ses.email) || "equipo"); throw e; }
+  if (r.deleted && !r.ya) bitLog_("reportes", "Reporte " + id + " borrado. La fila queda en la hoja.", quien);
+  return r;
+}
+/* Marca la fila: su categoría pasa a «Borrado» y la columna 28 guarda quién, cuándo y qué categoría tenía. Con el candado puesto. */
+function epiMarcarBorrado_(sh, fila, por) {
+  var categoria = sh.getRange(fila, 5).getValue();
+  if (epiBorrado_(categoria)) return { deleted: true, ya: true };
   if (sh.getMaxColumns() < EPI_BORRADO_COL_) sh.insertColumnsAfter(sh.getMaxColumns(), EPI_BORRADO_COL_ - sh.getMaxColumns());
   if (!String(sh.getRange(1, EPI_BORRADO_COL_).getValue() || "")) sh.getRange(1, EPI_BORRADO_COL_).setValue("borrado");
-  sh.getRange(i + 2, EPI_BORRADO_COL_).setValue(JSON.stringify({ por: (ses && ses.email) || "robot", en: new Date().toISOString(), categoria: f[4] }));
-  sh.getRange(i + 2, 5).setValue(EPI_BORRADO_);
+  sh.getRange(fila, EPI_BORRADO_COL_).setValue(JSON.stringify({ por: por, en: new Date().toISOString(), categoria: categoria }));
+  sh.getRange(fila, 5).setValue(EPI_BORRADO_);
   cacheBump_();
-  bitLog_("reportes", "Reporte " + id + " borrado. La fila queda en la hoja.", (ses && ses.email) || "robot");
   return { deleted: true };
 }

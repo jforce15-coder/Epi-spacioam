@@ -34,15 +34,20 @@ function epiCuentaEnvios_(p, ses) {
      la calidad la pone quien supervisa y la respuesta a una corrección, la persona del reporte.
    · uno nuevo que llega sin sesión entra igual, y queda marcado así hasta que un administrador lo confirme.
    · nadie guarda uno «Borrado»: para eso está deleteReport.
-   Nada se rechaza por eso: el reporte siempre queda, y la respuesta dice con qué monto (quedo). */
+   Nada se rechaza por eso: el reporte siempre queda, y la respuesta dice con qué monto (quedo).
+   Su seguimiento (estado del daño, urgencia, notas…) va aparte, en su propia columna, y cada papel cambia lo suyo:
+   seguimiento.js. Si el seguimiento no quedó, la respuesta lo dice y el reporte se queda.
+   Todo va en un solo turno del candado del script: el reporte, lo pedido y el seguimiento. */
 var EPI_PEDIDO_COL_ = 29, EPI_QA_ = ["qaStatus", "qaComentario", "qaFecha", "qaRespuesta", "qaRespuestaFecha"], EPI_CON_FOTOS_ = ["fotoAntes", "fotoDespues", "factura", "danios", "inventario"];
 function epiGuardarReporte_(p, ses) {
   var r = p.data; if (typeof r === "string") r = JSON.parse(r);
   if (!r || typeof r !== "object" || Array.isArray(r)) throw new Error("No llegó el reporte.");
   r = Object.assign({}, r); var limpio = epiIdReporte_(r.id);
-  var equipo = epiVendors_(), L = epiLector_(p, ses, equipo), lock = LockService.getScriptLock(), mio = false, pone = null, quita = false, sigue = null, o;
+  var equipo = epiVendors_(), L = epiLector_(p, ses, equipo), lock = LockService.getScriptLock(), mio = false, tengo = false, pone = null, quita = false, sigue = null, o;
+  /* El seguimiento: solo si llega alguna de sus llaves. Uno resuelto no lo regresa una pantalla que no lo veía así (segRegresa_). */
+  var regresa = false, seg = SEG_LLAVES_.some(function (k) { return r[k] !== undefined; }) ? function (antes, v) { regresa = !!r._segDe && L.nivel >= 2 && segRegresa_(antes, r); return segCambios_(antes, r, v, L); } : null;
   if (epiBorrado_(r.categoria)) return { saved: false, motivo: "Un reporte no se borra al guardarlo. Usa «Eliminar»." };
-  try { mio = !lock.hasLock() && lock.tryLock(20000); } catch (e) {}   // si no hay turno se guarda igual: peor es perderlo
+  try { tengo = lock.hasLock(); mio = !tengo && lock.tryLock(20000); } catch (e) {}   // si no hay turno se guarda igual: peor es perderlo
   try {
     var sh = epiHojaReportes_(); if (String(r.id) !== String(limpio) && !(r.id && epiFilaReporte_(sh, r.id))) r.id = limpio;   // uno guardado de antes conserva su número
     var f = epiFilaReporte_(sh, r.id), v = f && rowToReport_(sh.getRange(f, 1, 1, COLS.length).getValues()[0], Session.getScriptTimeZone());
@@ -57,15 +62,18 @@ function epiGuardarReporte_(p, ses) {
       if (ya && !ya.visto && !quita) { sigue = ya; if (otro) o = Object.assign({}, o, { total: v.total }); }   // pagar no pone ni confirma un monto pendiente
     } else if (v) { var c = epiSoloCompleta_(v, r, L, equipo, sh, f); o = c.rep; pone = c.pedido; }
     else { var n = epiReporteNuevo_(r, equipo); o = n.rep; pone = n.pedido; if (!ses) pone = Object.assign({ pidio: 0, tarifa: 0 }, pone, { sin: true }); }
-    var res = saveReport(o);
+    var res = saveReport(o, seg, tengo || mio);   // con el turno ya tomado, saveReport__base no lo pide otra vez
     if (pone || quita) epiPedido_(sh, r.id, quita ? { visto: true } : Object.assign(pone, { por: (ses && ses.email) || "sin sesión", en: new Date().toISOString() }));
     if (res && res.action === "created") epiContarEnvio_("reporte", p, ses);
     var igual = res && res.action === "created" && ses && epiIgualA_(sh, o);
     res.quedo = { id: o.id, total: o.total == null ? "" : o.total, paid: epiSi_(o.paid), confirmado: quita };
     if (pone || sigue) { var m = pone || sigue; res.quedo.montoPedido = { pidio: nq_(m.pidio), tarifa: nq_(m.tarifa), sinSesion: !!m.sin }; }
     if (igual) { res.quedo.igual = true; bitLog_("reportes", "El reporte " + o.id + " es igual a otro: misma persona, propiedad, fecha y categoría (" + igual + ").", epiCorreo_(ses.email)); }
-    return res;
-  } finally { if (mio) lock.releaseLock(); }
+    if (res.seguimiento === "ocupado" && (L.nivel >= 3 || res.action === "updated")) throw new Error("El reporte quedó guardado, pero su seguimiento no. Se intenta otra vez.");
+    if (res.seguimiento && res.seguimiento !== "ocupado") res.aviso = "El reporte quedó guardado. Su seguimiento (estado y notas) no: " + res.seguimiento;
+    else if (regresa) res.aviso = "El reporte quedó guardado. Otra persona ya había marcado este daño como resuelto, así que sigue resuelto. Recarga para verlo.";
+    delete res.seguimiento; return res;
+  } finally { if (mio) { try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); } } }   // lo escrito llega a la hoja antes de darle el turno a otro
 }
 /* El número de un reporte: letras, números y guiones, hasta 40. Uno distinto se cambia siempre por el mismo, para que repetir el
    envío no lo duplique ni lo pierda. */
@@ -88,17 +96,10 @@ function epiHojaReportes_() {
   if (sh.getLastRow() === 0) sh.appendRow(COLS);
   return sh;
 }
-function epiFilaReporte_(sh, id) {
-  var n = sh.getLastRow() - 1; if (n < 1) return 0;
-  var i = sh.getRange(2, 1, n, 1).getValues().findIndex(function (f) { return String(f[0]) === String(id); }); return i < 0 ? 0 : i + 2;
-}
+/* epiFilaReporte_ (la fila de un reporte, por su número) y epiEsSuyo_ (¿ese correo es de quien pide?): seguimiento.js. */
 /* ¿Mismo número y otro trabajo? Solo si nada coincide: un administrador pudo corregir la persona o la propiedad. */
 function epiEsOtro_(v, r) {
   return ["categoria", "propiedad", "reportadoPor"].every(function (k) { return String(r[k] || "") && String(v[k] || "").toLowerCase() !== String(r[k]).toLowerCase(); });
-}
-function epiEsSuyo_(L, correo) {
-  correo = epiCorreo_(correo);
-  return !!correo && L.propias.some(function (v) { return [v.email, v.notifEmail].concat(v.prevEmails || []).some(function (e) { return e && epiCorreo_(e) === correo; }); });
 }
 /* La tarifa de ese trabajo (limpiezas y supervisión): en una limpieza manda la de la propiedad; si no, la de la persona. 0 si no hay. */
 function epiTarifaDe_(r, equipo, props) {

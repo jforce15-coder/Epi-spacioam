@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - "apps-script/**"
+      - "app.jsx"   # seguimiento-reporte.js corre el guardado de la pantalla contra el Apps Script
       - ".github/entrar-sin-cupo.js"
       - ".clasp.json"
       - ".github/red-salidas.js"
@@ -22,6 +23,8 @@ on:
       - ".github/un-comprobante.js"
       - ".github/reportes-equipo.js"
       - ".github/cola-reportes.js"
+      - ".github/seguimiento-reporte.js"
+      - ".github/mant-oferta.js"
       - ".github/adelantos-una-vez.js"
       - ".github/workflows/revisar-apps-script.yml"
 
@@ -124,5 +127,11 @@ jobs:
 
       - name: Un trabajo va en un solo comprobante (con dobles)
         run: node .github/un-comprobante.js .
+
+      - name: El seguimiento de un reporte se guarda y cada papel ve y cambia lo suyo (con dobles)
+        run: node .github/seguimiento-reporte.js .
+
+      - name: Mantenimiento en día de salida y oferta con reloj (con dobles)
+        run: node .github/mant-oferta.js .
       - name: Un arreglo de una sola vez ya corrido solo mira su marca y nunca escribe (con dobles)
         run: node .github/adelantos-una-vez.js .

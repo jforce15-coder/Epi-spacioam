@@ -50,8 +50,7 @@ function epiNuevos_(llega, viva, max) {
   var hay = {}; viva.forEach(function (x) { if (x) hay[String(x.id)] = 1; });
   return llega.filter(function (x) { var k = String(x.id); if (hay[k]) return false; hay[k] = 1; return true; }).slice(0, max);
 }
-function epiTexto_(x, n) { return String(x == null ? "" : x).slice(0, n); }
-function epiDia_(x) { x = epiTexto_(x, 10); return /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : ""; }
+/* epiTexto_ (texto corto) y epiDia_ (un día aaaa-mm-dd o nada): seguimiento.js. */
 
 function epiAusenciasMias_(llega, viva, yo) {
   var pone = epiNuevos_(llega.filter(function (a) { return yo.soy(a.vendorEmail) && epiDia_(a.fecha); }), viva, 5).map(function (a) {

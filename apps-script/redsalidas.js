@@ -105,11 +105,19 @@ function redCerrojoReemplazo_(existentes, conservar, nuevas, hoy) {
 
 /* ── Capa 3 · red de salidas ── */
 
+/* Con el mantenimiento en día de salida encendido (mantEncendido_, mantoferta.js), un mantenimiento no cuenta como la limpieza
+   de ese día. Apagado, todo se cuenta y se avisa igual que siempre. */
+var RED_MANT_ = null;   // una lectura por ejecución
+function redEsMant_(s) {
+  if (!/^mantenimiento/i.test(String((s && s.tipo) || "").trim())) return false;
+  if (RED_MANT_ === null) RED_MANT_ = typeof mantEncendido_ === "function" && mantEncendido_();
+  return RED_MANT_;
+}
 /* ¿Esta fila deja la salida cubierta? Confirmada (o notificada) y con persona; lo que puso una persona cuenta, y una
    cancelación de una persona es una decisión. Una tentativa sin confirmar, una fila sin persona o una baja del
    sistema no cubren. */
 function redCubre_(s) {
-  if (!s) return false;
+  if (!s || redEsMant_(s)) return false;
   if (String(s.estado || "") === "cancelada") return s.canceladaPor !== "sistema";
   if (!String(s.vendorEmail || s.vendorId || "").trim()) return false;
   if (s.origen === "manual" || s.origen === "hub" || s.origen === "visita") return true;
@@ -146,6 +154,7 @@ function redSalidas_(fecha, o) {
     schedules.forEach(function (s) {
       if (!s || String(s.fecha || "").slice(0, 10) !== fecha) return;
       var k = nk_(s.propiedad);
+      if (redEsMant_(s)) return;
       if (redCubre_(s)) cubre[k] = 1;
       else if (String(s.estado || "") !== "cancelada" && String(s.vendorEmail || "").trim()) tent[k] = s;
     });

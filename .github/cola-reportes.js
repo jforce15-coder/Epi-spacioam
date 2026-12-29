@@ -17,7 +17,7 @@ function telefono(o = {}) {
     epiSinSesion: () => !w.sesion, SubidaAdelantada: { aplicar: x => x }, camposDeFoto: () => ['fotosTv'],
     processMedia: async r => { const s = JSON.stringify(r), x = JSON.parse(w.fotos === false ? s : s.replace(/data:image[^"]*/g, 'https://drive/x')); x._upFail = w.fotos === false && /data:/.test(s) ? 1 : 0; return x; },
     apiCall: async (a, p) => { w.pidio.push(a); if (w.alPedir) await w.alPedir(a, p); if (!w.red) throw new Error('sin señal'); if (w.dice) return w.dice(p); w.hoja[p.data.id] = copia(p.data); return { saved: true }; } });
-  vm.runInContext(trozo(t.includes('\nfunction stripBase64(') ? 'function stripBase64(' : 'async function saveReportFull(', 'async function deleteReportById'), cx);
+  vm.runInContext(trozo(t.includes('\nvar SEG_LLAVES') ? 'var SEG_LLAVES' : t.includes('\nfunction stripBase64(') ? 'function stripBase64(' : 'async function saveReportFull(', 'async function deleteReportById'), cx);   // con el seguimiento por llave, que va justo antes
   vm.runInContext(trozo('var RETRY_KEY', '/* ─── Error Boundary'), cx);
   w.cola = () => JSON.parse(w.mem.sam_retry_q || '[]'); w.va = (f, forzar) => cx.rq_process(f, forzar); return w;
 }
