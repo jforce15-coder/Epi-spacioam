@@ -2848,17 +2848,19 @@ function mailKey_(x) { return String(x == null ? "" : x).replace(/\s+/g, "").toL
 function trabajoCancelado_(s) { return !!s && String(s.estado || "") === "cancelada"; }
 
 /* ─── Un correo por técnico con su ruta del día. Lo cancelado no va en el correo ni cambia de estado al mandarlo; a quien
-   solo le quedan trabajos cancelados ese día no le sale ruta. */
+   solo le quedan trabajos cancelados ese día no le sale ruta. Un trabajo sin persona asignada, o de una ficha inactiva,
+   no se le manda a nadie: queda como estaba y anotado en la Bitácora. Solo se confirman las filas de quien la recibió. */
 function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
   var filtro = null;
   if (soloEmails && soloEmails.length) {
     filtro = {};
     soloEmails.forEach(function (e) { filtro[mailKey_(e)] = 1; });
   }
-  var porTec = {};
+  var porTec = {}, sinPersona = [];
   asignaciones.forEach(function (s) {
     if (String(s.fecha).slice(0, 10) !== fecha || trabajoCancelado_(s)) return;
     var k = mailKey_(s.vendorEmail);
+    if (!k) { sinPersona.push(s.propiedad); return; }
     if (filtro && !filtro[k]) return;
     if (!porTec[k]) porTec[k] = [];
     porTec[k].push(s);
@@ -2868,17 +2870,20 @@ function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
   /* El código que sirve ese día, con la misma cuenta que la app (codigovigente.js). */
   var codigos = codigosGuardados_();
   function codigoDe(s) { return codigos ? codigoVigente_(codigos, s.propiedad, fecha, s.codigoAcceso) : ""; }
-  var n = 0;
+  /* Un envío dirigido (soloEmails) no habla del resto del día: eso lo anota el envío a todo el equipo. */
+  if (sinPersona.length && !filtro) {
+    try { bitLog_("programacion", "Ruta de " + fecha + ": " + sinPersona.length + " trabajo(s) sin asignar, no se le mandaron a nadie: " + sinPersona.join(", "), "aviso"); } catch (eS) {}
+  }
+  var n = 0, avisados = [];
   Object.keys(porTec).forEach(function (em) {
-    var v = null;
-    for (var i = 0; i < vendors.length; i++) {
-      var vi = vendors[i]; if (!vi) continue;
-      if (mailKey_(vi.email) === em || mailKey_(vi.notifEmail) === em) { v = vi; break; }
-    }
+    var fichas = vendors.filter(function (vi) { return vi && (mailKey_(vi.email) === em || mailKey_(vi.notifEmail) === em); });
+    /* Manda la ficha dueña del correo; la que solo lo usa para avisos cuenta si nadie más lo tiene como suyo. */
+    var suyas = fichas.filter(function (vi) { return mailKey_(vi.email) === em; });
+    var v = (suyas.length ? suyas : fichas).filter(function (vi) { return vi.active !== false; })[0] || null;
     /* Sin ficha no hay a quién escribirle, pero el turno igual existe: queda en la
        bitácora para que el administrador lo vea, en vez de desaparecer. */
     if (!v) {
-      try { bitLog_("programacion", "Ruta de " + fecha + " sin enviar: no hay técnico con el correo " + em + " (" + porTec[em].length + " parada(s))", "aviso"); } catch (eB) {}
+      try { bitLog_("programacion", "Ruta de " + fecha + " sin enviar: " + (fichas.length ? "está inactiva la ficha con el correo " : "no hay técnico con el correo ") + em + " (" + porTec[em].length + " parada(s))", "aviso"); } catch (eB) {}
       return;
     }
     var lista = porTec[em].sort(function (a, b) { return (a.orden || 0) - (b.orden || 0); });
@@ -2913,11 +2918,10 @@ function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
         lista.map(function (s) { return s.propiedad; }).join(", "),
         [v.primerNombre, v.primerApellido].filter(Boolean).join(" ") || v.name || em, { tipo: tipo });
     } catch (eL) { }
-    n++;
+    avisados.push(em); n++;
   });
   /* Marcar como notificadas SOLO las filas de quienes recibieron el correo: con
      avisos de distinta anticipación, el resto del día sigue siendo replanificable. */
-  var avisados = Object.keys(porTec);
   if (avisados.length) {
     try {
       var hoyIso = Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd");

@@ -65,4 +65,22 @@ const m = malos.filter(Boolean); ok(!m.length, n + ' mezclas dan lo mismo que la
 /* 4. Si los códigos no se pueden leer, el correo sale sin código y queda en la bitácora */
 for (const [que, roto] of [['la hoja falla', new Error('hoja')], ['el dato está cortado', '{"2026-12-28":{"z0']]) ok(correo(roto, '2027-01-04', VIEJO) === '' && w.bit.some(b => /^error: No pude leer los códigos/.test(b)), que + ': sin código viejo y anotado en la bitácora');
 
+/* 5. A quién le sale: un trabajo sin persona, uno cancelado o el de una ficha inactiva no manda correo ni cambia su fila.
+   Los tres correos de ruta; al lado va siempre el trabajo de otra persona, que sí sale y queda confirmado. */
+const FICHAS = [{ id: 'v9', email: 'sinaviso@prueba.test', notifEmail: '', name: 'Sin aviso', active: true }, { id: 'v8', email: 'baja@prueba.test', name: 'Baja', active: false }, { id: 'v7', email: 'otra@prueba.test', notifEmail: 'baja@prueba.test', name: 'Otra', active: true }, TEC];
+function envio(filaRara, tipo) {
+  const filas = [Object.assign({ id: 'raro', fecha: '2027-01-04', propiedad: 'Casa Rara', tipo: 'Limpieza', habitaciones: 1, estado: 'tentativa', codigoAcceso: '' }, filaRara), { id: 'bien', fecha: '2027-01-04', propiedad: A, vendorEmail: TEC.email, tipo: 'Limpieza', habitaciones: 1, estado: 'tentativa' }];
+  const sale = [], bit = []; let hoja = filas;
+  Object.assign(w.cx, { getConfig: () => JSON.parse(JSON.stringify({ codigos: {}, schedules: filas })), schedGuardar_: l => { hoja = l; }, bitLog_: (t, d) => { bit.push(d); }, notify: p => { sale.push(p); } });
+  const cuantos = w.cx.notificarDia_(filas, FICHAS, '2027-01-04', tipo), de = id => JSON.stringify(hoja.find(x => x.id === id));
+  return { solo: cuantos === 1 && sale.length === 1 && sale[0].to[0] === TEC.email && !/Casa Rara/.test(JSON.stringify(sale)), igual: de('raro') === JSON.stringify(filas[0]), bien: JSON.parse(de('bien')).estado === 'confirmada', bit: bit.join(' | ') };
+}
+for (const [que, rara, nota] of [
+  ['sin persona asignada', [{ vendorEmail: '' }, { vendorEmail: '  ' }, {}], /sin asignar.*Casa Rara/],
+  ['cancelado', [{ vendorEmail: TEC.email, estado: 'cancelada', canceladaPor: 'administrador' }, { vendorEmail: 'sinaviso@prueba.test', estado: 'cancelada', notificadoEn: '2027-01-01' }], null],
+  ['de una ficha inactiva', [{ vendorEmail: 'baja@prueba.test' }], /inactiva/]]) {
+  const mal = []; for (const tipo of ['programacion', 'programacionAnticipada', 'programacionCambio']) for (const x of rara) { const r = envio(x, tipo); if (!r.solo || !r.igual || !r.bien || (nota && !nota.test(r.bit))) mal.push(tipo + ' ' + JSON.stringify(r)); }
+  ok(!mal.length, 'un trabajo ' + que + ' no manda correo ni cambia su fila' + (nota ? ', y queda en la Bitácora' : '') + (mal.length ? ' → ' + mal[0] : ''));
+}
+
 console.log(bien + ' bien'); process.exitCode = fallo;
