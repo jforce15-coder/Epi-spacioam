@@ -9,10 +9,14 @@ on:
     paths:
       - "index.html"
       - "app.jsx"
+      - "sched-engine.js"
       - ".github/carga-perezosa.js"
       - "apps-script/**"
       - ".github/instante.js"
+      - ".github/codigo-vigente.js"
+      - ".github/textos-documentos.js"
       - ".github/docs-adelanto.js"
+      - ".github/ruta-canceladas.js"
       - ".github/correo-cuenta.js"
       - ".github/permisos-equipo.js"
       - ".github/lecturas-equipo.js"
@@ -45,8 +49,17 @@ jobs:
       - name: Epi arranca sin gráficas, imagen ni PDF
         run: node .github/carga-perezosa.js .
 
+      - name: Los documentos muestran cada texto tal como se escribió
+        run: node .github/textos-documentos.js .
+
+      - name: El correo de la ruta lleva el mismo código que la app (con dobles)
+        run: node .github/codigo-vigente.js .
+
       - name: Fotos adelantadas y ruta de la última vez
         run: node .github/instante.js .
+
+      - name: La ruta por correo no lleva trabajos cancelados ni los revive (con dobles)
+        run: node .github/ruta-canceladas.js .
 
       - name: El correo cambia solo cuando el login lo acepta
         run: node .github/correo-cuenta.js .

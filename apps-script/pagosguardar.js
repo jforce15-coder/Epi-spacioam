@@ -152,6 +152,7 @@ function pggUnir_(entrantes, guardados, o) {
 function pggGuardar_(lista, o) {
   o = o || {};
   if (!Array.isArray(lista)) throw new Error('Guardado bloqueado: el historial de pagos debe ser una lista. No se tocó la hoja.');
+  lista = epiConEnlaces_(lista);   // el soporte, solo con una dirección que se puede abrir (enlaces.js)
   var lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {

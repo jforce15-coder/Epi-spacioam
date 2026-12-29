@@ -11,7 +11,7 @@ const LARGA = ['id', 'name', 'primerNombre', 'primerApellido', 'empresa', 'tipo'
 const ANOTA = 'campoDeMas';   // un campo que la lista de lecturas.js no conoce: no debe salir
 const equipo = () => EQUIPO().map(v => Object.assign(v, { notifEmail: 'avisos.' + v.email, prevEmails: v.prevEmails || ['antes.' + v.email], phone: v.phone || '9', planilla: true, salarioBase: 100, nota: 'n', [ANOTA]: 'x' }));
 const pago = (id, quien, mas) => Object.assign({ id, folio: 'F-' + id, tipo: 'lote', fecha: '2026-12-01', totalBruto: 30 * quien.length, totalDescuento: 0, totalNeto: 30 * quien.length, tecnicos: quien.map(q => ({ vendorEmail: q + '@prueba.test', vendorName: q, subtotal: 30, adelanto: 0, neto: 30 })) }, mas);
-const adv = (id, q) => ({ id, vendorEmail: q + '@prueba.test', vendorName: q, monto: 50, cuotas: 2, status: 'activo', pausas: [], firma: 'f', dpiNumber: 'd', contractText: 'c' });
+const adv = (id, q) => ({ id, vendorEmail: q + '@prueba.test', vendorName: q, monto: 50, cuotas: 2, status: 'activo', pausas: [], firma: 'https://a.test/f', dpiNumber: 'd', contractText: 'c' });
 const datos = () => [
   ['vendors', JSON.stringify(equipo().slice(0, 3))], ['vendors_2', JSON.stringify(equipo().slice(3))], ['vendors_n', '2'], ['company', '{}'], ['props', '[]'], ['hubTareas', '[]'],
   ['pagos', JSON.stringify([pago('p1', ['ana', 'eva']), pago('p2', ['ext'])])], ['pagos_2', JSON.stringify([pago('p3', ['eva'], { tipo: 'nomina', nomina: { a: 1 }, nomKey: 'k-eva' }), pago('p4', ['segundo'], { tipo: 'nomina', nomina: { a: 1 }, nomKey: 'k-seg' })])], ['pagos_n', '2'],
@@ -36,7 +36,7 @@ for (const q of Object.keys(SOBRE)) for (const slim of [undefined, 1]) prueba(q 
   const p = pagosDe(c).map(x => x.id + ':' + x.tecnicos.length + ':' + x.totalNeto).join();
   ok(p === { ana: 'p1:1:30', ext: 'p2:1:30', eva: 'p1:1:30,p3:1:30', segundo: 'p1:2:60,p2:1:30,p4:1:30' }[q] || (!p && !PROPIA[q]), quien + ': sus comprobantes (' + (p || 'ninguno') + ')');
   const a = c.adelantos || [];
-  ok(q === 'ana' ? con(a, 'a1') && a[0].firma === 'f' : q === 'eva' ? con(a, 'a2') : q === 'segundo' ? con(a, 'a1,a2') && a.every(x => x.monto === 50 && !x.firma && !x.dpiNumber && !x.contractText) : !a.length, quien + ': adelantos');
+  ok(q === 'ana' ? con(a, 'a1') && a[0].firma === 'https://a.test/f' : q === 'eva' ? con(a, 'a2') : q === 'segundo' ? con(a, 'a1,a2') && a.every(x => x.monto === 50 && !x.firma && !x.dpiNumber && !x.contractText) : !a.length, quien + ': adelantos');
   ok(q === 'segundo' ? igual(Object.keys(c.regSol[0]).sort(), ['createdAt', 'estado', 'id', 'perfil']) : !('regSol' in c), quien + ': solicitudes');
 });
 prueba('Hoy en el Hub', () => {
@@ -75,7 +75,7 @@ prueba('vendors de vuelta', () => {
   ok(r.ok && a.avisoDias === 3 && a.salarioBase === 100 && a.planilla === true && a.nota === 'n' && !w.lista().some(v => '_r' in v) && w.lista().every(v => v.nota === 'n'), 'el administrador principal con una lista recortada: queda su cambio y se conserva lo demás');
 });
 prueba('adelantos', () => {
-  let w = M(), r = guarda(w, 'ana', 'adelantos', [Object.assign(adv('a1', 'ana'), { firma: 'nueva' }), Object.assign(adv('a3', 'ana'), { status: 'pendiente', cobroSemanal: 25 }), Object.assign(adv('a4', 'eva'), { status: 'pendiente', cobroSemanal: 25 })]); ok(r.ok && con(val(w, 'adelantos'), 'a1,a2,a3') && igual(val(w, 'adelantos').slice(0, 2), [adv('a1', 'ana'), adv('a2', 'eva')]) && val(w, 'adelantos')[2].status === 'pendiente', 'adelantos, equipo: entra lo suyo y lo de los demás queda');
+  let w = M(), r = guarda(w, 'ana', 'adelantos', [Object.assign(adv('a1', 'ana'), { firma: 'https://a.test/nueva' }), Object.assign(adv('a3', 'ana'), { status: 'pendiente', cobroSemanal: 25 }), Object.assign(adv('a4', 'eva'), { status: 'pendiente', cobroSemanal: 25 })]); ok(r.ok && con(val(w, 'adelantos'), 'a1,a2,a3') && igual(val(w, 'adelantos').slice(0, 2), [adv('a1', 'ana'), adv('a2', 'eva')]) && val(w, 'adelantos')[2].status === 'pendiente', 'adelantos, equipo: entra lo suyo y lo de los demás queda');
   w = M(); r = guarda(w, 'segundo', 'adelantos', lee(w, 'segundo').adelantos.map(a => Object.assign(a, { monto: 1 })), { borrar: ['a1'] }); ok(r.ok && igual(val(w, 'adelantos'), [adv('a1', 'ana'), adv('a2', 'eva')]), 'adelantos, administrador secundario: guardar lo recibido no borra ni cambia nada');
   w = M(); r = guarda(w, '', 'adelantos', []); ok(!r.ok && val(w, 'adelantos').length === 2, 'adelantos: sin sesión no se guardan');
   w = M(); r = guarda(w, 'jefa', 'adelantos', [adv('a1', 'ana'), Object.assign(adv('a2', 'eva'), { monto: 70 })]); ok(r.ok && val(w, 'adelantos')[1].monto === 70, 'adelantos, administrador principal: igual que siempre');

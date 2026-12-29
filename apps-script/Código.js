@@ -209,7 +209,7 @@ function notify(p) {
     try {
       var arm = emailShellFromText_(subject, textBody);
       htmlBody = arm.html; textBody = arm.text;
-    } catch (eS) { htmlBody = String(textBody || "").replace(/\n/g, "<br>"); }
+    } catch (eS) { htmlBody = emailEsc_(textBody).replace(/\n/g, "<br>"); }
   }
 
   var sent = 0;
@@ -685,7 +685,7 @@ function saveReport__base(rep) {
   var sheet = ss.getSheetByName("Reportes");
   if (!sheet) sheet = ss.insertSheet("Reportes");
   if (sheet.getLastRow() === 0) sheet.appendRow(COLS);
-
+  rep = epiConEnlaces_(rep);   // solo direcciones que se pueden abrir (enlaces.js)
   var fotosBlob = {};
   camposDeFoto_(rep).forEach(function (k) {
     var v = sinFotoCompleta_(rep[k]);
@@ -828,6 +828,7 @@ function saveConfigPlano_(key, value, opts) {
     if (typeof value === "string") { try { value = JSON.parse(value); } catch (e) { } }
     if (!Array.isArray(value))
       throw new Error("Guardado bloqueado: «" + key + "» debe ser una lista. No se tocó la hoja.");
+    value = epiConEnlaces_(value);   // enlaces.js
   }
   var val  = (typeof value === "object") ? JSON.stringify(value) : String(value);
   var data = sheet.getDataRange().getValues();
@@ -1357,7 +1358,8 @@ function rvWriteSheet_(list) {
 }
 
 /* Mezcla lo nuevo con lo que ya hay en la hoja, por ID. */
-function rvUpsertSheet_(nuevas) {
+function rvUpsertSheet_(nuevas) { return rvConCandado_(function () { return rvUpsertSheet__base(nuevas); }); }   // leer y reescribir la hoja, uno a la vez (avisoresena.js)
+function rvUpsertSheet__base(nuevas) {
   var prev = rvReadSheet_(true);
   var byId = {}, orden = [];
   prev.forEach(function (r) { if (!byId[r.id]) orden.push(r.id); byId[r.id] = r; });
@@ -1377,7 +1379,7 @@ function rvUpsertSheet_(nuevas) {
 
 /* Guarda la lista que manda el app (cargas manuales y ediciones). Conserva las
    filas sin nota de limpieza, que el app no ve y por tanto no puede reenviar. */
-function saveReviews_(){ try { return saveReviews___base.apply(this, arguments); } finally { cacheBump_(); } }
+function saveReviews_(list){ try { return rvConCandado_(function () { return saveReviews___base(list); }); } finally { cacheBump_(); } }
 function saveReviews___base(list) {
   list = Array.isArray(list) ? list : [];
   var byId = {};
@@ -1956,27 +1958,18 @@ function diagnosticoReviews() {
      Tipos = Reviews  (puedes marcar también Reservations si lo quieres)
    Luego pulsa «Test»: manda tu última review y queda guardada al instante.
    Con «Send historic webhooks» (los 3 puntitos) te reenvía el histórico.
+   El aviso solo dice qué review mirar: lo que se guarda se lee de Hospitable (avisoresena.js).
    ═══════════════════════════════════════════════════════════════════════════ */
 function webhookHospitable_(p) {
   try {
     var accion = String(p.action || "");
-    if (accion.indexOf("review") !== 0) return out({ ok: true, ignored: accion });
-
-    var rv = p.data || p.review || p;
-    var token = HOSPITABLE_TOKEN || PropertiesService.getScriptProperties().getProperty("HOSPITABLE_TOKEN") || "";
-    var names = {};
-    try { names = rvProperties_(token).names; } catch (e) {}
-
-    var norm = rvFromReview_(rv, names, rv.reservation || (p.data && p.data.reservation) || null);
-    if (!norm) { console.log("webhook review sin ID reconocible: " + JSON.stringify(rv).slice(0, 1500)); return out({ ok: true, skipped: "sin ID" }); }
-
-    var up = rvUpsertSheet_([norm]);
-    saveConfig("reviews_sync", new Date().toISOString());
-    console.log("webhook " + accion + " guardada: " + norm.id + " · limpieza " + norm.ratingLimpieza);
-    return out({ ok: true, saved: norm.id, total: up.total });
+    if (accion.indexOf("review") !== 0) return out({ ok: true, ignored: accion.slice(0, 60) });
+    var r = rvAvisoLeer_(p);
+    console.log("webhook review: " + r.como);
+    return out({ ok: true, saved: r.guardadas > 0 });
   } catch (err) {
     console.error("webhookHospitable_: " + err);
-    return out({ ok: true, error: String(err) }); /* 200 siempre, para que no reintente en bucle */
+    return out({ ok: true, saved: false }); /* 200 siempre, para que no reintente en bucle */
   }
 }
 
@@ -2546,7 +2539,7 @@ function cronProgramar18(e) {
        la programación que ya existe (red de salidas, redsalidas.js). */
     var lectura = redLecturaDe_(sync, cfg);
     if (!lectura.ok && !lectura.usable) reservas = [];
-    var vendors   = Array.isArray(cfg.vendors)   ? cfg.vendors   : [];
+    var vendors   = epiListaDe_(cfg);   // el equipo completo, también si está partido en vendors_2…
     var props     = Array.isArray(cfg.props)     ? cfg.props     : [];
     var ausencias = Array.isArray(cfg.ausencias) ? cfg.ausencias : [];
     var existentes= Array.isArray(cfg.schedules) ? cfg.schedules : [];
@@ -2613,12 +2606,12 @@ function cronProgramar18(e) {
     var tresDias = SCHED.shift(hoy, 3);
     var anticipados = vendors.filter(function (v) {
       return v && v.active && parseInt(v.avisoDias, 10) === 3 && v.email;
-    }).map(function (v) { return String(v.email).toLowerCase(); });
+    }).map(function (v) { return mailKey_(v.email); });
     var enviados3 = 0;
     if (anticipados.length) {
       var pendientes3 = todas.filter(function (s) {
-        return String(s.fecha).slice(0, 10) === tresDias && !s.notificadoEn &&
-               anticipados.indexOf(String(s.vendorEmail || "").toLowerCase()) >= 0;
+        var v = String(s.fecha).slice(0, 10) === tresDias && !s.notificadoEn && fichaDe_(s, vendors);
+        return !!v && anticipados.indexOf(mailKey_(v.email)) >= 0;
       });
       if (pendientes3.length) enviados3 = notificarDia_(todas, vendors, tresDias, "programacionAnticipada", anticipados);
     }
@@ -2699,7 +2692,7 @@ function cancelarHuerfanas_(existentes, reservas, vendors, hoy) {
     var f = String(s0.fecha || "").slice(0, 10);
     if (f !== hoy && f !== manana) return false;
     if (s0.origen === "manual" || s0.origen === "visita") return false;
-    if (s0.estado === "cancelada") return false;
+    if (trabajoCancelado_(s0)) return false;
     if (SCHED.esProfunda(s0.tipo)) return false;
     var clave = (s0.cubreCheckout ? String(s0.cubreCheckout).slice(0, 10) : f) + "|" + nk_(s0.propiedad);
     return !salidas[clave];
@@ -2708,7 +2701,7 @@ function cancelarHuerfanas_(existentes, reservas, vendors, hoy) {
 
   var enVentana = lista.filter(function (s0) {
     var f = String(s0 && s0.fecha || "").slice(0, 10);
-    return (f === hoy || f === manana) && s0.estado !== "cancelada" && !SCHED.esProfunda(s0.tipo);
+    return (f === hoy || f === manana) && !trabajoCancelado_(s0) && !SCHED.esProfunda(s0.tipo);
   }).length;
 
   /* Cerrojo 3 — cancelación masiva: que se caiga más de la mitad apunta a un
@@ -2766,7 +2759,7 @@ function cronRevisar06(e) {
     syncReservas(21);
     var cfg = getConfig();
     var reservas  = Array.isArray(cfg.reservas)  ? cfg.reservas  : [];
-    var vendors   = Array.isArray(cfg.vendors)   ? cfg.vendors   : [];
+    var vendors   = epiListaDe_(cfg);   // el equipo completo, también si está partido en vendors_2…
     var props     = Array.isArray(cfg.props)     ? cfg.props     : [];
     var ausencias = Array.isArray(cfg.ausencias) ? cfg.ausencias : [];
     var existentes= Array.isArray(cfg.schedules) ? cfg.schedules : [];
@@ -2842,44 +2835,66 @@ function normProp_(s) {
    en silencio, que es la peor forma de fallar. */
 function mailKey_(x) { return String(x == null ? "" : x).replace(/\s+/g, "").toLowerCase(); }
 
-/* ─── Un correo por técnico con su ruta del día. */
+/* Un trabajo cancelado sigue en la programación para que se vea y se pueda deshacer, pero ya no es una parada. La misma
+   regla de la app (enviarRuta, app.jsx); quien necesite saberlo pregunta aquí. */
+function trabajoCancelado_(s) { return !!s && String(s.estado || "") === "cancelada"; }
+
+/* De quién es un trabajo: la misma regla de la app (schedMatchesVendor, app.jsx). Primero por el id de la ficha —cambiar de
+   correo no deja a nadie sin ruta— y luego por cualquiera de sus correos: el suyo, el de avisos o uno anterior. Si el correo es
+   de una ficha, manda esa antes que otra que solo lo use para avisos. Puede devolver una ficha inactiva; null si no hay. */
+function fichaDe_(s, vendors) {
+  function id(x) { return String(x == null ? "" : x).trim(); }
+  function activa(v) { return v.active !== false; }
+  var sid = id(s && s.vendorId), em = mailKey_(s && s.vendorEmail);
+  var todas = (vendors || []).filter(Boolean);
+  var porId = sid ? todas.filter(function (v) { return id(v.id) === sid; }) : [];
+  var suya = em ? todas.filter(function (v) { return mailKey_(v.email) === em; }) : [];
+  var otra = em ? todas.filter(function (v) { return [v.notifEmail].concat(v.prevEmails || []).map(mailKey_).indexOf(em) >= 0; }) : [];
+  return porId.filter(activa)[0] || suya.filter(activa)[0] || suya[0] || porId[0] || otra.filter(activa)[0] || otra[0] || null;
+}
+/* La misma fila en la lista y en la hoja. Dos corridas del mismo día pueden repetir un id: por eso van también la propiedad
+   y la persona. */
+function filaRuta_(s) { return [s.id, normProp_(s.propiedad), s.vendorId, mailKey_(s.vendorEmail)].map(function (x) { return String(x == null ? "" : x).trim(); }).join("|"); }
+
+/* ─── Un correo por técnico con su ruta del día. Lo cancelado no va en el correo ni cambia de estado al mandarlo; a quien
+   solo le quedan trabajos cancelados ese día no le sale ruta. Un trabajo sin persona asignada, o de una ficha inactiva,
+   no se le manda a nadie: queda como estaba y anotado en la Bitácora. Solo se confirman las filas que iban en un correo que salió. */
 function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
   var filtro = null;
   if (soloEmails && soloEmails.length) {
     filtro = {};
     soloEmails.forEach(function (e) { filtro[mailKey_(e)] = 1; });
   }
-  var porTec = {};
+  var porTec = {}, sinPersona = [], sinFicha = {};
   asignaciones.forEach(function (s) {
-    if (String(s.fecha).slice(0, 10) !== fecha) return;
-    var k = mailKey_(s.vendorEmail);
-    if (filtro && !filtro[k]) return;
-    if (!porTec[k]) porTec[k] = [];
-    porTec[k].push(s);
+    if (String(s.fecha).slice(0, 10) !== fecha || trabajoCancelado_(s)) return;
+    var v = fichaDe_(s, vendors), em = mailKey_(s.vendorEmail);
+    if (!v && !em) { sinPersona.push(s.propiedad); return; }
+    if (filtro && !filtro[em] && !(v && filtro[mailKey_(v.email)])) return;
+    if (!v || v.active === false) { em = em || mailKey_(v.email); (sinFicha[em] = sinFicha[em] || { inactiva: !!v, n: 0 }).n++; return; }
+    var k = mailKey_(v.email) || "id " + v.id;
+    if (!porTec[k]) porTec[k] = { v: v, lista: [] };
+    porTec[k].lista.push(s);
   });
   var dias = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
   var nombreDia = dias[new Date(fecha + "T12:00:00").getDay()] || "";
-  /* Códigos de acceso de la semana que corresponde a esta fecha. */
-  var codSemana = {};
-  try {
-    var cfgCod = getConfig().codigos;
-    if (cfgCod && typeof cfgCod === "object") codSemana = cfgCod[SCHED.lunesDe(fecha)] || {};
-  } catch (eC) { }
-  var n = 0;
+  /* El código que sirve ese día, con la misma cuenta que la app (codigovigente.js). */
+  var codigos = codigosGuardados_();
+  function codigoDe(s) { return codigos ? codigoVigente_(codigos, s.propiedad, fecha, s.codigoAcceso) : ""; }
+  /* Un envío dirigido (soloEmails) no habla del resto del día: eso lo anota el envío a todo el equipo. */
+  if (sinPersona.length && !filtro) {
+    try { bitLog_("programacion", "Ruta de " + fecha + ": " + sinPersona.length + " trabajo(s) sin asignar, no se le mandaron a nadie: " + sinPersona.join(", "), "aviso"); } catch (eS) {}
+  }
+  /* Sin ficha activa no hay a quién escribirle, pero el turno igual existe: queda en la
+     bitácora para que el administrador lo vea, en vez de desaparecer. */
+  Object.keys(sinFicha).forEach(function (em) {
+    try { bitLog_("programacion", "Ruta de " + fecha + " sin enviar: " + (sinFicha[em].inactiva ? "está inactiva la ficha con el correo " : "no hay técnico con el correo ") + em + " (" + sinFicha[em].n + " parada(s))", "aviso"); } catch (eB) {}
+  });
+  var n = 0, enviadas = {};
   Object.keys(porTec).forEach(function (em) {
-    var v = null;
-    for (var i = 0; i < vendors.length; i++) {
-      var vi = vendors[i]; if (!vi) continue;
-      if (mailKey_(vi.email) === em || mailKey_(vi.notifEmail) === em) { v = vi; break; }
-    }
-    /* Sin ficha no hay a quién escribirle, pero el turno igual existe: queda en la
-       bitácora para que el administrador lo vea, en vez de desaparecer. */
-    if (!v) {
-      try { bitLog_("programacion", "Ruta de " + fecha + " sin enviar: no hay técnico con el correo " + em + " (" + porTec[em].length + " parada(s))", "aviso"); } catch (eB) {}
-      return;
-    }
-    var lista = porTec[em].sort(function (a, b) { return (a.orden || 0) - (b.orden || 0); });
-    notify({
+    var v = porTec[em].v;
+    var lista = porTec[em].lista.sort(function (a, b) { return (a.orden || 0) - (b.orden || 0); });
+    var correo = {
       to: [v.notifEmail || v.email],
       type: tipo,
       data: {
@@ -2894,37 +2909,41 @@ function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
           return {
             propiedad: s.propiedad, habitaciones: s.habitaciones || 1, tipo: s.tipo,
             entrada: !!s.entradaHoy,
-            codigo: String(codSemana[normProp_(s.propiedad)] || s.codigoAcceso || "").trim()
+            codigo: codigoDe(s)
           };
         }),
         limpiezas: lista.map(function (s, i) {
-          var cod = String(codSemana[normProp_(s.propiedad)] || s.codigoAcceso || "").trim();
+          var cod = codigoDe(s);
           return (i + 1) + ". " + s.propiedad + " — " + (s.habitaciones || 1) + " hab · " + s.tipo +
                  (s.entradaHoy ? " · TIENE ENTRADA HOY" : "") + (cod ? " · código " + cod : "");
         }).join("\n")
       }
-    });
+    };
+    /* «Enviada» solo si salió: si no, sus filas quedan como estaban. */
+    var salio = false;
+    try { var res = notify(correo); salio = !!(res && res.sent > 0); } catch (eN) { console.error("notificarDia_: el correo no salió"); }
     try {
-      bitLog_("correo", "Ruta del " + fecha + " enviada a " + (v.notifEmail || v.email) + " — " +
+      bitLog_("correo", "Ruta del " + fecha + (salio ? " enviada a " : " no salió a ") + (v.notifEmail || v.email || "una ficha sin correo") + " — " +
         lista.length + " trabajo" + (lista.length === 1 ? "" : "s") + ": " +
         lista.map(function (s) { return s.propiedad; }).join(", "),
         [v.primerNombre, v.primerApellido].filter(Boolean).join(" ") || v.name || em, { tipo: tipo });
     } catch (eL) { }
+    if (!salio) return;
+    lista.forEach(function (s) { enviadas[filaRuta_(s)] = 1; });
     n++;
   });
-  /* Marcar como notificadas SOLO las filas de quienes recibieron el correo: con
+  /* Marcar como notificadas SOLO las filas que iban en un correo que salió: con
      avisos de distinta anticipación, el resto del día sigue siendo replanificable. */
-  var avisados = Object.keys(porTec);
-  if (avisados.length) {
+  if (n) {
     try {
       var hoyIso = Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd");
       var cfg = getConfig();
       var sc = Array.isArray(cfg.schedules) ? cfg.schedules : [];
       schedGuardar_(sc.map(function (s) {
-        if (String(s.fecha).slice(0, 10) !== fecha) return s;
-        if (avisados.indexOf(String(s.vendorEmail || "").toLowerCase()) < 0) return s;
+        if (String(s.fecha).slice(0, 10) !== fecha || trabajoCancelado_(s)) return s;
+        if (!enviadas[filaRuta_(s)]) return s;
         return Object.assign({}, s, { estado: "confirmada", notificadoEn: hoyIso });
-      }), "Ruta del " + fecha + " enviada al equipo (" + avisados.length + " técnico(s))", "Sistema · correo");
+      }), "Ruta del " + fecha + " enviada al equipo (" + n + " técnico(s))", "Sistema · correo");
     } catch (e) {}
   }
   return n;
@@ -3011,11 +3030,11 @@ function cronAlertaLimpiezas13(e) {
   if (typeof epiSaltarActivador_ === 'function' && epiSaltarActivador_(e)) return;   // traslado: otro proyecto atiende lo de fondo (trasladocorte.js)
   try {
     var cfg = getConfig();
-    var vendors   = Array.isArray(cfg.vendors)   ? cfg.vendors   : [];
+    var vendors   = epiListaDe_(cfg);   // el equipo completo, también si está partido en vendors_2…
     var schedules = Array.isArray(cfg.schedules) ? cfg.schedules : [];
     var hoy = Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd");
     var delDia = schedules.filter(function (s) {
-      return s && String(s.fecha).slice(0, 10) === hoy && String(s.estado || "") !== "cancelada";
+      return s && String(s.fecha).slice(0, 10) === hoy && !trabajoCancelado_(s);
     });
     if (!delDia.length) return { ok: true, sinRuta: true };
 
@@ -3076,12 +3095,12 @@ function cronRecordatorio19(e) {
   if (typeof epiSaltarActivador_ === 'function' && epiSaltarActivador_(e)) return;   // traslado: otro proyecto atiende lo de fondo (trasladocorte.js)
   try {
     var cfg = getConfig();
-    var vendors   = Array.isArray(cfg.vendors)   ? cfg.vendors   : [];
+    var vendors   = epiListaDe_(cfg);   // el equipo completo, también si está partido en vendors_2…
     var props     = Array.isArray(cfg.props)     ? cfg.props     : [];
     var schedules = Array.isArray(cfg.schedules) ? cfg.schedules : [];
     var hoy = Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd");
     var delDia = schedules.filter(function (s) {
-      return s && String(s.fecha).slice(0, 10) === hoy && String(s.estado || "") !== "cancelada";
+      return s && String(s.fecha).slice(0, 10) === hoy && !trabajoCancelado_(s);
     });
     if (!delDia.length) return { ok: true, sinRuta: true };
 
@@ -3136,7 +3155,7 @@ function cronVerificarCheckouts(e) {
   if (typeof epiSaltarActivador_ === 'function' && epiSaltarActivador_(e)) return;   // traslado: otro proyecto atiende lo de fondo (trasladocorte.js)
   try {
     var cfg = getConfig();
-    var vendors   = Array.isArray(cfg.vendors)   ? cfg.vendors   : [];
+    var vendors   = epiListaDe_(cfg);   // el equipo completo, también si está partido en vendors_2…
     var props     = Array.isArray(cfg.props)     ? cfg.props     : [];
     var schedules = Array.isArray(cfg.schedules) ? cfg.schedules : [];
     var hoy = Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd");

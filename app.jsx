@@ -190,10 +190,42 @@ function isPayable(r, vendors, props){
 }
 const INTERNAL_CATS = ["Administrativo","EPI Limpieza","EPI Mantenimiento"];
 
+/* ═══ TEXTOS Y DIRECCIONES QUE ESCRIBE UNA PERSONA ═══
+   Todo documento que Epi arma (PDF, contrato, comprobante, reporte de Airbnb) se escribe con epiH`…` y se abre con
+   epiVentana. Lo que va en ${…} es siempre texto: sale tal como se escribió, con sus comillas, su & y sus signos < >.
+   Para meter una parte dentro de otra, la parte también se hace con epiH: `"<b>"+x+"</b>"` saldría escrito tal cual.
+   Toda dirección que se abre (href, window.open) pasa por epiEnlace o driveOpen.
+   El Apps Script guarda con la misma regla (apps-script/enlaces.js). Revisión: .github/textos-documentos.js */
+function epiHtml(v){ return String(v==null?"":v).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function EpiMarcado(t){ this.t=t; }
+EpiMarcado.prototype.toString=function(){ return this.t; };
+function epiDentro(v){ return v instanceof EpiMarcado?v.t:Array.isArray(v)?v.map(epiDentro).join(""):epiHtml(v===false?"":v); }
+function epiH(partes){
+  var t=partes[0]; for(var i=1;i<partes.length;i++) t+=epiDentro(arguments[i])+partes[i];
+  return new EpiMarcado(t);
+}
+/* Abre un documento en su ventana: solo muestra, no corre nada propio. d: {titulo, estilos, cuerpo}, los dos últimos con epiH. */
+var EPI_VENTANA_REGLA="default-src 'none'; img-src https: data:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'";
+function epiVentana(d, medidas){
+  var w=window.open("","_blank",medidas); if(!w) return null;
+  w.document.write(epiH`<html><head><meta charset='UTF-8'><meta http-equiv='Content-Security-Policy' content="${EPI_VENTANA_REGLA}"><title>${d.titulo}</title>${d.estilos}</head><body>${d.cuerpo}</body></html>`.t);
+  w.document.close();
+  return w;
+}
+/* La dirección que se puede abrir: https (http pasa a https) y los archivos que Epi mismo guarda (foto, video, audio, PDF).
+   Con cualquier otra cosa no hay dirección: se ve el nombre, sin enlace. */
+var EPI_RX_ARCHIVO=/^data:(image\/(?!svg)[a-z0-9.+-]+|video\/[a-z0-9.+-]+|audio\/[a-z0-9.+-]+|application\/(pdf|octet-stream))[;,]/i;
+function epiEnlace(u){
+  if(typeof u!=="string") return undefined;
+  u=u.trim();
+  if(EPI_RX_ARCHIVO.test(u.slice(0,120))) return u;
+  return /^https?:\/\/[^\s<>"`\\]+$/i.test(u)?u.replace(/^http:/i,"https:"):undefined;
+}
+
 /* ─── Convert any Google Drive URL to inline-displayable thumbnail */
 function driveThumb(url, size) {
-  if (!url||typeof url!=="string") return url;
-  if (url.startsWith("data:")) return url;
+  url = epiEnlace(url);
+  if (!url||url.startsWith("data:")) return url;
   size = size || 400;
   var m = url.match(/[?&]id=([a-zA-Z0-9_-]{20,})/) ||
           url.match(/\/d\/([a-zA-Z0-9_-]{20,})\//);
@@ -204,8 +236,8 @@ function driveThumb(url, size) {
 /* Enlace para ABRIR un archivo de Drive (imagen o PDF) en su visor. Un enlace de
    descarga de Drive no se puede mostrar dentro de <img>: por eso salía «?». */
 function driveOpen(url){
-  if (!url||typeof url!=="string") return url;
-  if (url.startsWith("data:")) return url;
+  url = epiEnlace(url);
+  if (!url||url.startsWith("data:")) return url;
   var m = url.match(/[?&]id=([a-zA-Z0-9_-]{20,})/) || url.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
   return m ? "https://drive.google.com/file/d/"+m[1]+"/view" : url;
 }
@@ -214,11 +246,11 @@ function driveOpen(url){
 function MediaThumb({src, alt, size, style}){
   const [st,setSt]=useState("load");
   if(!src) return null;
-  var open=driveOpen(src);
-  var clickable=!String(src).startsWith("data:");
-  if(st==="err") return <a href={open} target="_blank" rel="noopener" style={{display:"flex",alignItems:"center",gap:8,padding:"12px 14px",borderRadius:10,background:C.surfaceWarm,border:"1px solid "+C.gray,color:C.black,fontSize:12.5,fontWeight:600,textDecoration:"none"}}><Icon name="file" size={16} stroke={C.black}/>Abrir {alt||"archivo"} en Drive →</a>;
+  var abre=driveOpen(src);
+  var clickable=!!abre&&!abre.startsWith("data:");
+  if(st==="err") return <a href={abre} target="_blank" rel="noopener" style={{display:"flex",alignItems:"center",gap:8,padding:"12px 14px",borderRadius:10,background:C.surfaceWarm,border:"1px solid "+C.gray,color:C.black,fontSize:12.5,fontWeight:600,textDecoration:"none"}}><Icon name="file" size={16} stroke={C.black}/>Abrir {alt||"archivo"} en Drive →</a>;
   var img=<img src={driveThumb(src,size||800)} alt={alt||""} loading="lazy" decoding="async" onLoad={function(){setSt("ok");}} onError={function(){setSt("err");}} style={Object.assign({maxWidth:"100%",display:"block",borderRadius:10,border:"1px solid "+C.gray,background:C.surfaceWarm,minHeight:st==="load"?120:0,minWidth:st==="load"?160:0},style||{})}/>;
-  return clickable?<a href={open} target="_blank" rel="noopener" title="Abrir el original" style={{display:"inline-block",maxWidth:"100%"}}>{img}</a>:img;
+  return clickable?<a href={abre} target="_blank" rel="noopener" title="Abrir el original" style={{display:"inline-block",maxWidth:"100%"}}>{img}</a>:img;
 }
 
 /* La tarifa de un trabajo: la de la PROPIEDAD manda sobre la del técnico.
@@ -9125,7 +9157,7 @@ function DetailModalView({rep,vendors,props,onClose,onMarkPaid,onDelete,onSave,o
                   <div style={{fontSize:10,color:C.earth,fontWeight:700,letterSpacing:".14em",textTransform:"uppercase",marginBottom:10}}>Factura adjunta</div>
                   {rep.factura.type&&rep.factura.type.startsWith("image/")
                     ? <img src={rep.factura.data} alt="factura" style={{width:"100%",maxHeight:280,objectFit:"contain",borderRadius:10,border:"1px solid "+C.gray}}/>
-                    : <a href={rep.factura.data} download={rep.factura.name} style={{display:"inline-flex",alignItems:"center",gap:8,padding:"11px 16px",borderRadius:10,background:C.beige,border:"1px solid "+C.gray,color:C.black,fontSize:13,fontWeight:600,textDecoration:"none"}}>📄 {rep.factura.name}</a>}
+                    : <a href={epiEnlace(rep.factura.data)} download={rep.factura.name||"factura"} style={{display:"inline-flex",alignItems:"center",gap:8,padding:"11px 16px",borderRadius:10,background:C.beige,border:"1px solid "+C.gray,color:C.black,fontSize:13,fontWeight:600,textDecoration:"none"}}>📄 {rep.factura.name}</a>}
                 </div>
               ) : <div style={{fontSize:12,color:C.gray,padding:"10px 14px",borderRadius:9,border:"1px dashed "+C.gray,textAlign:"center"}}>Sin factura adjunta</div>}
               {isCleaning(rep.categoria)&&onQA&&<QASection rep={rep} onQA={onQA}/>}
@@ -11957,11 +11989,9 @@ function airbnbClaimPDF(rep, vendors){
   var danios = (rep.danios||[]).filter(function(d){return d&&(d.desc||d.tipo||d.origen);});
   var cat = EN_CAT[rep.categoria]||rep.categoria;
   var caseRef = "SAM-"+String(rep.id||Date.now()).slice(-6)+"-"+String(rep.fecha||"").replace(/-/g,"");
-  function isP(v){return v&&typeof v==="string"&&(v.startsWith("http")||v.startsWith("data:"));}
-  function thumb(src){var d=src,m=src.match(/[?&/]id=([a-zA-Z0-9_-]{20,})/)||src.match(/\/d\/([a-zA-Z0-9_-]{20,})\//);if(m)d="https://drive.google.com/thumbnail?id="+m[1]+"&sz=w600";return d;}
-  function esc(t){return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
-  function row(l,v){return "<tr><td style='padding:7px 0;color:#8C8C8A;font-size:12px;width:38%;vertical-align:top;border-bottom:1px solid #F0EDE8'>"+l+"</td><td style='padding:7px 0;font-size:13px;vertical-align:top;border-bottom:1px solid #F0EDE8'>"+v+"</td></tr>";}
-  function h2(n,t){return "<h2 style='font-size:11px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:#3E3F3F;margin:30px 0 10px;padding-bottom:6px;border-bottom:1px solid #D8D4CE'>"+n+". "+t+"</h2>";}
+  function isP(v){return !!epiEnlace(v);}
+  function row(l,v){return epiH`<tr><td style='padding:7px 0;color:#8C8C8A;font-size:12px;width:38%;vertical-align:top;border-bottom:1px solid #F0EDE8'>${l}</td><td style='padding:7px 0;font-size:13px;vertical-align:top;border-bottom:1px solid #F0EDE8'>${v}</td></tr>`;}
+  function h2(n,t){return epiH`<h2 style='font-size:11px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:#3E3F3F;margin:30px 0 10px;padding-bottom:6px;border-bottom:1px solid #D8D4CE'>${n}. ${t}</h2>`;}
 
   var photos=[];
   function push(src,cap){ if(isP(src)) photos.push({src:src,cap:cap}); }
@@ -11975,107 +12005,88 @@ function airbnbClaimPDF(rep, vendors){
   if(isP(rep.fotoUniforme)) push(rep.fotoUniforme,"Spacio AM technician on site, in uniform, at the time of the inspection");
 
   var amount = rep.total?"GTQ "+rep.total:"To be confirmed";
+  var estilos=epiH`<style>body{font-family:Helvetica,Arial,sans-serif;max-width:760px;margin:34px auto;color:#3E3F3F;line-height:1.65;padding:0 22px}table{width:100%;border-collapse:collapse}p{font-size:13px;margin:0 0 10px}li{font-size:12.5px;margin-bottom:6px}@media print{body{margin:12px}.nb{page-break-inside:avoid}}</style>`;
   var L=[
-    "<html><head><meta charset='UTF-8'><title>Airbnb claim — "+esc(rep.propiedad)+"</title><style>",
-    "body{font-family:Helvetica,Arial,sans-serif;max-width:760px;margin:34px auto;color:#3E3F3F;line-height:1.65;padding:0 22px}",
-    "table{width:100%;border-collapse:collapse}",
-    "p{font-size:13px;margin:0 0 10px}",
-    "li{font-size:12.5px;margin-bottom:6px}",
-    "@media print{body{margin:12px}.nb{page-break-inside:avoid}}",
-    "</style></head><body>",
-    "<div style='display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #3E3F3F;padding-bottom:12px'>",
-      "<div><div style='font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:#938B8A'>Spacio AM · Property Management · Guatemala</div>",
-      "<h1 style='font-size:22px;font-weight:600;margin:8px 0 0'>Damage &amp; incident claim report</h1>",
-      "<div style='font-size:12.5px;color:#938B8A;margin-top:4px'>Prepared for Airbnb Support · Resolution Centre</div></div>",
-      "<div style='text-align:right;font-size:11px;color:#938B8A;white-space:nowrap'>Case ref.<br/><strong style='font-size:13px;color:#3E3F3F'>"+caseRef+"</strong><br/>Issued "+new Date().toLocaleDateString("en-US",{year:"numeric",month:"short",day:"numeric"})+"</div>",
-    "</div>",
+    epiH`<div style='display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #3E3F3F;padding-bottom:12px'>`,
+      epiH`<div><div style='font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:#938B8A'>Spacio AM · Property Management · Guatemala</div>`,
+      epiH`<h1 style='font-size:22px;font-weight:600;margin:8px 0 0'>Damage &amp; incident claim report</h1>`,
+      epiH`<div style='font-size:12.5px;color:#938B8A;margin-top:4px'>Prepared for Airbnb Support · Resolution Centre</div></div>`,
+      epiH`<div style='text-align:right;font-size:11px;color:#938B8A;white-space:nowrap'>Case ref.<br/><strong style='font-size:13px;color:#3E3F3F'>${caseRef}</strong><br/>Issued ${new Date().toLocaleDateString("en-US",{year:"numeric",month:"short",day:"numeric"})}</div>`,
+    epiH`</div>`,
     h2(1,"Case at a glance"),
-    "<table>"+
-      row("Listing / unit", esc(rep.propiedad))+
-      row("Date of incident", enDate(rep.fecha))+
-      row("Detected during", cat)+
-      row("Reported by", esc(vn)+" — Spacio AM on-site technician")+
-      row("Report filed", rep.createdAt?new Date(rep.createdAt).toLocaleString("en-US"):enDate(rep.fecha))+
-      row("Items claimed", danios.length?String(danios.length):"1")+
-      row("Amount claimed", "<strong>"+amount+"</strong>")+
-      row("Supporting invoice", rep.factura?"Attached":"Not applicable")+
-      row("Photographic evidence", photos.length+" image"+(photos.length===1?"":"s")+" (indexed in section 5)")+
-    "</table>",
+    epiH`<table>${[
+      row("Listing / unit", rep.propiedad),
+      row("Date of incident", enDate(rep.fecha)),
+      row("Detected during", cat),
+      row("Reported by", vn+" — Spacio AM on-site technician"),
+      row("Report filed", rep.createdAt?new Date(rep.createdAt).toLocaleString("en-US"):enDate(rep.fecha)),
+      row("Items claimed", danios.length?String(danios.length):"1"),
+      row("Amount claimed", epiH`<strong>${amount}</strong>`),
+      row("Supporting invoice", rep.factura?"Attached":"Not applicable"),
+      row("Photographic evidence", photos.length+" image"+(photos.length===1?"":"s")+" (indexed in section 5)")
+    ]}</table>`,
     h2(2,"What happened"),
-    "<p>On "+enDate(rep.fecha)+", during the "+cat.toLowerCase()+" of "+esc(rep.propiedad)+", the Spacio AM technician "+esc(vn)+" inspected the unit and documented the situation described below. The unit is photographed at every turnover, so the condition of the apartment immediately before and after the stay is on record.</p>",
-    rep.descripcion?"<p style='background:#F5F3F0;border-left:3px solid #E9826A;padding:12px 14px;margin:14px 0'><strong>Technician's report (translated):</strong><br/>"+esc(trEN(rep.descripcion))+"</p>":"",
-    rep.comentarios?"<p><strong>Additional notes (translated):</strong> "+esc(trEN(rep.comentarios))+"</p>":""
+    epiH`<p>On ${enDate(rep.fecha)}, during the ${String(cat||"").toLowerCase()} of ${rep.propiedad}, the Spacio AM technician ${vn} inspected the unit and documented the situation described below. The unit is photographed at every turnover, so the condition of the apartment immediately before and after the stay is on record.</p>`,
+    rep.descripcion?epiH`<p style='background:#F5F3F0;border-left:3px solid #E9826A;padding:12px 14px;margin:14px 0'><strong>Technician's report (translated):</strong><br/>${trEN(rep.descripcion)}</p>`:"",
+    rep.comentarios?epiH`<p><strong>Additional notes (translated):</strong> ${trEN(rep.comentarios)}</p>`:""
   ];
 
-  var items="";
+  var items;
   if(danios.length){
-    danios.forEach(function(d,i){
-      items+="<div class='nb' style='border:1px solid #D8D4CE;border-radius:8px;padding:14px 16px;margin-bottom:12px'>";
-      items+="<div style='font-size:14px;font-weight:700;margin-bottom:8px'>Item "+(i+1)+" — "+esc(trEN(d.desc||d.tipo||"Damage reported"))+"</div><table>";
-      if(d.origen)      items+=row("Cause / origin", esc(trEN(d.origen)));
-      if(d.reparacion)  items+=row("Repair action", esc(trEN(d.reparacion)));
-      if(d.quienPaga)   items+=row("Party held responsible", esc(EN_PARTY[d.quienPaga]||trEN(d.quienPaga)));
-      if(d.costo)       items+=row("Documented cost", "GTQ "+esc(d.costo));
-      if(d.comentarios) items+=row("Notes", esc(trEN(d.comentarios)));
-      items+=row("Original wording (Spanish)", "<em style='color:#938B8A'>"+esc([d.desc,d.origen,d.reparacion,d.comentarios].filter(Boolean).join(" · "))+"</em>");
-      items+="</table></div>";
+    items=danios.map(function(d,i){
+      return epiH`<div class='nb' style='border:1px solid #D8D4CE;border-radius:8px;padding:14px 16px;margin-bottom:12px'><div style='font-size:14px;font-weight:700;margin-bottom:8px'>Item ${i+1} — ${trEN(d.desc||d.tipo||"Damage reported")}</div><table>${[
+        d.origen?row("Cause / origin", trEN(d.origen)):"",
+        d.reparacion?row("Repair action", trEN(d.reparacion)):"",
+        d.quienPaga?row("Party held responsible", EN_PARTY[d.quienPaga]||trEN(d.quienPaga)):"",
+        d.costo?row("Documented cost", "GTQ "+d.costo):"",
+        d.comentarios?row("Notes", trEN(d.comentarios)):"",
+        row("Original wording (Spanish)", epiH`<em style='color:#938B8A'>${[d.desc,d.origen,d.reparacion,d.comentarios].filter(Boolean).join(" · ")}</em>`)
+      ]}</table></div>`;
     });
   } else {
-    items+="<div class='nb' style='border:1px solid #D8D4CE;border-radius:8px;padding:14px 16px'><table>"+
-      row("Work performed / issue", esc(trEN(rep.descripcion||"—")))+
-      row("Party held responsible", esc(EN_PARTY[rep.pagadoPor]||"To be determined"))+
-      row("Documented cost", amount)+
-    "</table></div>";
+    items=epiH`<div class='nb' style='border:1px solid #D8D4CE;border-radius:8px;padding:14px 16px'><table>${[
+      row("Work performed / issue", trEN(rep.descripcion||"—")),
+      row("Party held responsible", EN_PARTY[rep.pagadoPor]||"To be determined"),
+      row("Documented cost", amount)
+    ]}</table></div>`;
   }
   L.push(h2(3, danios.length?"Itemised damages":"Work performed"), items);
 
   L.push(h2(4,"Costs claimed"),
-    "<table>"+
-      row("Service / repair carried out", esc(trEN(rep.descripcion||cat)))+
-      row("Executed by", esc(vn))+
-      row("Invoice on file", rep.factura?"Yes — attached to this claim":"No separate invoice; cost recorded in the management system")+
-      row("<strong>Total claimed</strong>", "<strong style='font-size:15px'>"+amount+"</strong>")+
-    "</table>"+
-    "<p style='font-size:11.5px;color:#938B8A;margin-top:8px'>Amounts are in Guatemalan Quetzales (GTQ), the currency in which the repair was paid locally.</p>"
+    epiH`<table>${[
+      row("Service / repair carried out", trEN(rep.descripcion||cat)),
+      row("Executed by", vn),
+      row("Invoice on file", rep.factura?"Yes — attached to this claim":"No separate invoice; cost recorded in the management system"),
+      row(epiH`<strong>Total claimed</strong>`, epiH`<strong style='font-size:15px'>${amount}</strong>`)
+    ]}</table><p style='font-size:11.5px;color:#938B8A;margin-top:8px'>Amounts are in Guatemalan Quetzales (GTQ), the currency in which the repair was paid locally.</p>`
   );
 
-  var ev="";
-  if(photos.length){
-    photos.forEach(function(p,i){
-      ev+="<div class='nb' style='display:inline-block;width:31%;margin:0 1% 16px 0;vertical-align:top'>"+
-        "<img src='"+thumb(p.src)+"' style='width:100%;height:150px;object-fit:cover;border-radius:6px;border:1px solid #D8D4CE'/>"+
-        "<div style='font-size:10.5px;color:#938B8A;margin-top:5px;line-height:1.45'><strong style='color:#3E3F3F'>Photo "+(i+1)+".</strong> "+esc(p.cap)+"</div></div>";
-    });
-  } else ev="<p style='color:#938B8A'>No photographic evidence was attached to this record.</p>";
+  var ev=photos.length
+    ? photos.map(function(p,i){
+        return epiH`<div class='nb' style='display:inline-block;width:31%;margin:0 1% 16px 0;vertical-align:top'><img src='${driveThumb(p.src,600)}' style='width:100%;height:150px;object-fit:cover;border-radius:6px;border:1px solid #D8D4CE'/><div style='font-size:10.5px;color:#938B8A;margin-top:5px;line-height:1.45'><strong style='color:#3E3F3F'>Photo ${i+1}.</strong> ${p.cap}</div></div>`;
+      })
+    : epiH`<p style='color:#938B8A'>No photographic evidence was attached to this record.</p>`;
   L.push(h2(5,"Evidence index"), ev);
 
   L.push(h2(6,"How this evidence was collected"),
-    "<ul style='padding-left:18px;margin:0'>"+
-    "<li>Every unit managed by Spacio AM is inspected and photographed by a uniformed technician at each turnover, before and after every stay.</li>"+
-    "<li>Photographs are captured on site with the technician's device and uploaded immediately to Spacio AM's operations system, where each record is stored with its date, the unit and the technician who filed it.</li>"+
-    "<li>The turnover immediately preceding this stay was documented in the same way, which establishes the condition of the apartment before the guest's arrival.</li>"+
-    "<li>The text in section 8 is the technician's original statement in Spanish, reproduced exactly as filed; the English text in this report is a translation of that statement.</li>"+
-    "</ul>"
+    epiH`<ul style='padding-left:18px;margin:0'><li>Every unit managed by Spacio AM is inspected and photographed by a uniformed technician at each turnover, before and after every stay.</li><li>Photographs are captured on site with the technician's device and uploaded immediately to Spacio AM's operations system, where each record is stored with its date, the unit and the technician who filed it.</li><li>The turnover immediately preceding this stay was documented in the same way, which establishes the condition of the apartment before the guest's arrival.</li><li>The text in section 8 is the technician's original statement in Spanish, reproduced exactly as filed; the English text in this report is a translation of that statement.</li></ul>`
   );
 
   L.push(h2(7,"Resolution requested"),
-    "<p>We respectfully request reimbursement of <strong>"+amount+"</strong> for the damage and remediation work described above, in accordance with Airbnb's Host Damage Protection. The unit was returned to a guest-ready condition at the host's cost so that the following reservation would not be affected.</p>"+
-    "<p>We remain available to provide additional photographs, the original invoice, or a statement from the technician who attended the property.</p>"
+    epiH`<p>We respectfully request reimbursement of <strong>${amount}</strong> for the damage and remediation work described above, in accordance with Airbnb's Host Damage Protection. The unit was returned to a guest-ready condition at the host's cost so that the following reservation would not be affected.</p><p>We remain available to provide additional photographs, the original invoice, or a statement from the technician who attended the property.</p>`
   );
 
   L.push(h2(8,"Original statement (Spanish, verbatim)"),
-    "<div style='background:#FAFAFA;border:1px solid #EAE6E0;border-radius:8px;padding:14px 16px;font-size:12.5px;color:#3E3F3F;white-space:pre-wrap'>"+
-    esc([rep.propiedad, fmtDate(rep.fecha), rep.categoria, rep.descripcion, rep.comentarios].filter(Boolean).join("\n")+
-      (danios.length?"\n\n"+danios.map(function(d,i){return "Daño "+(i+1)+": "+[d.desc,d.origen?"Origen: "+d.origen:"",d.reparacion?"Reparación: "+d.reparacion:"",d.quienPaga?"Cubre: "+d.quienPaga:"",d.comentarios].filter(Boolean).join(" · ");}).join("\n"):""))+
-    "</div>"
+    epiH`<div style='background:#FAFAFA;border:1px solid #EAE6E0;border-radius:8px;padding:14px 16px;font-size:12.5px;color:#3E3F3F;white-space:pre-wrap'>${
+    [rep.propiedad, fmtDate(rep.fecha), rep.categoria, rep.descripcion, rep.comentarios].filter(Boolean).join("\n")+
+      (danios.length?"\n\n"+danios.map(function(d,i){return "Daño "+(i+1)+": "+[d.desc,d.origen?"Origen: "+d.origen:"",d.reparacion?"Reparación: "+d.reparacion:"",d.quienPaga?"Cubre: "+d.quienPaga:"",d.comentarios].filter(Boolean).join(" · ");}).join("\n"):"")
+    }</div>`
   );
 
-  L.push("<div style='margin-top:34px;padding-top:12px;border-top:1px solid #D8D4CE;font-size:11px;color:#938B8A;text-align:center'>Spacio AM · Property management, Guatemala · hola@spacioam.com · +502 5690 9499<br/>Case "+caseRef+" · generated "+new Date().toLocaleString("en-US")+"</div></body></html>");
+  L.push(epiH`<div style='margin-top:34px;padding-top:12px;border-top:1px solid #D8D4CE;font-size:11px;color:#938B8A;text-align:center'>Spacio AM · Property management, Guatemala · hola@spacioam.com · +502 5690 9499<br/>Case ${caseRef} · generated ${new Date().toLocaleString("en-US")}</div>`);
 
-  var w=window.open("","_blank","width=900,height=780");
+  var w=epiVentana({titulo:"Airbnb claim — "+(rep.propiedad||""), estilos:estilos, cuerpo:L}, "width=900,height=780");
   if(!w){ alert("Permite las ventanas emergentes para generar el reporte."); return; }
-  w.document.write(L.join(""));
-  w.document.close();
   setTimeout(function(){w.print();},900);
 }
 
@@ -12108,117 +12119,97 @@ function ExecSummary({rep, vendors}) {
   if(!esDanio&&rep.total&&!rep.paid) fichaRows.push(["Pendiente desde", daysSince(rep.createdAt||rep.id)+" día"+(daysSince(rep.createdAt||rep.id)===1?"":"s")]);
 
   function exportPDF() {
-    function isP(v){return v&&typeof v==="string"&&(v.startsWith("http")||v.startsWith("data:"));}
+    function isP(v){return !!epiEnlace(v);}
     /* Las fotos salían una debajo de otra y diminutas: el PDF se volvía
        kilométrico y no se podía leer nada. Van en una rejilla de tres por fila,
        más grandes, con su rótulo y sin cortarse entre páginas. */
-    function imgUrl(src){
-      var dSrc=src;
-      var fm=src.match(/[?&/]id=([a-zA-Z0-9_-]{20,})/);
-      if(!fm)fm=src.match(/\/d\/([a-zA-Z0-9_-]{20,})\//);
-      if(fm)dSrc="https://drive.google.com/thumbnail?id="+fm[1]+"&sz=w800";
-      return dSrc;
-    }
     function cell(src,cap){
       if(!isP(src)) return "";
-      return "<figure class='ph'><img src='"+imgUrl(src)+"'/>"+(cap?"<figcaption>"+cap+"</figcaption>":"")+"</figure>";
+      return epiH`<figure class='ph'><img src='${driveThumb(src,800)}'/>${cap?epiH`<figcaption>${cap}</figcaption>`:""}</figure>`;
     }
-    function gallery(cells){ return cells?"<div class='grid'>"+cells+"</div>":""; }
-    function sec(title,html){return "<h2 style='font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:#8C8C8A;margin:24px 0 8px;border-bottom:1px solid #E2E2E0;padding-bottom:5px'>"+title+"</h2>"+html;}
-    function row(label,val){return "<div style='display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #F4F4F2;font-size:13px'><span style='color:#8C8C8A'>"+label+"</span><span>"+val+"</span></div>";}
-    function badge(txt,green){return "<span style='padding:2px 10px;border-radius:100px;font-size:11px;font-weight:600;background:"+(green?"#E8F2ED":"#F7E7E4")+";color:"+(green?"#3d6b52":"#C0392B")+"'>"+txt+"</span>";}
-    function photoRow(arr,cap){if(!arr||!arr.length)return "";return gallery(arr.map(function(x,i){return cell(x,(cap||"")+((cap&&arr.length>1)?(" "+(i+1)):""));}).join(""));}
+    function gallery(cells){ return cells.length?epiH`<div class='grid'>${cells}</div>`:""; }
+    function sec(title,html){return epiH`<h2 style='font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:#8C8C8A;margin:24px 0 8px;border-bottom:1px solid #E2E2E0;padding-bottom:5px'>${title}</h2>${html}`;}
+    function row(label,val){return epiH`<div style='display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #F4F4F2;font-size:13px'><span style='color:#8C8C8A'>${label}</span><span>${val}</span></div>`;}
+    function badge(txt,green){return epiH`<span style='padding:2px 10px;border-radius:100px;font-size:11px;font-weight:600;background:${green?"#E8F2ED":"#F7E7E4"};color:${green?"#3d6b52":"#C0392B"}'>${txt}</span>`;}
+    function photoRow(arr,cap){if(!arr||!arr.length)return "";return gallery(arr.map(function(x,i){return cell(x,(cap||"")+((cap&&arr.length>1)?(" "+(i+1)):""));}));}
     /* Devuelve CELDAS, no un bloque: así todas las fotos del reporte caen en una
        sola rejilla continua en vez de abrir una fila nueva por cada rótulo. */
-    function cleanSlot(title, val, isArr){var p=isArr?(Array.isArray(val)?val.filter(isP):[]):(isP(val)?[val]:[]);return p.map(function(x,i){return cell(x,title+(p.length>1?(" "+(i+1)):""));}).join("");}
+    function cleanSlot(title, val, isArr){var p=isArr?(Array.isArray(val)?val.filter(isP):[]):(isP(val)?[val]:[]);return p.map(function(x,i){return cell(x,title+(p.length>1?(" "+(i+1)):""));});}
 
+    var estilos=epiH`<style>body{font-family:Georgia,serif;max-width:800px;margin:30px auto;color:#1E1E1E;line-height:1.6}h1{font-size:24px;font-weight:400;margin:0 0 4px}.sub{font-size:11px;color:#8C8C8A;letter-spacing:.2em;text-transform:uppercase;margin-bottom:24px}@media print{body{margin:15px}.no-break{page-break-inside:avoid}}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:8px}.ph{margin:0;break-inside:avoid;page-break-inside:avoid}.ph img{width:100%;height:155px;object-fit:cover;border-radius:6px;border:1px solid #E2E2E0;display:block}.ph figcaption{font-family:Helvetica,Arial,sans-serif;font-size:8.5px;color:#8C8C8A;letter-spacing:.08em;text-transform:uppercase;margin-top:4px;line-height:1.35}</style>`;
     var L = [
-      "<html><head><meta charset='UTF-8'><style>",
-      "body{font-family:Georgia,serif;max-width:800px;margin:30px auto;color:#1E1E1E;line-height:1.6}",
-      "h1{font-size:24px;font-weight:400;margin:0 0 4px}",
-      ".sub{font-size:11px;color:#8C8C8A;letter-spacing:.2em;text-transform:uppercase;margin-bottom:24px}",
-      "@media print{body{margin:15px}.no-break{page-break-inside:avoid}}",
-      ".grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:8px}",
-      ".ph{margin:0;break-inside:avoid;page-break-inside:avoid}",
-      ".ph img{width:100%;height:155px;object-fit:cover;border-radius:6px;border:1px solid #E2E2E0;display:block}",
-      ".ph figcaption{font-family:Helvetica,Arial,sans-serif;font-size:8.5px;color:#8C8C8A;letter-spacing:.08em;text-transform:uppercase;margin-top:4px;line-height:1.35}",
-      "</style><title>"+rep.propiedad+"</title></head><body>",
-      "<h1>"+rep.propiedad+"</h1>",
-      "<div class='sub'>"+rep.categoria+" · "+fmtDate(rep.fecha)+"</div>",
-      sec("Resumen general",
-        row("Técnico", vn)+
-        row("Fecha", fmtDate(rep.fecha))+
-        row("Total", rep.total?"Q"+rep.total:"Sin tarifa")+
-        row("Estado de pago", badge(rep.paid?"✓ Pagado":"● Pendiente", rep.paid))+
-        (rep.pagadoPor?row("Pagador", rep.pagadoPor):"")+
-        (rep.comentarios?row("Notas", rep.comentarios):"")
-      ),
-      rep.descripcion?sec("Trabajo realizado","<p style='font-size:13px;margin:0'>"+rep.descripcion+"</p>"):"",
+      epiH`<h1>${rep.propiedad}</h1>`,
+      epiH`<div class='sub'>${rep.categoria} · ${fmtDate(rep.fecha)}</div>`,
+      sec("Resumen general",[
+        row("Técnico", vn),
+        row("Fecha", fmtDate(rep.fecha)),
+        row("Total", rep.total?"Q"+rep.total:"Sin tarifa"),
+        row("Estado de pago", badge(rep.paid?"✓ Pagado":"● Pendiente", rep.paid)),
+        rep.pagadoPor?row("Pagador", rep.pagadoPor):"",
+        rep.comentarios?row("Notas", rep.comentarios):""
+      ]),
+      rep.descripcion?sec("Trabajo realizado",epiH`<p style='font-size:13px;margin:0'>${rep.descripcion}</p>`):"",
     ];
 
     /* QA */
     var qaLabels={pendiente:"En revisión",aprobada:"✓ Aprobada",correccion:"⚠ Corrección requerida",corregido:"✓ Corregida",futuro:"→ Tomado en cuenta"};
     if(rep.qaStatus){
-      L.push(sec("Control de calidad",
-        row("Estado", qaLabels[rep.qaStatus]||rep.qaStatus)+
-        (rep.qaComentario?row("Comentario admin", rep.qaComentario):"")+
-        (rep.qaRespuesta?row("Respuesta técnico", rep.qaRespuesta):"")
-      ));
+      L.push(sec("Control de calidad",[
+        row("Estado", qaLabels[rep.qaStatus]||rep.qaStatus),
+        rep.qaComentario?row("Comentario admin", rep.qaComentario):"",
+        rep.qaRespuesta?row("Respuesta técnico", rep.qaRespuesta):""
+      ]));
     }
 
     /* Inventario */
     if(isCl&&inv.length>0){
-      var invHtml="";
+      var invHtml=[];
       inv.forEach(function(x){
         var ok=x.estado==="ok";
-        invHtml+=row(x.name,"<span style='color:"+(ok?"#3d6b52":"#C0392B")+";font-weight:600'>"+(ok?"✓ OK":"✗ Falta")+(x.cantidad>0?" ("+x.cantidad+")":"")+"</span>");
-        if(isP(x.foto))invHtml+=photoRow([x.foto],x.name);
+        invHtml.push(row(x.name,epiH`<span style='color:${ok?"#3d6b52":"#C0392B"};font-weight:600'>${(ok?"✓ OK":"✗ Falta")+(x.cantidad>0?" ("+x.cantidad+")":"")}</span>`));
+        if(isP(x.foto))invHtml.push(photoRow([x.foto],x.name));
       });
       L.push(sec("Inventario ("+inv.length+" ítems)",invHtml));
     }
 
     /* Daños */
     if(isCl&&rep.hayDanios&&danios.length>0){
-      var dmgHtml="";
-      danios.forEach(function(d,i){
-        dmgHtml+="<div class='no-break' style='background:#FFF5F5;border:1px solid #e8d0d0;border-radius:6px;padding:12px;margin-bottom:10px'>";
-        dmgHtml+="<div style='color:#C0392B;font-weight:700;margin-bottom:4px'>Daño "+(i+1)+": "+d.desc+"</div>";
-        if(d.origen)dmgHtml+=row("Origen",d.origen);
-        if(d.reparacion)dmgHtml+=row("Reparación",d.reparacion);
-        if(d.quienPaga)dmgHtml+=row("Cubre",d.quienPaga);
-        if(d.comentarios)dmgHtml+=row("Notas",d.comentarios);
-        var allFotos=(d.fotos||[]).concat(d.fotos2||[]).filter(isP);
-        if(allFotos.length)dmgHtml+=photoRow(allFotos,"Daño "+(i+1));
-        dmgHtml+="</div>";
+      var dmgHtml=danios.map(function(d,i){
+        return epiH`<div class='no-break' style='background:#FFF5F5;border:1px solid #e8d0d0;border-radius:6px;padding:12px;margin-bottom:10px'><div style='color:#C0392B;font-weight:700;margin-bottom:4px'>Daño ${i+1}: ${d.desc}</div>${[
+          d.origen?row("Origen",d.origen):"",
+          d.reparacion?row("Reparación",d.reparacion):"",
+          d.quienPaga?row("Cubre",d.quienPaga):"",
+          d.comentarios?row("Notas",d.comentarios):"",
+          photoRow((d.fotos||[]).concat(d.fotos2||[]).filter(isP),"Daño "+(i+1))
+        ]}</div>`;
       });
       L.push(sec("Daños reportados ("+danios.length+")",dmgHtml));
     }
-    if(isCl&&!rep.hayDanios) L.push(sec("Daños","<p style='color:#3d6b52;font-weight:600;font-size:13px;margin:0'>✓ Sin daños reportados</p>"));
+    if(isCl&&!rep.hayDanios) L.push(sec("Daños",epiH`<p style='color:#3d6b52;font-weight:600;font-size:13px;margin:0'>✓ Sin daños reportados</p>`));
 
     /* All cleaning photos */
     if(isCl){
-      var photoHtml="";
-      photoHtml+=cleanSlot("Foto en uniforme", rep.fotoUniforme, false);
-      photoHtml+=cleanSlot("Piso general", rep.fotoPisoGeneral, false);
-      if(rep.fotosHabitaciones)rep.fotosHabitaciones.forEach(function(f,i){photoHtml+=cleanSlot("Cuarto "+(i+1),f,false);});
-      if(rep.fotosBanos)rep.fotosBanos.forEach(function(b,i){if(b){photoHtml+=cleanSlot("Baño "+(i+1)+" – Ducha",b.ducha,false);photoHtml+=cleanSlot("Baño "+(i+1)+" – Inodoro",b.inodoro,false);}});
+      var photoHtml=[];
+      photoHtml.push(cleanSlot("Foto en uniforme", rep.fotoUniforme, false));
+      photoHtml.push(cleanSlot("Piso general", rep.fotoPisoGeneral, false));
+      if(rep.fotosHabitaciones)rep.fotosHabitaciones.forEach(function(f,i){photoHtml.push(cleanSlot("Cuarto "+(i+1),f,false));});
+      if(rep.fotosBanos)rep.fotosBanos.forEach(function(b,i){if(b){photoHtml.push(cleanSlot("Baño "+(i+1)+" – Ducha",b.ducha,false));photoHtml.push(cleanSlot("Baño "+(i+1)+" – Inodoro",b.inodoro,false));}});
       ["fotosMicroondas","fotosCafetera","fotosEcofiltro","fotosLavatrastos","fotosRefrigerador","fotosEstufa","fotosTv","fotosSillon","fotosInsumos","fotosDebajoCama","fotosCloset","fotosRegadera","fotosDucha","fotosMicroondas2","fotosPlatos","fotosDetrasElect"].forEach(function(k){
         var lbl={"fotosMicroondas":"Microondas","fotosCafetera":"Cafetera","fotosEcofiltro":"Ecofiltro","fotosLavatrastos":"Lavatrastos","fotosRefrigerador":"Refrigerador","fotosEstufa":"Estufa","fotosTv":"Televisor","fotosSillon":"Sillón","fotosInsumos":"Insumos de cortesía","fotosDebajoCama":"Debajo de la cama","fotosCloset":"Clóset / Blancos","fotosRegadera":"Regadera","fotosDucha":"Ducha / Mampara","fotosMicroondas2":"Microondas interior","fotosPlatos":"Platos y cubiertos","fotosDetrasElect":"Detrás electrodomésticos"}[k]||k;
-        photoHtml+=cleanSlot(lbl,rep[k],false);
+        photoHtml.push(cleanSlot(lbl,rep[k],false));
       });
-      if(rep.fotosVentanas)photoHtml+=cleanSlot("Ventanas",rep.fotosVentanas,true);
-      if(rep.fotosGavetas)photoHtml+=cleanSlot("Gavetas",rep.fotosGavetas,true);
-      if(rep.fotosDrenajes)rep.fotosDrenajes.forEach(function(f,i){photoHtml+=cleanSlot("Drenaje baño "+(i+1),f,false);});
-      if(rep.fotosDetalle)photoHtml+=cleanSlot("Detalle extra",rep.fotosDetalle,true);
-      fotosDeMas(rep).filter(function(x){ return x.k!=="fotosTarjetas"; }).forEach(function(x){ photoHtml+=cleanSlot(x.t,x.v,Array.isArray(x.v)); });
-      if(photoHtml) L.push(sec("Evidencia fotográfica de limpieza",gallery(photoHtml)));
+      if(rep.fotosVentanas)photoHtml.push(cleanSlot("Ventanas",rep.fotosVentanas,true));
+      if(rep.fotosGavetas)photoHtml.push(cleanSlot("Gavetas",rep.fotosGavetas,true));
+      if(rep.fotosDrenajes)rep.fotosDrenajes.forEach(function(f,i){photoHtml.push(cleanSlot("Drenaje baño "+(i+1),f,false));});
+      if(rep.fotosDetalle)photoHtml.push(cleanSlot("Detalle extra",rep.fotosDetalle,true));
+      fotosDeMas(rep).filter(function(x){ return x.k!=="fotosTarjetas"; }).forEach(function(x){ photoHtml.push(cleanSlot(x.t,x.v,Array.isArray(x.v))); });
+      photoHtml=photoHtml.filter(function(c){ return c.length; });
+      if(photoHtml.length) L.push(sec("Evidencia fotográfica de limpieza",gallery(photoHtml)));
     }
 
-    L.push("<div style='margin-top:36px;padding-top:10px;border-top:1px solid #E2E2E0;font-size:10px;color:#aaa;text-align:center'>Spacio AM · Generado "+new Date().toLocaleString("es-GT")+"</div></body></html>");
-    var w=window.open("","_blank","width=900,height=750");
+    L.push(epiH`<div style='margin-top:36px;padding-top:10px;border-top:1px solid #E2E2E0;font-size:10px;color:#aaa;text-align:center'>Spacio AM · Generado ${new Date().toLocaleString("es-GT")}</div>`);
+    var w=epiVentana({titulo:rep.propiedad, estilos:estilos, cuerpo:L}, "width=900,height=750");
     if(!w) return;
-    w.document.write(L.join(""));
-    w.document.close();
     setTimeout(function(){w.print();},700);
   }
 
@@ -19170,7 +19161,7 @@ function PhotoLightbox({photos, initialIdx, onClose}) {
         {total>1&&<button onClick={next} style={{position:"absolute",right:-48,background:"rgba(255,255,255,.15)",border:"none",color:"#fff",fontSize:28,width:40,height:40,borderRadius:"50%",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",zIndex:2}}>›</button>}
       </div>
       <div style={{color:"rgba(255,255,255,.6)",fontSize:12,letterSpacing:".1em"}}>{idx+1} / {total}</div>
-      <a href={src} target="_blank" rel="noopener noreferrer" onClick={function(e){e.stopPropagation();}} style={{color:"rgba(255,255,255,.5)",fontSize:11,textDecoration:"none",display:"inline-flex",alignItems:"center",gap:5}}><Icon name="arrowUpRight" size={13} stroke="rgba(255,255,255,.5)"/>Abrir en Drive</a>
+      <a href={epiEnlace(src)} target="_blank" rel="noopener noreferrer" onClick={function(e){e.stopPropagation();}} style={{color:"rgba(255,255,255,.5)",fontSize:11,textDecoration:"none",display:"inline-flex",alignItems:"center",gap:5}}><Icon name="arrowUpRight" size={13} stroke="rgba(255,255,255,.5)"/>Abrir en Drive</a>
     </div>
   );
 }
@@ -19610,22 +19601,23 @@ function printContract(adv){
   var cons = advContracts(adv);
   function depHtml(dep){
     if(!dep) return "";
-    var src=dep.url?dep.url:dep.data;
-    if((dep.type||"").indexOf("image/")===0) return "<div class='dep'><div class='dep-t'>Comprobante de depósito</div><img src='"+driveThumb(src,1000)+"'/></div>";
-    return "<div class='dep'><div class='dep-t'>Comprobante de depósito</div><div class='dep-f'>"+String(dep.name||"Documento adjunto").replace(/</g,"&lt;")+(dep.url?" · <a href='"+driveOpen(dep.url)+"'>abrir</a>":"")+"</div></div>";
+    var src=dep.url?dep.url:dep.data, abre=dep.url?driveOpen(dep.url):"";
+    if((dep.type||"").indexOf("image/")===0) return epiH`<div class='dep'><div class='dep-t'>Comprobante de depósito</div><img src='${driveThumb(src,1000)}'/></div>`;
+    return epiH`<div class='dep'><div class='dep-t'>Comprobante de depósito</div><div class='dep-f'>${dep.name||"Documento adjunto"}${abre?epiH` · <a href='${abre}'>abrir</a>`:""}</div></div>`;
   }
   var sections = cons.map(function(c,i){
     var av=Object.assign({vendorName:adv.vendorName},c);
-    var txt=c.contractText||buildContractText(av);
-    var body=txt.split("\n").map(function(l){ return l.trim()? "<p style='margin:0 0 10px'>"+l.replace(/</g,"&lt;")+"</p>" : "<div style='height:8px'></div>"; }).join("");
-    var head=cons.length>1?"<div class='cn'>Contrato "+(i+1)+" · Q"+(c.monto||0).toLocaleString("es-GT")+"</div>":"";
-    var firma=c.firma?"<img class='fsig' src='"+driveThumb(c.firma,800)+"'/>":"";
-    return "<section class='c'>"+head+"<h1>SOLICITUD Y RECIBO DE ADELANTO DE PAGO</h1>"+body+firma+"<div class='sig'>"+(adv.vendorName||"")+"</div>"+depHtml(c.comprobanteDeposito)+"</section>";
-  }).join("<div class='pb'></div>");
-  var html = "<html><head><meta charset='UTF-8'><title>Adelanto — "+(adv.vendorName||"")+"</title>"
-    + "<style>body{font-family:Georgia,serif;max-width:720px;margin:40px auto;padding:0 28px;color:#3E3F3F;line-height:1.65}h1{font-size:22px;font-weight:400;letter-spacing:.04em;text-align:center;margin:0 0 30px}p{font-size:14px}.cn{font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:#E9826A;font-weight:700;margin-bottom:14px}.fsig{max-height:60px;display:block;margin:54px 0 2px}.sig{margin-top:6px;border-top:1px solid #3E3F3F;width:300px;padding-top:6px;font-size:13px}.dep{margin-top:28px;border-top:1px solid #D8D4CE;padding-top:14px}.dep-t{font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:#938B8A;font-weight:700;margin-bottom:10px}.dep img{max-width:100%;border:1px solid #D8D4CE;border-radius:8px}.dep-f{font-size:13px;background:#F5F3F0;border:1px solid #D8D4CE;border-radius:8px;padding:12px 14px}.pb{page-break-after:always}@media print{body{margin:20px}}</style>"
-    + "</head><body>"+sections+"</body></html>";
-  var w=window.open("","_blank","width=820,height=900"); if(!w) return; w.document.write(html); w.document.close();
+    var txt=String(c.contractText||buildContractText(av));
+    var body=txt.split("\n").map(function(l){ return l.trim()? epiH`<p style='margin:0 0 10px'>${l}</p>` : epiH`<div style='height:8px'></div>`; });
+    var head=cons.length>1?epiH`<div class='cn'>Contrato ${i+1} · Q${(c.monto||0).toLocaleString("es-GT")}</div>`:"";
+    var firma=c.firma?epiH`<img class='fsig' src='${driveThumb(c.firma,800)}'/>`:"";
+    return epiH`${i?epiH`<div class='pb'></div>`:""}<section class='c'>${head}<h1>SOLICITUD Y RECIBO DE ADELANTO DE PAGO</h1>${body}${firma}<div class='sig'>${adv.vendorName||""}</div>${depHtml(c.comprobanteDeposito)}</section>`;
+  });
+  epiVentana({
+    titulo:"Adelanto — "+(adv.vendorName||""),
+    estilos:epiH`<style>body{font-family:Georgia,serif;max-width:720px;margin:40px auto;padding:0 28px;color:#3E3F3F;line-height:1.65}h1{font-size:22px;font-weight:400;letter-spacing:.04em;text-align:center;margin:0 0 30px}p{font-size:14px}.cn{font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:#E9826A;font-weight:700;margin-bottom:14px}.fsig{max-height:60px;display:block;margin:54px 0 2px}.sig{margin-top:6px;border-top:1px solid #3E3F3F;width:300px;padding-top:6px;font-size:13px}.dep{margin-top:28px;border-top:1px solid #D8D4CE;padding-top:14px}.dep-t{font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:#938B8A;font-weight:700;margin-bottom:10px}.dep img{max-width:100%;border:1px solid #D8D4CE;border-radius:8px}.dep-f{font-size:13px;background:#F5F3F0;border:1px solid #D8D4CE;border-radius:8px;padding:12px 14px}.pb{page-break-after:always}@media print{body{margin:20px}}</style>`,
+    cuerpo:sections
+  }, "width=820,height=900");
 }
 
 /* ═════════════════════════════════════════════════════════════════
@@ -19924,7 +19916,6 @@ function pgFocusTechs(pago, focus){
 /* Recibo imprimible / PDF (window.print). focusEmail limita a un solo técnico. */
 function printComprobante(pago, company, focusEmail){
   if(!pago) return;
-  function esc(s){ return String(s==null?"":s).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c];}); }
   var coName=(company&&company.name)?company.name:"Spacio AM S.A.";
   var coNit =(company&&company.nit)?company.nit:"118287796";
   var techs=pgFocusTechs(pago, focusEmail);
@@ -19937,74 +19928,55 @@ function printComprobante(pago, company, focusEmail){
     : "—";
   var sections=techs.map(function(t){
     var rows=t.trabajos.map(function(w){
-      return "<tr><td class='dt'>"+fmtDate(w.fecha)+"</td><td>"+esc(w.propiedad)+"<div class='cat'>"+esc(w.categoria)+"</div></td><td class='num'>"+pgMoney(w.monto)+"</td></tr>";
-    }).join("");
-    var descRow=t.adelanto>0?"<tr class='disc'><td colspan='2'>Descuento — adelanto (cuota semanal)</td><td class='num'>−"+pgMoney(t.adelanto)+"</td></tr>":"";
-    return "<section class='grp'>"
-      + (multi?"<h2>"+esc(t.vendorName)+"</h2>":"")
-      + "<table><thead><tr><th>Fecha</th><th>Trabajo</th><th class='num'>Monto</th></tr></thead><tbody>"+rows+"</tbody>"
-      + "<tfoot>"
-      + "<tr class='sub'><td colspan='2'>Subtotal</td><td class='num'>"+pgMoney(t.subtotal)+"</td></tr>"
-      + descRow
-      + "<tr class='net'><td colspan='2'>Neto a pagar</td><td class='num'>"+pgMoney(t.neto)+"</td></tr>"
-      + "</tfoot></table></section>";
-  }).join("");
-  var grand = multi ? "<div class='grand'>"
-      + "<div class='gr'><span>Total bruto</span><b>"+pgMoney(gBruto)+"</b></div>"
-      + (gDesc>0?"<div class='gr disc'><span>Descuentos por adelanto</span><b>−"+pgMoney(gDesc)+"</b></div>":"")
-      + "<div class='gr net'><span>Total neto pagado</span><b>"+pgMoney(gNeto)+"</b></div>"
-      + "</div>" : "";
+      return epiH`<tr><td class='dt'>${fmtDate(w.fecha)}</td><td>${w.propiedad}<div class='cat'>${w.categoria}</div></td><td class='num'>${pgMoney(w.monto)}</td></tr>`;
+    });
+    var descRow=t.adelanto>0?epiH`<tr class='disc'><td colspan='2'>Descuento — adelanto (cuota semanal)</td><td class='num'>−${pgMoney(t.adelanto)}</td></tr>`:"";
+    return epiH`<section class='grp'>${multi?epiH`<h2>${t.vendorName}</h2>`:""}<table><thead><tr><th>Fecha</th><th>Trabajo</th><th class='num'>Monto</th></tr></thead><tbody>${rows}</tbody><tfoot><tr class='sub'><td colspan='2'>Subtotal</td><td class='num'>${pgMoney(t.subtotal)}</td></tr>${descRow}<tr class='net'><td colspan='2'>Neto a pagar</td><td class='num'>${pgMoney(t.neto)}</td></tr></tfoot></table></section>`;
+  });
+  var grand = multi ? epiH`<div class='grand'><div class='gr'><span>Total bruto</span><b>${pgMoney(gBruto)}</b></div>${gDesc>0?epiH`<div class='gr disc'><span>Descuentos por adelanto</span><b>−${pgMoney(gDesc)}</b></div>`:""}<div class='gr net'><span>Total neto pagado</span><b>${pgMoney(gNeto)}</b></div></div>` : "";
   var soporte="";
   if(pago.soporte&&(pago.soporte.url||pago.soporte.data)){
-    var sopSrc=pago.soporte.url?driveThumb(pago.soporte.url,1400):pago.soporte.data;
-    if((pago.soporte.type||"").indexOf("image/")===0){
-      soporte="<div class='sop'><div class='sop-t'>Comprobante de transferencia</div><img src='"+sopSrc+"' alt='soporte'/></div>";
-    } else {
-      soporte="<div class='sop'><div class='sop-t'>Comprobante de transferencia</div><div class='sop-f'>📄 "+esc(pago.soporte.name||"Documento adjunto (PDF)")+"</div></div>";
-    }
+    soporte=epiH`<div class='sop'><div class='sop-t'>Comprobante de transferencia</div>${(pago.soporte.type||"").indexOf("image/")===0
+      ? epiH`<img src='${driveThumb(pago.soporte.url||pago.soporte.data,1400)}' alt='soporte'/>`
+      : epiH`<div class='sop-f'>📄 ${pago.soporte.name||"Documento adjunto (PDF)"}</div>`}</div>`;
   }
-  var css="*{box-sizing:border-box}body{font-family:'Montserrat',-apple-system,Segoe UI,Roboto,sans-serif;color:#3E3F3F;max-width:760px;margin:32px auto;padding:0 34px;-webkit-font-smoothing:antialiased}"
-    +".hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #D8D4CE;padding-bottom:20px;margin-bottom:22px}"
-    +".hd img{height:56px;width:auto}"
-    +".co{text-align:right;font-size:11px;color:#938B8A;line-height:1.7;letter-spacing:.04em}.co b{color:#3E3F3F;font-size:13px;letter-spacing:.02em}"
-    +"h1{font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:26px;letter-spacing:.01em;margin:0 0 2px}"
-    +".elig{font-size:9.5px;letter-spacing:.28em;text-transform:uppercase;color:#E9826A;font-weight:700;margin-bottom:10px}"
-    +".meta{display:flex;flex-wrap:wrap;gap:26px;margin:0 0 26px;font-size:11px}"
-    +".meta div span{display:block;font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;color:#938B8A;font-weight:700;margin-bottom:3px}"
-    +".meta div b{font-size:13px;font-weight:600;color:#3E3F3F}"
-    +".grp{margin-bottom:22px}.grp h2{font-family:Georgia,serif;font-weight:400;font-size:17px;margin:0 0 8px;color:#3E3F3F}"
-    +"table{width:100%;border-collapse:collapse;font-size:12px}"
-    +"thead th{text-align:left;font-size:8.5px;letter-spacing:.16em;text-transform:uppercase;color:#938B8A;font-weight:700;padding:0 0 7px;border-bottom:1px solid #D8D4CE}"
-    +"tbody td{padding:9px 0;border-bottom:1px solid #EAE6E0;vertical-align:top}"
-    +".dt{color:#938B8A;white-space:nowrap;width:78px}.cat{font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:#938B8A;margin-top:3px}"
-    +".num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}"
-    +"tfoot td{padding:7px 0;font-size:12px}tfoot .sub td{color:#938B8A;padding-top:11px}"
-    +"tfoot .disc td{color:#E9826A}tfoot .net td{font-weight:700;font-size:13.5px;border-top:1.5px solid #3E3F3F;padding-top:9px}"
-    +".grand{margin-top:8px;border-top:2px solid #3E3F3F;padding-top:12px}"
-    +".grand .gr{display:flex;justify-content:space-between;font-size:12.5px;padding:4px 0;color:#938B8A}.grand .gr b{color:#3E3F3F;font-variant-numeric:tabular-nums}"
-    +".grand .disc b{color:#E9826A}.grand .net{font-size:15px;color:#3E3F3F;font-weight:700}.grand .net b{color:#3d6b52}"
-    +".sop{margin-top:28px;border-top:1px solid #D8D4CE;padding-top:16px}.sop-t{font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;color:#938B8A;font-weight:700;margin-bottom:10px}"
-    +".sop img{max-width:100%;border:1px solid #D8D4CE;border-radius:10px}.sop-f{font-size:12px;color:#3E3F3F;background:#F5F3F0;border:1px solid #D8D4CE;border-radius:8px;padding:12px 14px}"
-    +".ft{margin-top:36px;border-top:1px solid #EAE6E0;padding-top:12px;font-size:9.5px;color:#B8B2AC;text-align:center;letter-spacing:.04em}"
-    +"@media print{body{margin:0;padding:20px 26px}@page{margin:14mm}}";
-  var html="<html><head><meta charset='UTF-8'><title>Comprobante "+esc(pago.folio)+"</title>"
-    + "<link href='https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap' rel='stylesheet'>"
-    + "<style>"+css+"</style></head><body>"
-    + "<div class='hd'><img src='"+LOGO_STAMP+"' alt='Spacio AM'/><div class='co'><b>"+esc(coName)+"</b><br>NIT: "+esc(coNit)+"</div></div>"
-    + "<div class='elig'>Comprobante de pago · "+pgTipoLabel(pago.tipo)+"</div>"
-    + "<h1>"+(((focusEmail||techs.length===1)&&techs[0])?esc(techs[0].vendorName):"Pago a técnicos")+"</h1>"
-    + "<div class='meta'>"
-    +   "<div><span>Folio</span><b>"+esc(pago.folio)+"</b></div>"
-    +   "<div><span>Fecha de pago</span><b>"+fmtDate(pago.fechaPago)+"</b></div>"
-    +   "<div><span>Período</span><b>"+rango+"</b></div>"
-    +   "<div><span>Trabajos</span><b>"+techs.reduce(function(s,t){return s+t.trabajos.length;},0)+"</b></div>"
-    + "</div>"
-    + sections
-    + grand
-    + soporte
-    + "<div class='ft'>Spacio AM · Comprobante generado el "+new Date().toLocaleString("es-GT")+" · Hay espacios donde despertar se siente como un sueño.</div>"
-    + "</body></html>";
-  var w=window.open("","_blank","width=860,height=920"); if(!w) return; w.document.write(html); w.document.close();
+  var css=epiH`*{box-sizing:border-box}body{font-family:'Montserrat',-apple-system,Segoe UI,Roboto,sans-serif;color:#3E3F3F;max-width:760px;margin:32px auto;padding:0 34px;-webkit-font-smoothing:antialiased}
+    .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #D8D4CE;padding-bottom:20px;margin-bottom:22px}
+    .hd img{height:56px;width:auto}
+    .co{text-align:right;font-size:11px;color:#938B8A;line-height:1.7;letter-spacing:.04em}.co b{color:#3E3F3F;font-size:13px;letter-spacing:.02em}
+    h1{font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:26px;letter-spacing:.01em;margin:0 0 2px}
+    .elig{font-size:9.5px;letter-spacing:.28em;text-transform:uppercase;color:#E9826A;font-weight:700;margin-bottom:10px}
+    .meta{display:flex;flex-wrap:wrap;gap:26px;margin:0 0 26px;font-size:11px}
+    .meta div span{display:block;font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;color:#938B8A;font-weight:700;margin-bottom:3px}
+    .meta div b{font-size:13px;font-weight:600;color:#3E3F3F}
+    .grp{margin-bottom:22px}.grp h2{font-family:Georgia,serif;font-weight:400;font-size:17px;margin:0 0 8px;color:#3E3F3F}
+    table{width:100%;border-collapse:collapse;font-size:12px}
+    thead th{text-align:left;font-size:8.5px;letter-spacing:.16em;text-transform:uppercase;color:#938B8A;font-weight:700;padding:0 0 7px;border-bottom:1px solid #D8D4CE}
+    tbody td{padding:9px 0;border-bottom:1px solid #EAE6E0;vertical-align:top}
+    .dt{color:#938B8A;white-space:nowrap;width:78px}.cat{font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:#938B8A;margin-top:3px}
+    .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+    tfoot td{padding:7px 0;font-size:12px}tfoot .sub td{color:#938B8A;padding-top:11px}
+    tfoot .disc td{color:#E9826A}tfoot .net td{font-weight:700;font-size:13.5px;border-top:1.5px solid #3E3F3F;padding-top:9px}
+    .grand{margin-top:8px;border-top:2px solid #3E3F3F;padding-top:12px}
+    .grand .gr{display:flex;justify-content:space-between;font-size:12.5px;padding:4px 0;color:#938B8A}.grand .gr b{color:#3E3F3F;font-variant-numeric:tabular-nums}
+    .grand .disc b{color:#E9826A}.grand .net{font-size:15px;color:#3E3F3F;font-weight:700}.grand .net b{color:#3d6b52}
+    .sop{margin-top:28px;border-top:1px solid #D8D4CE;padding-top:16px}.sop-t{font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;color:#938B8A;font-weight:700;margin-bottom:10px}
+    .sop img{max-width:100%;border:1px solid #D8D4CE;border-radius:10px}.sop-f{font-size:12px;color:#3E3F3F;background:#F5F3F0;border:1px solid #D8D4CE;border-radius:8px;padding:12px 14px}
+    .ft{margin-top:36px;border-top:1px solid #EAE6E0;padding-top:12px;font-size:9.5px;color:#B8B2AC;text-align:center;letter-spacing:.04em}
+    @media print{body{margin:0;padding:20px 26px}@page{margin:14mm}}`;
+  var w=epiVentana({
+    titulo:"Comprobante "+(pago.folio||""),
+    estilos:epiH`<link href='https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap' rel='stylesheet'><style>${css}</style>`,
+    cuerpo:[
+      epiH`<div class='hd'><img src='${LOGO_STAMP}' alt='Spacio AM'/><div class='co'><b>${coName}</b><br>NIT: ${coNit}</div></div>`,
+      epiH`<div class='elig'>Comprobante de pago · ${pgTipoLabel(pago.tipo)}</div>`,
+      epiH`<h1>${((focusEmail||techs.length===1)&&techs[0])?techs[0].vendorName:"Pago a técnicos"}</h1>`,
+      epiH`<div class='meta'><div><span>Folio</span><b>${pago.folio}</b></div><div><span>Fecha de pago</span><b>${fmtDate(pago.fechaPago)}</b></div><div><span>Período</span><b>${rango}</b></div><div><span>Trabajos</span><b>${techs.reduce(function(s,t){return s+t.trabajos.length;},0)}</b></div></div>`,
+      sections, grand, soporte,
+      epiH`<div class='ft'>Spacio AM · Comprobante generado el ${new Date().toLocaleString("es-GT")} · Hay espacios donde despertar se siente como un sueño.</div>`
+    ]
+  }, "width=860,height=920");
+  if(!w) return;
   setTimeout(function(){ try{ w.focus(); }catch(_){} }, 200);
 }
 
@@ -21001,7 +20973,6 @@ function PagosHistory({pagos, vendors, company, isAdmin, meEmails, meNames, reps
    Se rehace un "card" limpio y autocontenido y se rasteriza con html2canvas.
    El adjunto de transferencia NO se incluye aquí (evita imágenes de Drive
    que ensucian el canvas por CORS); ese soporte se comparte por separado. */
-function pgEsc(s){ return String(s==null?"":s).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c];}); }
 function pgComprobanteCardHTML(pago, company, focusEmail){
   var coName=(company&&company.name)?company.name:"Spacio AM S.A.";
   var coNit =(company&&company.nit)?company.nit:"118287796";
@@ -21013,45 +20984,23 @@ function pgComprobanteCardHTML(pago, company, focusEmail){
   var rango=(pago.rangoDesde||pago.rangoHasta)?(fmtDate(pago.rangoDesde)+(pago.rangoHasta&&pago.rangoHasta!==pago.rangoDesde?" — "+fmtDate(pago.rangoHasta):"")):"—";
   var title=((focusEmail||techs.length===1)&&techs[0])?techs[0].vendorName:"Pago a técnicos";
   var meta=[["Folio",pago.folio],["Fecha de pago",fmtDate(pago.fechaPago)],["Período",rango],["Tipo",pgTipoLabel(pago.tipo)]];
-  var metaHtml=meta.map(function(m){return "<div><div style=\"font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#938B8A;margin-bottom:3px\">"+pgEsc(m[0])+"</div><div style=\"font-size:13px;font-weight:600;color:#3E3F3F\">"+pgEsc(m[1])+"</div></div>";}).join("");
+  var metaHtml=meta.map(function(m){return epiH`<div><div style="font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#938B8A;margin-bottom:3px">${m[0]}</div><div style="font-size:13px;font-weight:600;color:#3E3F3F">${m[1]}</div></div>`;});
   var groups=techs.map(function(t){
     var rows=t.trabajos.map(function(w){
-      return "<div style=\"display:flex;justify-content:space-between;gap:12px;padding:9px 14px;border-bottom:1px solid #EFEBE5\"><div><div style=\"font-size:12.5px;font-weight:600;color:#3E3F3F\">"+pgEsc(w.propiedad)+"</div><div style=\"font-size:10px;color:#938B8A;margin-top:2px\">"+fmtDate(w.fecha)+" · "+pgEsc(w.categoria)+"</div></div><div style=\"font-size:12.5px;font-weight:600;color:#3E3F3F;white-space:nowrap\">"+pgMoney(w.monto)+"</div></div>";
-    }).join("");
-    var desc=t.adelanto>0?"<div style=\"display:flex;justify-content:space-between;font-size:11.5px;color:#E9826A;padding:2px 0\"><span>Descuento — adelanto</span><b>−"+pgMoney(t.adelanto)+"</b></div>":"";
-    return "<div style=\"margin-bottom:16px\">"
-      +(multi?"<div style=\"font-size:15px;font-weight:600;color:#3E3F3F;font-family:Georgia,serif;margin-bottom:6px\">"+pgEsc(t.vendorName)+"</div>":"")
-      +"<div style=\"border:1px solid #E4DFD8;border-radius:12px;overflow:hidden\">"+rows
-      +"<div style=\"padding:10px 14px;background:#F7F5F1\">"
-      +"<div style=\"display:flex;justify-content:space-between;font-size:11.5px;color:#938B8A;padding:2px 0\"><span>Subtotal</span><b style=\"color:#3E3F3F\">"+pgMoney(t.subtotal)+"</b></div>"
-      +desc
-      +"<div style=\"display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:#3E3F3F;padding:6px 0 0;margin-top:4px;border-top:1.5px solid #E4DFD8\"><span>Neto a pagar</span><b style=\"color:#3d6b52\">"+pgMoney(t.neto)+"</b></div>"
-      +"</div></div></div>";
-  }).join("");
-  var grand=multi?"<div style=\"border-top:2px solid #3E3F3F;padding-top:12px;margin-top:4px\">"
-      +"<div style=\"display:flex;justify-content:space-between;font-size:12px;color:#938B8A;padding:3px 0\"><span>Total bruto</span><b style=\"color:#3E3F3F\">"+pgMoney(gBruto)+"</b></div>"
-      +(gDesc>0?"<div style=\"display:flex;justify-content:space-between;font-size:12px;color:#E9826A;padding:3px 0\"><span>Descuentos por adelanto</span><b>−"+pgMoney(gDesc)+"</b></div>":"")
-      +"<div style=\"display:flex;justify-content:space-between;font-size:16px;font-weight:700;color:#3E3F3F;padding:6px 0 0\"><span>Total neto pagado</span><b style=\"color:#3d6b52\">"+pgMoney(gNeto)+"</b></div>"
-      +"</div>":"";
-  return "<div style=\"width:760px;box-sizing:border-box;background:#fff;padding:40px 44px;font-family:Montserrat,Helvetica,Arial,sans-serif;color:#3E3F3F\">"
-    +"<div style=\"display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #E4DFD8;padding-bottom:20px;margin-bottom:22px\">"
-    +"<img src=\""+LOGO_STAMP+"\" style=\"width:54px;height:54px;object-fit:contain\"/>"
-    +"<div style=\"text-align:right;font-size:10.5px;line-height:1.6;color:#938B8A\"><b style=\"color:#3E3F3F;font-size:12px\">"+pgEsc(coName)+"</b><br>NIT: "+pgEsc(coNit)+"</div>"
-    +"</div>"
-    +"<div style=\"font-size:9.5px;font-weight:700;letter-spacing:.26em;text-transform:uppercase;color:#E9826A;margin-bottom:8px\">Comprobante de pago · "+pgTipoLabel(pago.tipo)+"</div>"
-    +"<div style=\"font-size:26px;font-weight:600;font-family:Georgia,serif;margin-bottom:4px\">"+pgEsc(title)+"</div>"
-    +"<div style=\"font-size:12px;color:#938B8A;margin-bottom:22px\">"+pgEsc(pago.folio)+" · "+fmtDate(pago.fechaPago)+"</div>"
-    +"<div style=\"display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px\">"+metaHtml+"</div>"
-    +groups+grand
-    +"<div style=\"margin-top:26px;border-top:1px solid #E4DFD8;padding-top:12px;font-size:9px;color:#B8B2AC;text-align:center;letter-spacing:.04em\">Spacio AM · Generado el "+new Date().toLocaleString("es-GT")+" · Hay espacios en donde sueñas con volver a despertar.</div>"
-    +"</div>";
+      return epiH`<div style="display:flex;justify-content:space-between;gap:12px;padding:9px 14px;border-bottom:1px solid #EFEBE5"><div><div style="font-size:12.5px;font-weight:600;color:#3E3F3F">${w.propiedad}</div><div style="font-size:10px;color:#938B8A;margin-top:2px">${fmtDate(w.fecha)} · ${w.categoria}</div></div><div style="font-size:12.5px;font-weight:600;color:#3E3F3F;white-space:nowrap">${pgMoney(w.monto)}</div></div>`;
+    });
+    var desc=t.adelanto>0?epiH`<div style="display:flex;justify-content:space-between;font-size:11.5px;color:#E9826A;padding:2px 0"><span>Descuento — adelanto</span><b>−${pgMoney(t.adelanto)}</b></div>`:"";
+    return epiH`<div style="margin-bottom:16px">${multi?epiH`<div style="font-size:15px;font-weight:600;color:#3E3F3F;font-family:Georgia,serif;margin-bottom:6px">${t.vendorName}</div>`:""}<div style="border:1px solid #E4DFD8;border-radius:12px;overflow:hidden">${rows}<div style="padding:10px 14px;background:#F7F5F1"><div style="display:flex;justify-content:space-between;font-size:11.5px;color:#938B8A;padding:2px 0"><span>Subtotal</span><b style="color:#3E3F3F">${pgMoney(t.subtotal)}</b></div>${desc}<div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:#3E3F3F;padding:6px 0 0;margin-top:4px;border-top:1.5px solid #E4DFD8"><span>Neto a pagar</span><b style="color:#3d6b52">${pgMoney(t.neto)}</b></div></div></div></div>`;
+  });
+  var grand=multi?epiH`<div style="border-top:2px solid #3E3F3F;padding-top:12px;margin-top:4px"><div style="display:flex;justify-content:space-between;font-size:12px;color:#938B8A;padding:3px 0"><span>Total bruto</span><b style="color:#3E3F3F">${pgMoney(gBruto)}</b></div>${gDesc>0?epiH`<div style="display:flex;justify-content:space-between;font-size:12px;color:#E9826A;padding:3px 0"><span>Descuentos por adelanto</span><b>−${pgMoney(gDesc)}</b></div>`:""}<div style="display:flex;justify-content:space-between;font-size:16px;font-weight:700;color:#3E3F3F;padding:6px 0 0"><span>Total neto pagado</span><b style="color:#3d6b52">${pgMoney(gNeto)}</b></div></div>`:"";
+  return epiH`<div style="width:760px;box-sizing:border-box;background:#fff;padding:40px 44px;font-family:Montserrat,Helvetica,Arial,sans-serif;color:#3E3F3F"><div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #E4DFD8;padding-bottom:20px;margin-bottom:22px"><img src="${LOGO_STAMP}" style="width:54px;height:54px;object-fit:contain"/><div style="text-align:right;font-size:10.5px;line-height:1.6;color:#938B8A"><b style="color:#3E3F3F;font-size:12px">${coName}</b><br>NIT: ${coNit}</div></div><div style="font-size:9.5px;font-weight:700;letter-spacing:.26em;text-transform:uppercase;color:#E9826A;margin-bottom:8px">Comprobante de pago · ${pgTipoLabel(pago.tipo)}</div><div style="font-size:26px;font-weight:600;font-family:Georgia,serif;margin-bottom:4px">${title}</div><div style="font-size:12px;color:#938B8A;margin-bottom:22px">${pago.folio} · ${fmtDate(pago.fechaPago)}</div><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px">${metaHtml}</div>${groups}${grand}<div style="margin-top:26px;border-top:1px solid #E4DFD8;padding-top:12px;font-size:9px;color:#B8B2AC;text-align:center;letter-spacing:.04em">Spacio AM · Generado el ${new Date().toLocaleString("es-GT")} · Hay espacios en donde sueñas con volver a despertar.</div></div>`;
 }
 async function pgRenderCanvas(pago, company, focusEmail){
   if(window.EpiLibs) await window.EpiLibs.cargar("html2canvas");   // se baja la primera vez (index.html)
   if(!window.html2canvas) throw new Error("No cargó la librería de imagen. Recarga la página e intenta de nuevo.");
   var host=document.createElement("div");
   host.style.cssText="position:fixed;left:-10000px;top:0;z-index:-1;background:#fff";
-  host.innerHTML=pgComprobanteCardHTML(pago, company, focusEmail);
+  host.innerHTML=pgComprobanteCardHTML(pago, company, focusEmail).t;
   document.body.appendChild(host);
   var card=host.firstChild;
   await new Promise(function(r){setTimeout(r,90);});
@@ -21238,7 +21187,7 @@ function PagoComprobanteModal({pago, company, isAdmin, focusEmail, onClose, onSv
                 {okMsg&&<div style={{padding:"9px 13px",borderRadius:8,background:"#E8F2ED",color:C.green,fontSize:12.5,fontWeight:600}}>✓ Comprobante subido con éxito.</div>}
                 {(soporte.type||"").indexOf("image/")===0
                   ? <img src={soporte.url?driveThumb(soporte.url,1200):soporte.data} alt="soporte" loading="lazy" style={{maxWidth:"100%",borderRadius:10,border:"1px solid "+C.gray,background:"#f0f0f0"}} onError={function(e){var raw=soporte.url||soporte.data;if(raw&&e.target.src!==raw)e.target.src=raw;}}/>
-                  : <a href={soporte.url||soporte.data} target="_blank" rel="noopener" download={soporte.url?undefined:soporte.name} style={{display:"flex",alignItems:"center",gap:10,background:C.surfaceWarm,border:"1px solid "+C.gray,borderRadius:8,padding:"12px 14px",fontSize:13,color:C.black,textDecoration:"none",fontWeight:600}}><span style={{fontSize:18}}>📄</span>{soporte.name||"Documento adjunto"}<span style={{marginLeft:"auto",fontSize:11,color:C.earth}}>{soporte.url?"Ver":"Descargar"}</span></a>}
+                  : <a href={epiEnlace(soporte.url||soporte.data)} target="_blank" rel="noopener" download={soporte.url?undefined:soporte.name} style={{display:"flex",alignItems:"center",gap:10,background:C.surfaceWarm,border:"1px solid "+C.gray,borderRadius:8,padding:"12px 14px",fontSize:13,color:C.black,textDecoration:"none",fontWeight:600}}><span style={{fontSize:18}}>📄</span>{soporte.name||"Documento adjunto"}<span style={{marginLeft:"auto",fontSize:11,color:C.earth}}>{soporte.url?"Ver":"Descargar"}</span></a>}
                 {isAdmin&&<button onClick={function(){saveSoporte(null);}} style={{alignSelf:"flex-start",background:"none",border:"none",color:C.red,fontSize:11.5,fontWeight:600,cursor:"pointer",padding:0}}>Quitar soporte</button>}
               </div>
             ):(
@@ -21726,7 +21675,7 @@ function AdvanceRequest({vendor, reps, adelantos, allAdelantos, onSvAdelantos}){
           <div style={{fontSize:14,fontWeight:700,color:C.green}}>Tu contrato está listo para firmar</div>
           <div style={{fontSize:12,color:C.black,lineHeight:1.6,textWrap:"pretty"}}>{enviado.correo===false?"No pudimos mandarte el correo, pero puedes firmarlo aquí mismo.":<>Te lo enviamos a <b>{enviado.email}</b>. También puedes abrirlo aquí.</>} Cuando lo firmes, el administrador hará el depósito.</div>
           <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-            <a href={enviado.url} target="_blank" rel="noopener" style={{flex:"1 1 160px",textAlign:"center",padding:"12px 16px",minHeight:44,boxSizing:"border-box",borderRadius:"var(--sa-pill)",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,textDecoration:"none"}}>Firmar ahora →</a>
+            <a href={epiEnlace(enviado.url)} target="_blank" rel="noopener" style={{flex:"1 1 160px",textAlign:"center",padding:"12px 16px",minHeight:44,boxSizing:"border-box",borderRadius:"var(--sa-pill)",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,textDecoration:"none"}}>Firmar ahora →</a>
             <button onClick={function(){setEnviado(null);}} style={{padding:"12px 16px",minHeight:44,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:12,fontWeight:600,cursor:"pointer"}}>Cerrar</button>
           </div>
         </div>
@@ -21752,7 +21701,7 @@ function AdvanceRequest({vendor, reps, adelantos, allAdelantos, onSvAdelantos}){
               var porFirmar=a.status==="por_firmar"&&a.docs&&a.docs.id;
               var estado=isActivo?"activo":(a.status==="por_depositar"?"esperando depósito":(a.status==="por_firmar"?"por firmar":"pendiente de aprobación"));
               var sub=isActivo?("Saldo Q"+advQ(st.saldo)+" · "+advCuotaLabel(a)):(a.status==="por_depositar"?"Firmado · el admin realizará el depósito":(a.status==="por_firmar"?"Fírmalo desde el correo o toca aquí":"En revisión")); return (
-              <button key={a.id} onClick={function(){ if(porFirmar){ window.open(a.docs.url||docsLinkFirma(a.docs.id),"_blank","noopener"); } else setPreview(a);}} style={{textAlign:"left",background:"#fff",border:"1px solid "+C.line,borderRadius:14,padding:"13px 15px",display:"flex",alignItems:"center",gap:12,cursor:"pointer",boxShadow:"var(--sa-shadow-sm)"}}>
+              <button key={a.id} onClick={function(){ if(porFirmar){ window.open(epiEnlace(a.docs.url)||docsLinkFirma(a.docs.id),"_blank","noopener"); } else setPreview(a);}} style={{textAlign:"left",background:"#fff",border:"1px solid "+C.line,borderRadius:14,padding:"13px 15px",display:"flex",alignItems:"center",gap:12,cursor:"pointer",boxShadow:"var(--sa-shadow-sm)"}}>
                 <span style={{width:9,height:9,borderRadius:"50%",background:dot,flexShrink:0}}/>
                 <div style={{flex:1}}>
                   <div style={{fontSize:13,fontWeight:700,color:C.black}}>Q{(a.monto||0).toLocaleString()} <span style={{fontWeight:500,color:C.earth,fontSize:11.5}}>· {estado}</span></div>
@@ -22136,7 +22085,7 @@ function AdvancesAdmin({adelantos, reps, vendors, onSvAdelantos}){
                   <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
                     <button onClick={function(){activateDeposit(a);}} disabled={!dep} style={{flex:1,minWidth:150,padding:"11px",borderRadius:"var(--sa-pill)",border:"none",background:dep?C.green:C.gray,color:"#fff",fontSize:12.5,fontWeight:700,cursor:dep?"pointer":"not-allowed"}}>Activar adelanto</button>
                     {a.docs&&a.docs.id
-                      ? <a href={a.docs.url||docsLinkFirma(a.docs.id)} target="_blank" rel="noopener" style={{padding:"11px 18px",borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12.5,fontWeight:600,textDecoration:"none"}}>Ver en Docs</a>
+                      ? <a href={epiEnlace(a.docs.url)||docsLinkFirma(a.docs.id)} target="_blank" rel="noopener" style={{padding:"11px 18px",borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12.5,fontWeight:600,textDecoration:"none"}}>Ver en Docs</a>
                       : <button onClick={function(){setPreview(a);}} style={{padding:"11px 18px",borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12.5,fontWeight:600,cursor:"pointer"}}>Ver contrato</button>}
                     <button onClick={function(){delAdv(a);}} title="Eliminar" style={{padding:"11px 14px",borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:12,cursor:"pointer"}}><Icon name="trash" size={15} stroke={C.earth}/></button>
                   </div>
