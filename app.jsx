@@ -9049,7 +9049,7 @@ function DetailModalView({rep,vendors,props,onClose,onMarkPaid,onDelete,onSave,o
 
           {rep.montoPedido&&!editing&&(
             <div role="status" style={{background:"#FEF0EC",borderRadius:12,padding:"14px 16px",display:"flex",flexDirection:"column",gap:10,fontSize:12.5,color:C.black,lineHeight:1.6}}>
-              <div><b>{rep.montoPedido.sinSesion?"Llegó sin sesión.":"Monto por confirmar."}</b> {rep.montoPedido.sinSesion?"No se sabe con qué cuenta se envió: revisa que sea de quien dice. ":""}{rep.montoPedido.pidio?"Pidió "+epiMoney(rep.montoPedido.pidio)+(rep.montoPedido.tarifa?" y la tarifa es "+epiMoney(rep.montoPedido.tarifa):"")+". ":""}Ahora está en {rep.total?epiMoney(rep.total):"blanco"}.</div>
+              <div><b>{rep.montoPedido.sinSesion?"Llegó sin sesión.":rep.montoPedido.otraCuenta?"Lo envió otra cuenta.":"Monto por confirmar."}</b> {rep.montoPedido.sinSesion?"No se sabe con qué cuenta se envió: revisa que sea de quien dice. ":rep.montoPedido.otraCuenta?"No llegó con la cuenta de esa persona: revisa que sea de quien dice. ":""}{rep.montoPedido.pidio?"Pidió "+epiMoney(rep.montoPedido.pidio)+(rep.montoPedido.tarifa?" y la tarifa es "+epiMoney(rep.montoPedido.tarifa):"")+". ":""}Ahora está en {rep.total?epiMoney(rep.total):"blanco"}.</div>
               {!readOnly&&<button onClick={function(){ onSave(Object.assign({},rep,{montoVisto:true})); }} style={{alignSelf:"flex-start",minHeight:44,padding:"10px 16px",borderRadius:10,border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Está bien así</button>}
               {!readOnly&&<span style={{fontSize:11.5,color:C.earth}}>Para poner otro monto, edita el registro.</span>}
             </div>
@@ -12270,10 +12270,10 @@ function DamageSummary({danios}) {
 }
 
 
-/* Lo que falta confirmar de un reporte: pidieron otro monto que la tarifa, o llegó sin sesión. */
+/* Lo que falta confirmar de un reporte: pidieron otro monto que la tarifa, llegó sin sesión o lo envió otra cuenta. */
 function MontoPorConfirmar({rep}) {
   if(!rep||!rep.montoPedido) return null;
-  return <span style={{alignSelf:"flex-start",display:"inline-block",padding:"3px 8px",borderRadius:"var(--sa-pill)",fontSize:9.5,fontWeight:700,letterSpacing:".06em",background:"#FEF0EC",color:"#9a5020",whiteSpace:"nowrap"}}>{rep.montoPedido.sinSesion?"Llegó sin sesión":"Monto por confirmar"}</span>;
+  return <span style={{alignSelf:"flex-start",display:"inline-block",padding:"3px 8px",borderRadius:"var(--sa-pill)",fontSize:9.5,fontWeight:700,letterSpacing:".06em",background:"#FEF0EC",color:"#9a5020",whiteSpace:"nowrap"}}>{rep.montoPedido.sinSesion?"Llegó sin sesión":rep.montoPedido.otraCuenta?"Lo envió otra cuenta":"Monto por confirmar"}</span>;
 }
 /* ─── RetryBanner — discrete expandable pending sync */
 function RetryBanner({retryQ, setRetryQ}) {

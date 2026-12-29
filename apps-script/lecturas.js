@@ -266,7 +266,8 @@ function epiPagosDe_(p, ses) {
   var r = pggGuardar_(p.lista.filter(function (x) { return x && !x.nomina && !x.nomKey; }), o), tenia = {}, no = [];   // la planilla la genera el administrador principal, que recibe salarios y ajustes
   [].concat(p.borrar || [], p.quitarSoporte || []).forEach(function (id) { no.push(String(id)); });
   p.lista.forEach(function (x) { var g = x && r.ya[pggClave_(x)], v = g && epiPagoPara_(g, L); if (x && (g ? v && epiCambia_(pggLean_(x), v) : x._r || x.nomina || x.nomKey)) no.push(String(x.id)); });
-  delete r.ya; if (no.length) { r.guardado = false; r.descartados = (r.descartados || []).concat(no); r.motivo = (r.motivo ? r.motivo + "\n\n" : "") + "Eso lo cambia el administrador principal. No se guardó."; }
+  delete r.ya; delete r.revisar;   // la marca es para el administrador principal
+  if (no.length) { r.guardado = false; r.descartados = (r.descartados || []).concat(no); r.motivo = (r.motivo ? r.motivo + "\n\n" : "") + "Eso lo cambia el administrador principal. No se guardó."; }
   p.lista.forEach(function (x) { tenia[pggClave_(x)] = 1; });
   r.recuperados = r.recuperados.filter(function (x) { return !tenia[pggClave_(x)]; }).map(function (x) { return epiPagoPara_(x, L); }).filter(function (x) { return x; });
   r.soportes = [];

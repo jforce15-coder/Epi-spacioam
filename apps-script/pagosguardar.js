@@ -205,7 +205,7 @@ function pggGuardar_(lista, o) {
       } catch (e) { }
     }
     if (rep.parte.length) bitLog_('pagos', 'Para revisar: comprobante con trabajos que ya estaban en otro · ' + rep.parte.map(function (x) { return x.folio + ' (' + x.n + ')'; }).join(', '), 'servidor');
-    var fin = { guardado: true, n: r.lista.length, recuperados: r.recuperados, renumerados: r.renumerados, soportes: r.soportes, revisar: rev.marcados, ya: o.parcial ? ya : undefined };   // ya: solo para epiPagosDe_
+    var fin = { guardado: true, n: r.lista.length, recuperados: r.recuperados, renumerados: r.renumerados, soportes: r.soportes, revisar: o.parcial ? undefined : rev.marcados, ya: o.parcial ? ya : undefined };   // ya: solo para epiPagosDe_; revisar: solo a quien recibe todo el historial
     if (rep.ids.length) { fin.guardado = false; fin.descartados = rep.ids; fin.motivo = pggRepetidosDice_(rep.trabajos, rep.dobles); }
     SpreadsheetApp.flush();   // antes de soltar el candado: quien sigue lee esto ya escrito
     return fin;

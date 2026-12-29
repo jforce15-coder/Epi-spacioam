@@ -167,6 +167,7 @@ var EPI_SIN_SESION_ = /^(|ping|loginEpi|loginAdminEpi|nuevaClaveTecnico|cambiarC
 /* Con sesión, pero sin papel en Epi ni ficha en el equipo, o con todas sus fichas de baja: no lee ni guarda. Sí quien tiene su
    ficha por un correo anterior. El administrador de otra app lee solo lo que pinta la pantalla Hoy del Hub (epiCfgHoy_ y
    epiProfundas_, lecturas.js) y no guarda. Entrar y mandar un trabajo hecho no dependen de esto. */
+var EPI_ADMIN_OTRA_APP_ = ["admin_principal", "admin_secundario"];   // los papeles de administrador, con su nombre exacto
 function epiSinPermiso_(p, ses) {
   if (!ses || esRobot_(p)) return false;
   var a = p.action == null ? "" : String(p.action);
@@ -175,7 +176,7 @@ function epiSinPermiso_(p, ses) {
   /* Con papel en Epi basta la lista del caché, que se renueva en cada guardado; sin papel se mira la hoja. */
   var L = epiLector_(p, ses, epiRol_(ses) ? epiListaDe_(getConfig({ slim: true })) : epiVendors_());
   if (L.nivel || L.otras.length) return false;
-  ses.soloHoy = !L.baja && /^(getConfig|getAll)$/.test(a) && Object.keys(ses.apps || {}).some(function (k) { return k !== "epi" && /admin/i.test(String(ses.apps[k])); });
+  ses.soloHoy = !L.baja && /^(getConfig|getAll)$/.test(a) && Object.keys(ses.apps || {}).some(function (k) { return k !== "epi" && EPI_ADMIN_OTRA_APP_.indexOf(String(ses.apps[k])) >= 0; });
   return !ses.soloHoy;
 }
 function epiPideSesion_(p, ses) {

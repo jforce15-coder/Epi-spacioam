@@ -61,13 +61,19 @@ function epiGuardarReporte_(p, ses) {
       quita = !!v && (r.montoVisto === true || (otro && !paga));
       if (ya && !ya.visto && !quita) { sigue = ya; if (otro) o = Object.assign({}, o, { total: v.total }); }   // pagar no pone ni confirma un monto pendiente
     } else if (v) { var c = epiSoloCompleta_(v, r, L, equipo, sh, f); o = c.rep; pone = c.pedido; }
-    else { var n = epiReporteNuevo_(r, equipo); o = n.rep; pone = n.pedido; if (!ses) pone = Object.assign({ pidio: 0, tarifa: 0 }, pone, { sin: true }); }
+    else {
+      var n = epiReporteNuevo_(r, equipo); o = n.rep; pone = n.pedido;
+      /* Uno nuevo queda por confirmar cuando no llega con la cuenta de esa persona: sin sesión, con una sesión sin papel
+         en Epi, o a nombre de una ficha que no es de quien lo manda. Lo confirma un administrador. */
+      if (!ses) pone = Object.assign({ pidio: 0, tarifa: 0 }, pone, { sin: true });
+      else if (!L.nivel || !epiEsSuyo_(L, r.reportadoPor)) pone = Object.assign({ pidio: 0, tarifa: 0 }, pone, { otra: true });
+    }
     var res = saveReport(o, seg, tengo || mio);   // con el turno ya tomado, saveReport__base no lo pide otra vez
     if (pone || quita) epiPedido_(sh, r.id, quita ? { visto: true } : Object.assign(pone, { por: (ses && ses.email) || "sin sesión", en: new Date().toISOString() }));
     if (res && res.action === "created") epiContarEnvio_("reporte", p, ses);
     var igual = res && res.action === "created" && ses && epiIgualA_(sh, o);
     res.quedo = { id: o.id, total: o.total == null ? "" : o.total, paid: epiSi_(o.paid), confirmado: quita };
-    if (pone || sigue) { var m = pone || sigue; res.quedo.montoPedido = { pidio: nq_(m.pidio), tarifa: nq_(m.tarifa), sinSesion: !!m.sin }; }
+    if (pone || sigue) { var m = pone || sigue; res.quedo.montoPedido = { pidio: nq_(m.pidio), tarifa: nq_(m.tarifa), sinSesion: !!m.sin }; if (m.otra) res.quedo.montoPedido.otraCuenta = true; }
     if (igual) { res.quedo.igual = true; bitLog_("reportes", "El reporte " + o.id + " es igual a otro: misma persona, propiedad, fecha y categoría (" + igual + ").", epiCorreo_(ses.email)); }
     if (res.seguimiento === "ocupado" && (L.nivel >= 3 || res.action === "updated")) throw new Error("El reporte quedó guardado, pero su seguimiento no. Se intenta otra vez.");
     if (res.seguimiento && res.seguimiento !== "ocupado") res.aviso = "El reporte quedó guardado. Su seguimiento (estado y notas) no: " + res.seguimiento;
@@ -125,6 +131,9 @@ function epiReporteNuevo_(r, equipo) {
 /* El que ya estaba, con lo que le faltaba. */
 function epiSoloCompleta_(v, r, L, equipo, sh, fila) {
   var pedido = null, o = epiSinPerderFotos_(v, Object.assign({}, r)), suyo = epiEsSuyo_(L, v.reportadoPor);
+  /* Daños, inventario y factura los cambia la persona del reporte (o un administrador, que no pasa por aquí). Los demás solo
+     los llenan si estaban vacíos o les suman enlaces de fotos. */
+  if (!suyo) EPI_DE_SU_PERSONA_.forEach(function (k) { if (!epiVacia_(v[k]) && !epiSoloSuma_(v[k], sinFotoCompleta_(o[k]))) o[k] = v[k]; });
   COLS.forEach(function (k) {
     if (k === "fotosLimpieza" || EPI_CON_FOTOS_.indexOf(k) >= 0) return;
     o[k] = /^(descripcion|comentarios|hayDanios|nombreProducto|establecimiento|pais|ciudad)$/.test(k) && epiVacia_(v[k]) ? r[k] : v[k];
@@ -135,9 +144,22 @@ function epiSoloCompleta_(v, r, L, equipo, sh, fila) {
   if (suyo && !epiSi_(v.paid) && !ya.visto && pidio && pidio !== nq_(v.total) && pidio !== nq_(ya.pidio) && !/da[ñn]os/i.test(v.categoria)) {
     var tarifa = epiTarifaDe_(v, equipo, getConfig({ slim: true }).props);
     if (!EPI_CON_TARIFA_.test(v.categoria) || !tarifa) o.total = pidio;
-    pedido = { pidio: pidio, tarifa: tarifa }; if (ya.sin) pedido.sin = true;
+    pedido = { pidio: pidio, tarifa: tarifa }; if (ya.sin) pedido.sin = true; if (ya.otra) pedido.otra = true;
   }
   return { rep: o, pedido: pedido };
+}
+var EPI_DE_SU_PERSONA_ = ["danios", "inventario", "factura"];
+/* ¿nuevo es lo que ya estaba (viejo), solo con más enlaces de fotos? */
+function epiSoloSuma_(viejo, nuevo) {
+  var enlace = function (x) { return typeof x === "string" && /^https?:/.test(x); };
+  if (epiVacia_(viejo)) return epiVacia_(nuevo) || enlace(nuevo) || (Array.isArray(nuevo) && nuevo.every(function (x) { return epiVacia_(x) || enlace(x); }));
+  if (Array.isArray(viejo)) {
+    if (!Array.isArray(nuevo)) return false;
+    if (viejo.every(enlace)) return nuevo.every(enlace) && viejo.every(function (u) { return nuevo.indexOf(u) >= 0; });
+    return nuevo.length >= viejo.length && nuevo.every(function (x, i) { return i < viejo.length ? epiSoloSuma_(viejo[i], x) : enlace(x); });
+  }
+  if (viejo && typeof viejo === "object") return !!nuevo && typeof nuevo === "object" && !Array.isArray(nuevo) && Object.keys(Object.assign({}, viejo, nuevo)).every(function (k) { return epiSoloSuma_(viejo[k], nuevo[k]); });
+  return String(viejo) === String(nuevo == null ? "" : nuevo);
 }
 function epiVacia_(x) {
   if (x == null || x === "" || x === false) return true;
@@ -158,7 +180,7 @@ function epiSinPerderFotos_(v, r) {
   });
   return o;
 }
-/* La columna «pedido»: qué se pidió y cuál era la tarifa (sin: llegó sin sesión), o { visto } cuando un administrador ya lo
+/* La columna «pedido»: qué se pidió y cuál era la tarifa (sin: llegó sin sesión; otra: lo mandó otra cuenta), o { visto } cuando un administrador ya lo
    confirmó: desde ahí el monto solo lo cambia un administrador. */
 function epiPedidoDe_(sh, f) {
   if (sh.getMaxColumns() < EPI_PEDIDO_COL_) return null;
@@ -170,11 +192,11 @@ function epiPedido_(sh, id, x) {
   if (!String(sh.getRange(1, C).getValue() || "")) sh.getRange(1, C).setValue("pedido");
   sh.getRange(f, C).setValue(JSON.stringify(x)); cacheBump_();
 }
-/* Lo pedido de n filas desde una, sin quién lo pidió: { pidio, tarifa, sinSesion } o null. */
+/* Lo pedido de n filas desde una, sin quién lo pidió: { pidio, tarifa, sinSesion, otraCuenta } o null. */
 function epiPedidos_(sh, desde, n) {
   if (n < 1 || sh.getMaxColumns() < EPI_PEDIDO_COL_) return [];
   return sh.getRange(desde, EPI_PEDIDO_COL_, n, 1).getValues().map(function (f) {
-    try { var x = f[0] ? JSON.parse(f[0]) : null; if (!x || x.visto) return null; var r = { pidio: nq_(x.pidio), tarifa: nq_(x.tarifa) }; if (x.sin) r.sinSesion = true; return r; } catch (e) { return null; }
+    try { var x = f[0] ? JSON.parse(f[0]) : null; if (!x || x.visto) return null; var r = { pidio: nq_(x.pidio), tarifa: nq_(x.tarifa) }; if (x.sin) r.sinSesion = true; if (x.otra) r.otraCuenta = true; return r; } catch (e) { return null; }
   });
 }
 
