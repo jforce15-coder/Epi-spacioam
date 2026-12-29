@@ -277,7 +277,9 @@ function cronSyncHospitable(e) {
     if (!r || !r.schedules || !r.schedules.length) return;
     var cfg = getConfig();
     var existing = Array.isArray(cfg.schedules) ? cfg.schedules : [];
-    /* Conservar turnos creados a mano y las asignaciones previas de los de Hospitable */
+    /* Conservar turnos creados a mano y las asignaciones previas de los de Hospitable. Lo que Epi le puso a un trabajo
+       (de quién es, si ya se avisó, si está cancelado y con qué datos) sigue con él: Hospitable no lo sabe y no lo trae. */
+    var suyo = ["vendorEmail", "estado", "notificadoEn", "estadoPrev", "canceladaEn", "canceladaHora", "canceladaPor", "motivoCancel", "cancelMotivo", "cancelPaga", "cancelMonto"];
     var manual = existing.filter(function (s) { return String(s.id || "").indexOf("hosp_") !== 0; });
     var prevById = {};
     existing.forEach(function (s) { if (String(s.id || "").indexOf("hosp_") === 0) prevById[s.id] = s; });
@@ -287,6 +289,7 @@ function cronSyncHospitable(e) {
         if (prev.vendorId)     s.vendorId     = prev.vendorId;
         if (prev.codigoAcceso) s.codigoAcceso = prev.codigoAcceso;
         if (prev.notas && !s.notas) s.notas   = prev.notas;
+        suyo.forEach(function (k) { if (prev[k] != null && prev[k] !== "") s[k] = prev[k]; });
       }
       return s;
     }));
@@ -2847,38 +2850,48 @@ function mailKey_(x) { return String(x == null ? "" : x).replace(/\s+/g, "").toL
    regla de la app (enviarRuta, app.jsx); quien necesite saberlo pregunta aquí. */
 function trabajoCancelado_(s) { return !!s && String(s.estado || "") === "cancelada"; }
 
-/* De quién es un trabajo: la misma regla de la app (schedMatchesVendor, app.jsx). Primero por el id de la ficha —cambiar de
-   correo no deja a nadie sin ruta— y luego por cualquiera de sus correos: el suyo, el de avisos o uno anterior. Si el correo es
-   de una ficha, manda esa antes que otra que solo lo use para avisos. Puede devolver una ficha inactiva; null si no hay. */
-function fichaDe_(s, vendors) {
+/* De quién es un trabajo: la misma regla de la app (fichaDe, app.jsx). Primero por el id de la ficha —cambiar de correo no
+   deja a nadie sin ruta— y luego por cualquiera de sus correos: el suyo, el de avisos o uno anterior. Si el correo es de una
+   ficha, manda esa antes que otra que solo lo use para avisos. Si solo se llega por un correo anterior o de avisos y lo
+   comparten dos fichas activas, no se elige a ninguna: `dudosa`, sin ficha. La ficha puede ser una inactiva; null si no hay. */
+function fichaBuscar_(s, vendors) {
   function id(x) { return String(x == null ? "" : x).trim(); }
   function activa(v) { return v.active !== false; }
   var sid = id(s && s.vendorId), em = mailKey_(s && s.vendorEmail);
   var todas = (vendors || []).filter(Boolean);
   var porId = sid ? todas.filter(function (v) { return id(v.id) === sid; }) : [];
   var suya = em ? todas.filter(function (v) { return mailKey_(v.email) === em; }) : [];
+  var clara = porId.filter(activa)[0] || suya.filter(activa)[0] || suya[0] || porId[0];
+  if (clara) return { ficha: clara, dudosa: false };
   var otra = em ? todas.filter(function (v) { return [v.notifEmail].concat(v.prevEmails || []).map(mailKey_).indexOf(em) >= 0; }) : [];
-  return porId.filter(activa)[0] || suya.filter(activa)[0] || suya[0] || porId[0] || otra.filter(activa)[0] || otra[0] || null;
+  var vivas = otra.filter(activa), distintas = {};
+  vivas.forEach(function (v) { distintas[id(v.id) || mailKey_(v.email)] = 1; });
+  if (Object.keys(distintas).length > 1) return { ficha: null, dudosa: true };
+  return { ficha: vivas[0] || otra[0] || null, dudosa: false };
 }
+function fichaDe_(s, vendors) { return fichaBuscar_(s, vendors).ficha; }
 /* La misma fila en la lista y en la hoja. Dos corridas del mismo día pueden repetir un id: por eso van también la propiedad
    y la persona. */
 function filaRuta_(s) { return [s.id, normProp_(s.propiedad), s.vendorId, mailKey_(s.vendorEmail)].map(function (x) { return String(x == null ? "" : x).trim(); }).join("|"); }
 
 /* ─── Un correo por técnico con su ruta del día. Lo cancelado no va en el correo ni cambia de estado al mandarlo; a quien
    solo le quedan trabajos cancelados ese día no le sale ruta. Un trabajo sin persona asignada, o de una ficha inactiva,
-   no se le manda a nadie: queda como estaba y anotado en la Bitácora. Solo se confirman las filas que iban en un correo que salió. */
+   no se le manda a nadie: queda como estaba y anotado en la Bitácora; igual si su correo es el anterior o el de avisos de dos
+   fichas activas. Un envío dirigido (soloEmails) mira a la persona del trabajo: el correo escrito en la fila solo cuenta si
+   no hay ficha. Solo se confirman las filas que iban en un correo que salió. */
 function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
   var filtro = null;
   if (soloEmails && soloEmails.length) {
     filtro = {};
     soloEmails.forEach(function (e) { filtro[mailKey_(e)] = 1; });
   }
-  var porTec = {}, sinPersona = [], sinFicha = {};
+  var porTec = {}, sinPersona = [], sinFicha = {}, dudosas = {};
   asignaciones.forEach(function (s) {
     if (String(s.fecha).slice(0, 10) !== fecha || trabajoCancelado_(s)) return;
-    var v = fichaDe_(s, vendors), em = mailKey_(s.vendorEmail);
+    var b = fichaBuscar_(s, vendors), v = b.ficha, em = mailKey_(s.vendorEmail);
     if (!v && !em) { sinPersona.push(s.propiedad); return; }
-    if (filtro && !filtro[em] && !(v && filtro[mailKey_(v.email)])) return;
+    if (filtro && !filtro[v ? mailKey_(v.email) : em]) return;
+    if (b.dudosa) { dudosas[em] = (dudosas[em] || 0) + 1; return; }
     if (!v || v.active === false) { em = em || mailKey_(v.email); (sinFicha[em] = sinFicha[em] || { inactiva: !!v, n: 0 }).n++; return; }
     var k = mailKey_(v.email) || "id " + v.id;
     if (!porTec[k]) porTec[k] = { v: v, lista: [] };
@@ -2897,6 +2910,9 @@ function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
      bitácora para que el administrador lo vea, en vez de desaparecer. */
   Object.keys(sinFicha).forEach(function (em) {
     try { bitLog_("programacion", "Ruta de " + fecha + " sin enviar: " + (sinFicha[em].inactiva ? "está inactiva la ficha con el correo " : "no hay técnico con el correo ") + em + " (" + sinFicha[em].n + " parada(s))", "aviso"); } catch (eB) {}
+  });
+  Object.keys(dudosas).forEach(function (em) {
+    try { bitLog_("programacion", "Ruta de " + fecha + " sin enviar: el correo " + em + " es el anterior o el de avisos de más de una ficha activa (" + dudosas[em] + " parada(s)). Asigna el trabajo de nuevo a su persona.", "aviso"); } catch (eD) {}
   });
   var n = 0, enviadas = {};
   Object.keys(porTec).forEach(function (em) {

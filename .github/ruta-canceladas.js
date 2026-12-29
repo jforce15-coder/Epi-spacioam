@@ -1,7 +1,9 @@
 /* El correo automático de la ruta (notificarDia_, apps-script/Código.js) deja fuera los trabajos cancelados y no les cambia
    el estado, igual que el correo que se manda desde la app (enviarRuta, app.jsx). Con dobles y sin red: corre las dos
    funciones de verdad con las mismas filas y compara a quién le sale, qué paradas lleva y cómo quedan las filas.
-   Después revisa que solo se confirme lo que salió, de quién es cada trabajo y que las corridas lean el equipo completo.
+   Después revisa que solo se confirme lo que salió, de quién es cada trabajo, que las corridas lean el equipo completo,
+   que un correo que comparten dos fichas no elija a nadie, que el aviso de tres días mire a la persona y que la
+   sincronización con Hospitable no le quite nada a un trabajo.
    node .github/ruta-canceladas.js [carpeta] */
 process.env.TZ = 'America/Guatemala';   // la zona del Apps Script (appsscript.json)
 const fs = require('fs'), path = require('path'), vm = require('vm');
@@ -25,12 +27,15 @@ function servidor(filas, tipo, solo, enHoja) {
 /* Lo que hace la app: su propia función, sacada de app.jsx. */
 const jsx = fs.readFileSync(path.join(RAIZ, 'app.jsx'), 'utf8'), a = jsx.indexOf('function enviarRuta('), b = jsx.indexOf('/* El botón de siempre', a);
 if (a < 0 || b < 0) throw new Error('app.jsx cambió: no encuentro enviarRuta');
-function app(filas, solo) {
-  const correos = [], nada = () => {}, cx = vm.createContext({ schedules: copia(filas), tecs: copia(EQUIPO), hoy: 'hoy', SCHED: w.cx.SCHED, codigos: {}, codigoVigente: () => '', vendorDisplay: v => v.name, fmtDate: f => f, schedDiaNombre: () => '',
-    aviso: nada, bitacora: nada, setTocados: nada, setTecCambio: nada, notifyTemplate: (to, tipo, d) => correos.push({ a: to[0], total: d.total, paradas: d.paradas.map(x => x.propiedad) }) });
-  vm.runInContext(jsx.slice(a, b), cx);
-  const r = cx.enviarRuta(F, { soloEmails: solo, auto: true });
-  return { n: r ? r.tecnicos : 0, correos: copia(correos), filas: r ? copia(r.lista) : copia(filas) };
+const i = jsx.indexOf('function emailKey('), j = jsx.indexOf('function repMatchesVendor(', i);
+if (i < 0 || j < 0) throw new Error('app.jsx cambió: no encuentro schedMatchesVendor');
+function app(filas, solo, fichas, o) {   // o: { auto: false } es el botón; { falla: correo } es un correo que no se pudo armar
+  o = o || {}; const correos = [], dijo = [], nada = () => {}, equipo = copia(fichas || EQUIPO), cx = vm.createContext({ schedules: copia(filas), vendors: equipo, tecs: equipo.filter(x => x.active !== false), hoy: 'hoy', SCHED: w.cx.SCHED, codigos: {}, codigoVigente: () => '', vendorDisplay: v => v.name, fmtDate: f => f, schedDiaNombre: () => '',
+    aviso: m => dijo.push(m), bitacora: (t, m) => dijo.push(m), setTocados: nada, setTecCambio: nada, notifyTemplate: (to, tipo, d) => { if (to[0] === o.falla) throw new Error('x'); correos.push({ a: to[0], total: d.total, paradas: d.paradas.map(x => x.propiedad) }); } });
+  vm.runInContext(jsx.slice(i, j) + jsx.slice(a, b), cx);
+  const r = cx.enviarRuta(F, { soloEmails: solo, auto: o.auto !== false });
+  const lista = r ? copia(r.lista) : copia(filas);
+  return { n: r ? r.tecnicos : 0, correos: copia(correos), filas: lista, hechas: lista.filter(x => x.notificadoEn).map(x => x.id), dijo: dijo.join(' | '), fichaDe: cx.fichaDe };
 }
 const corto = c => c.map(x => [x.a, x.total, x.paradas]), estados = l => l.map(s => [s.id, s.estado, !!s.notificadoEn]);
 
@@ -71,8 +76,7 @@ const enHoja = [fila('vieja', 'ana'), fila('nueva', 'ana'), Object.assign(fila('
 ok(igual(manda([enHoja[1]], { hoja: enHoja, tipo: 'programacionCambio' }).hoja.map(x => !!x.notificadoEn), [false, true, false, false]), 'el correo de la mañana confirma solo las filas que llevaba, aunque esa persona tenga otras ese día o se repita un id');
 
 /* ── De quién es cada trabajo: la regla de la app (schedMatchesVendor) ── */
-const cxa = vm.createContext({}), i = jsx.indexOf('function emailKey('), j = jsx.indexOf('function repMatchesVendor(', i);
-if (i < 0 || j < 0) throw new Error('app.jsx cambió: no encuentro schedMatchesVendor');
+const cxa = vm.createContext({});
 vm.runInContext(jsx.slice(i, j), cxa);
 const FICHAS = [{ id: 'v1', email: 'nueva' + T, prevEmails: ['Vieja' + T], name: 'Ana', active: true }, { id: 'v2', email: 'leo' + T, notifEmail: 'avisos' + T, name: 'Leo', active: true }, { id: 'v3', email: 'baja' + T, name: 'Baja', active: false }];
 const de = (vendorEmail, vendorId) => Object.assign(fila('x', ''), { vendorEmail, vendorId });
@@ -107,5 +111,43 @@ for (const n of ['cronProgramar18', 'cronRevisar06', 'redSalidas_']) { const r =
 for (const [n, sync] of [['cronAlertaLimpiezas13'], ['cronRecordatorio19'], ['cronVerificarCheckouts', { ok: false, error: 'x' }]]) { const r = corrida(n, sync); ok(r.correos.some(x => x.includes('dos' + T)), n + ' encuentra a quien está en la segunda parte → ' + JSON.stringify(r.correos)); }
 const en3 = quien => corrida('cronProgramar18', undefined, Object.assign({}, PARTIDO, { vendors_n: 1, vendors: [Object.assign({ avisoDias: 3 }, FICHAS[0]), FICHAS[1]], schedules: [Object.assign(de(quien + T), { fecha: c0.SCHED.shift(HOY, 3), origen: 'manual' })] })).tipos.includes('programacionAnticipada');
 ok(en3('vieja') && en3('nueva') && !en3('leo'), 'el aviso de tres días también reconoce el correo anterior, y solo para quien lo pide');
+
+/* ── Con el id de una ficha y el correo de otra, las dos activas: manda el id ── */
+for (const [f, a] of [[de('leo' + T, 'v1'), 'nueva' + T], [de('nueva' + T, 'v2'), 'avisos' + T]]) {
+  const r = manda([f], { fichas: FICHAS });
+  ok(igual(r.correos, [[a, ['Casa x']]]), 'un trabajo con el id de una ficha y el correo de otra le sale a la del id → ' + JSON.stringify(r.correos));
+}
+
+/* ── Un correo anterior o de avisos que comparten dos fichas activas: no se elige a nadie ── */
+const PAR = [{ id: 'p1', email: 'uno' + T, prevEmails: ['comun' + T], name: 'Uno', active: true }, { id: 'p2', email: 'dos' + T, notifEmail: 'comun' + T, prevEmails: ['antes' + T], name: 'Dos', active: true }, { id: 'p3', email: 'tres' + T, prevEmails: ['antes' + T], name: 'Tres', active: false }];
+for (const [que, f] of [['sin id', de('comun' + T)], ['con un id que no es de nadie', de('comun' + T, 'p9')]]) {
+  const r = manda([f, Object.assign(de('uno' + T), { id: 'y', propiedad: 'Casa y' })], { fichas: PAR });
+  ok(igual(r.correos, [['uno' + T, ['Casa y']]]) && igual(r.hechas, ['y']) && igual(r.hoja[0], f) && /comun@\S+ es el anterior o el de avisos de más de una ficha activa \(1 parada/.test(r.bit),
+    'un trabajo ' + que + ' con un correo que comparten dos fichas activas no le sale a ninguna, queda como estaba y la Bitácora lo dice → ' + JSON.stringify(r.correos));
+}
+ok(igual(manda([de('comun' + T, 'p2')], { fichas: PAR }).correos, [['comun' + T, ['Casa x']]]) && igual(manda([de('antes' + T)], { fichas: PAR }).correos, [['comun' + T, ['Casa x']]]),
+  'con el id de una de las dos, o si la otra ficha está inactiva, le sale a la que queda');
+ok(manda([de('comun' + T)], { fichas: [PAR[0], Object.assign({}, PAR[1], { active: false })] }).n === 1 && !/más de una/.test(manda([de('nadie' + T)], { fichas: PAR }).bit), 'con una sola ficha activa detrás del correo sigue saliendo, y un correo de nadie se anota como antes');
+
+/* ── El aviso de tres días mira a la persona del trabajo, no al correo que quedó escrito ── */
+const cruzado = de('leo' + T, 'v1'), a3 = solo => manda([cruzado], { fichas: FICHAS, tipo: 'programacionAnticipada', solo });
+ok(a3(['leo' + T]).n === 0 && !a3(['leo' + T]).hechas.length, 'un trabajo de otra persona con el correo de alguien del grupo de tres días no sale adelantado');
+ok(igual(a3(['nueva' + T]).correos, [['nueva' + T, ['Casa x']]]) && a3(['nueva' + T, 'leo' + T]).n === 1, 'y sí sale cuando su persona está en el grupo');
+ok(/no hay técnico con el correo nadie@/.test(manda([de('nadie' + T)], { fichas: FICHAS, tipo: 'programacionAnticipada', solo: ['nadie' + T] }).bit), 'sin ficha, el adelanto dirigido a ese correo se sigue anotando en la Bitácora');
+
+/* ── La sincronización con Hospitable deja en cada trabajo su persona, su estado y su cancelación ── */
+const SUYO = ['vendorId', 'vendorEmail', 'estado', 'notificadoEn', 'estadoPrev', 'canceladaEn', 'canceladaHora', 'canceladaPor', 'motivoCancel', 'cancelMotivo', 'cancelPaga', 'cancelMonto'];
+const HOSP = [fila('hosp_1', 'ana', Object.assign({ vendorId: 'ana', canceladaEn: '2027-01-01', canceladaHora: '10:00', cancelMotivo: 'se movió' }, baja)), fila('hosp_2', 'leo', { estado: 'confirmada', notificadoEn: '2027-01-01' }),
+  fila('hosp_3', 'ana'), fila('hosp_4', 'eva', { vendorId: 'eva', estado: 'cancelada', estadoPrev: 'tentativa', canceladaPor: 'sistema', motivoCancel: 'ya no está', cancelPaga: false }), fila('M1', 'eva')];
+function sincroniza(enHoja, llegan) {
+  let g = null; Object.assign(w.cx, { syncHospitable: () => ({ schedules: llegan.map(id => ({ id, fecha: F, hora: '', propiedad: 'Casa ' + id, vendorId: '', vendorRaw: '', tipo: 'Limpieza', codigoAcceso: '', notas: '', hospId: id.slice(5) })) }),
+    getConfig: () => copia({ schedules: enHoja }), schedGuardar_: l => { g = copia(l); } });
+  w.cx.cronSyncHospitable(); return g || [];
+}
+const tras = sincroniza(HOSP, ['hosp_1', 'hosp_2', 'hosp_3', 'hosp_4', 'hosp_9']), sale = manda(tras), era = id => HOSP.find(x => x.id === id), es = id => tras.find(x => x.id === id) || {};
+ok(['hosp_1', 'hosp_2', 'hosp_3', 'hosp_4'].every(id => SUYO.every(k => igual(es(id)[k], era(id)[k]) || (era(id)[k] === undefined && es(id)[k] === ''))), 'al sincronizar con Hospitable cada trabajo conserva su persona, su estado, su aviso y los datos de su cancelación');
+ok(igual(es('M1'), era('M1')) && tras.length === 6 && es('hosp_9').estado === undefined && !es('hosp_9').vendorEmail && !es('hosp_9').notificadoEn, 'lo hecho a mano no cambia y una tarea nueva de Hospitable llega sin persona ni estado');
+ok(igual(sale.correos, [['eva' + T, ['Casa M1']], ['leo' + T, ['Casa hosp_2']], ['ana' + T, ['Casa hosp_3']]]) && !/hosp_[14]/.test(JSON.stringify(sale.correos)), 'después de sincronizar, la ruta no lleva lo que estaba cancelado → ' + JSON.stringify(sale.correos));
+ok(igual(sincroniza(tras, ['hosp_1', 'hosp_2', 'hosp_3', 'hosp_4', 'hosp_9']), tras), 'sincronizar otra vez no cambia nada');
 
 console.log(bien + ' bien'); process.exitCode = fallo;
