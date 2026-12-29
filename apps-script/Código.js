@@ -26,34 +26,31 @@ function route(e) {
     var __diag = accesosDiag_(p) || cupoDiag_(p) || loginSecretoDiag_(p) || (typeof epiTrasladoDiag_ === 'function' && epiTrasladoDiag_(p)); if (__diag) return __diag;   // fase 1b: resumen de accesos (robot)
     var __ses = sesionDe_(p); registrarAcceso_(p.action, __ses ? true : esRobot_(p) ? 'r' : false);
     var __bloq = (typeof p.action === 'string' && p.action.indexOf('.') > 0) ? null : exigirSesion_(p.action, !!__ses, p, ['ping', 'nuevaClaveTecnico', 'loginEpi', 'loginAdminEpi', 'cambiarClaveEpi', 'cambiarPinEpi', '']); if (__bloq) return __bloq;   // fase 1c: públicas = webhooks de Hospitable, ping, entrar y cambio de clave (el servidor comprueba la contraseña)
+    if (epiPideSesion_(p, __ses)) return out({ ok: false, error: "session" });   // la lista del equipo siempre pide sesión (permisos.js)
     var r = {};
     /* Webhooks de Hospitable: su payload trae action = "review.created",
        "reservation.changed", etc. (con punto). Se atiende ANTES del router
        normal del app para que no choque con nuestras propias acciones. */
     if (p && typeof p.action === "string" && p.action.indexOf(".") > 0)
       return webhookHospitable_(p);
-    if      (p.action === "getAll")         r = getAll({ light: truthy_(p.light), days: Number(p.days || 0), offset: Number(p.offset || 0), limit: Number(p.limit || 0) });
-    else if (p.action === "getReport")      r = getReport_(p.id);
-    else if (p.action === "saveReport")     r = saveReport(p.data);
+    if      (p.action === "getAll")         r = getAll({ light: truthy_(p.light), days: Number(p.days || 0), offset: Number(p.offset || 0), limit: Number(p.limit || 0) }), r = segPara_(r, p, __ses);   // el seguimiento, según quién lee (seguimiento.js)
+    else if (p.action === "getReport")      r = segPara_(getReport_(p.id), p, __ses);
+    else if (p.action === "saveReport")     { r = epiGuardarReporte_(p, __ses); if (r && r.action === "created") epiContarEnvio_("reporte", p, __ses); }   // un reporte cuenta una vez (reportes.js)
     else if (p.action === "deleteReport")   r = deleteReport(p.id);
-    else if (p.action === "getConfig")      r = getConfig({ slim: truthy_(p.slim) });
+    else if (p.action === "getConfig")      { var __cfg = getConfig({ slim: truthy_(p.slim) }); epiRecordarFicha_(__ses, __cfg); r = epiCfgPara_(__cfg, p, __ses); if (__ses) r.yo = epiYo_(__ses, epiListaDe_(__cfg)); }   // según quién lee (lecturas.js); «yo»: con qué papel lo ve el servidor
+    else if (p.action === "miPapel")        r = epiMiPapel_(p);   // lo mismo, preguntado al login en ese momento (permisos.js)
     else if (p.action === "listaDashboard") r = listaDashboard_();
     else if (p.action === "getHeavy")       r = getHeavy_();
-    else if (p.action === "saveConfig")     r = saveConfig(p.key, p.value, { borrar: p.borrar });
-    else if (p.action === "guardarPagos")   r = pggGuardar_(p.lista, { borrar: p.borrar, quitarSoporte: p.quitarSoporte });   // historial de pagos sin pisar (pagosguardar.js)
-    else if (p.action === "uploadFile")     r = uploadFile(p.b64, p.name, p.mime, p.subfolder);
+    else if (p.action === "saveConfig")     r = saveConfigDe_(p, __ses);   // la lista del equipo, según el papel de la sesión (permisos.js)
+    else if (p.action === "guardarPagos")   r = epiPagosDe_(p, __ses);   // historial de pagos sin pisar (pagosguardar.js)
+    else if (p.action === "uploadFile")     { r = uploadFile(p.b64, p.name, p.mime, p.subfolder); epiContarEnvio_("archivo", p, __ses); }
+    else if (p.action === "cuentaEnvios")   r = epiCuentaEnvios_(p, __ses);   // solo números por día (reportes.js)
+    else if (p.action === "cuentaAccesos")  r = epiCuentaAccesosDe_(p, __ses);   // cuántas personas faltan de entrar con su cuenta (accesos.js)
     else if (p.action === "syncHospitable") r = syncHospitable(p.days || 14);
     else if (p.action === "syncReservas")    r = syncReservas(p.days || 21);
     else if (p.action === "programar")       r = cronProgramar18();
     else if (p.action === "revisarMatutina") r = cronRevisar06();
-    else if (p.action === "pushConfig")      r = pushEpiConfig_();   // avisos push de Epi (pushepi.js): el id público de OneSignal, vacío sin llaves
-    else if (p.action === "pushRegistrar")   r = pushEpiRegistrar_(p.vendorId, p.estado);
-    else if (p.action === "pushPrueba")      r = pushEpiPrueba_(p.vendorId);
-    else if (p.action === "mantPlan")        r = mantSalidas_(false);   // mantenimiento en día de salida (mantoferta.js): lo que armaría, sin guardar ni avisar
-    else if (p.action === "ofertasMias")     r = mantOfertasMias_(p.vendorId);
-    else if (p.action === "ofertaResponder") r = mantOfertaResponder_(p.id, p.vendorId, p.decision, p.fecha);
-    else if (p.action === "ofertaUrgente")   r = mantOfertaUrgente_(p.id);
-    else if (p.action === "ofertasAdmin")    r = mantOfertasAdmin_();
+    else if (typeof p.action === "string" && MANT_ACCIONES_.hasOwnProperty(p.action)) r = mantAccion_(p, __ses);   // avisos y ofertas de mantenimiento: cada una con su papel (mantoferta.js)
     else if (p.action === "redSalidas")      r = redSalidas_(p.fecha, { tentativas: p.tentativas !== false });   // red de salidas (el Hub la pide a las 7:00 y 19:00; redsalidas.js)
     else if (p.action === "syncProperties") r = syncPropertiesFull_();
     else if (p.action === "syncListings")   r = syncListingsFull_();
@@ -65,9 +62,10 @@ function route(e) {
     else if (p.action === "fixEscalas")     r = corregirEscalas();
     else if (p.action === "testDrive")      r = testDrive();
     else if (p.action === "recoverPhotos")  r = recoverPhotos();
-    else if (p.action === "notify")         r = notify(p);
-    else if (p.action === "getBitacora")    r = bitLeer_(p.limit || 150);
-    else if (p.action === "logEvento")      r = bitLog_(p.tipo, p.detalle, p.usuario, p.extra);
+    else if (p.action === "notify")         r = epiAviso_(p, __ses);   // solo al equipo, con sesión y tope (lecturas.js)
+    else if (p.action === "saludoNavidad")  r = saludoNavidad_(p);   // solo el robot; vence el 26-dic-2026 (saludo.js)
+    else if (p.action === "getBitacora")    r = epiBitacora_(p, __ses);   // solo administradores (lecturas.js)
+    else if (p.action === "logEvento")      { r = bitLog_(p.tipo, p.detalle, p.usuario, p.extra); epiContarEnvio_("nota", p, __ses); }
     else if (p.action === "ai")             r = aiSummary(p);
     else if (p.action === "nuevaClaveTecnico") r = nuevaClaveTecnico_(p.email, p.actual, p.nueva);
     else if (p.action === "loginEpi")       r = loginEpi_(p.email, p.clave);
@@ -210,7 +208,7 @@ function notify(p) {
     try {
       var arm = emailShellFromText_(subject, textBody);
       htmlBody = arm.html; textBody = arm.text;
-    } catch (eS) { htmlBody = String(textBody || "").replace(/\n/g, "<br>"); }
+    } catch (eS) { htmlBody = emailEsc_(textBody).replace(/\n/g, "<br>"); }
   }
 
   var sent = 0;
@@ -542,45 +540,28 @@ var COLS = [
   "fotoAntes", "fotoDespues", "factura", "danios", "hayDanios",
   "inventario", "nombreProducto", "establecimiento", "pais", "ciudad",
   "qaStatus", "qaComentario", "qaFecha", "qaRespuesta", "qaRespuestaFecha",
-  "fotosLimpieza", "seguimiento"
+  "fotosLimpieza"
 ];
 
-/* SEGUIMIENTO de un reporte (Epi como Oscar, paso 1 · T0; 18-dic-2026). Lo que el panel de daños y la revisión de
-   calidad le cambian a un reporte ya guardado (el estado del daño, su urgencia, el mantenimiento programado, la
-   unión de duplicados, los comentarios) no tenía columna: saveReport lo tiraba y al recargar todo volvía a
-   «pendiente» (153 daños de mayo a diciembre seguían «pendiente» y ninguno con mantenimiento programado). Ahora va
-   en JSON en la columna 28 («seguimiento»), que el modo light SÍ lee (no tiene fotos). Al actualizar, una llave que
-   el reporte no trae se conserva de lo guardado (un guardado parcial no borra el estado); null la borra. */
-var SEGUIMIENTO_KEYS = ["dmgStatus", "urgencia", "mantProgramado", "visitaProgramada", "dmgMergedInto", "dmgMerge",
-  "dmgComments", "provComments", "qaDuda", "qaAclaracion", "vendorId", "oferta"];
-var SEG_COL_ = 28;
-function repAsegurarSeguimiento_(sheet) {
-  if (sheet.getMaxColumns() < SEG_COL_) sheet.insertColumnsAfter(sheet.getMaxColumns(), SEG_COL_ - sheet.getMaxColumns());
-  if (String(sheet.getRange(1, SEG_COL_).getValue()) !== "seguimiento") sheet.getRange(1, SEG_COL_).setValue("seguimiento");
-}
-/* Puro: el JSON de seguimiento que se guarda, a partir del reporte que llega y del guardado antes (objeto o null). */
-function seguimientoUnir_(rep, antes) {
-  var out = {}, k, v;
-  for (var i = 0; i < SEGUIMIENTO_KEYS.length; i++) {
-    k = SEGUIMIENTO_KEYS[i];
-    if (Object.prototype.hasOwnProperty.call(rep || {}, k)) v = rep[k];
-    else v = antes && typeof antes === "object" ? antes[k] : undefined;
-    if (v !== undefined && v !== null && v !== "") out[k] = v;
-  }
-  return Object.keys(out).length ? out : null;
-}
+/* ── Lo que se escribe en las hojas ──
+   Una celda que empieza con = + - @ o apóstrofo no se guarda como texto si se escribe tal cual. hojaTexto_ le pone el
+   apóstrofo que la hoja quita al leer, así se lee igual que se mandó. Los números (también negativos) y las fechas siguen
+   como siempre. Toda fila con texto que venga de una pantalla pasa por aquí. */
+function hojaTexto_(v) { return typeof v === "string" && /^\s*[=+\-'@]/.test(v) && !/^-\d+(\.\d+)?$/.test(v) ? "'" + v : v; }
+function hojaFila_(fila) { return fila.map(hojaTexto_); }
 
-var CLEANING_PHOTO_KEYS = [
-  "fotoUniforme", "fotoPisoGeneral",
-  "fotosHabitaciones", "fotosBanos", "fotosDrenajes",
-  "fotosVentanas", "fotosGavetas", "fotosDetalle",
-  "fotosMicroondas", "fotosCafetera", "fotosEcofiltro",
-  "fotosLavatrastos", "fotosRefrigerador", "fotosEstufa",
-  "fotosTv", "fotosSillon", "fotosInsumos",
-  "fotosDebajoCama", "fotosCloset",
-  "fotosMicroondas2", "fotosPlatos", "fotosDetrasElect",
-  "fotosRegadera", "fotosDucha", "fotosFregadero"
-];
+/* Las fotos de una limpieza son todos los campos «foto…» o «fotos…» del reporte (la misma regla que camposDeFoto en app.jsx),
+   menos las que tienen su propia columna. Con una lista escrita a mano se perdían ocho fotos obligatorias (24-dic-2026). */
+function camposDeFoto_(rep) {
+  return Object.keys(rep || {}).filter(function (k) { return /^fotos?[A-Z]\w*$/.test(k) && COLS.indexOf(k) < 0; });
+}
+/* Una foto completa no cabe en una celda: solo se guarda su enlace. */
+function sinFotoCompleta_(v) {
+  if (typeof v === "string") return v.indexOf("data:") === 0 ? null : v;
+  if (Array.isArray(v)) return v.map(sinFotoCompleta_);
+  if (v && typeof v === "object") { var o = {}; Object.keys(v).forEach(function (k) { o[k] = sinFotoCompleta_(v[k]); }); return o; }
+  return v;
+}
 
 /* Columnas pesadas: las que guardan fotos, facturas y daños en JSON. En modo
    "light" ni se leen de la hoja — son las que hacían que el arranque tardara
@@ -601,10 +582,6 @@ function rowToReport_(row, tz) {
   if (out.fotosLimpieza && typeof out.fotosLimpieza === "object") {
     Object.keys(out.fotosLimpieza).forEach(function (k) { out[k] = out.fotosLimpieza[k]; });
   }
-  if (out.seguimiento && typeof out.seguimiento === "object") {
-    Object.keys(out.seguimiento).forEach(function (k) { if (SEGUIMIENTO_KEYS.indexOf(k) >= 0) out[k] = out.seguimiento[k]; });
-  }
-  delete out.seguimiento;
   return out;
 }
 
@@ -641,7 +618,6 @@ function getAll(opts) {
   if (light) {
     /* Si la hoja tiene menos columnas de las esperadas, no se arriesga el rango
        partido: se lee completa. */
-    if (sheet.getLastColumn() === COLS.length - 1) { try { repAsegurarSeguimiento_(sheet); } catch (e) {} }   // una vez: la hoja vieja aún sin «seguimiento»
     if (sheet.getLastColumn() < COLS.length) light = false;
   }
   if (light) {
@@ -649,10 +625,9 @@ function getAll(opts) {
        y control de calidad). Las 5 columnas de fotos quedan fuera. */
     var blockA = sheet.getRange(startRow, 1, n, 11).getValues();
     var blockB = sheet.getRange(startRow, 16, n, 11).getValues();
-    var blockC = sheet.getRange(startRow, SEG_COL_, n, 1).getValues();   // seguimiento (sin fotos: va también en light)
     data = [];
     for (var i = 0; i < n; i++) {
-      data.push(blockA[i].concat(["", "", "", ""], blockB[i], [""], blockC[i]));
+      data.push(blockA[i].concat(["", "", "", ""], blockB[i], [""]));
     }
   } else {
     data = sheet.getRange(startRow, 1, n, COLS.length).getValues();
@@ -664,9 +639,9 @@ function getAll(opts) {
     cutoff = d.getTime();
   }
 
-  var reports = [];
+  var reports = [], segs = segFilas_(sheet, startRow, n);   // el seguimiento (seguimiento.js)
   for (var k = 0; k < data.length; k++) {
-    var row = rowToReport_(data[k], tz);
+    var row = rowToReport_(data[k], tz); Object.assign(row, segs[k]);
     if (!row.id) continue;
     if (cutoff) {
       var t = Number(row.createdAt || 0);
@@ -695,23 +670,37 @@ function getReport_(id) {
   for (var i = 0; i < ids.length; i++) {
     if (String(ids[i][0]) === String(id)) {
       var row = sheet.getRange(i + 2, 1, 1, COLS.length).getValues()[0];
-      return { report: rowToReport_(row, Session.getScriptTimeZone()) };
+      return { report: Object.assign(rowToReport_(row, Session.getScriptTimeZone()), segFilas_(sheet, i + 2, 1)[0]) };
     }
   }
   return { report: null };
 }
 
 function saveReport(){ try { return saveReport__base.apply(this, arguments); } finally { cacheBump_(); } }
-function saveReport__base(rep) {
+/* seg: función (lo guardado) → lo que cambia del seguimiento (segCambios_). conTurno: quien llama ya tiene el candado del script.
+   Escribe las columnas del reporte y, aparte, la del seguimiento (con ese candado); las demás no se tocan. Si el seguimiento no quedó, la respuesta
+   lo dice en «seguimiento»: el reporte se guarda igual. */
+function saveReport__base(rep, seg, conTurno) {
+  var lock = seg && !conTurno ? LockService.getScriptLock() : null, mio = false;
+  if (lock) { try { mio = lock.tryLock(20000); } catch (e) {} }
+  try { return saveReportFila_(rep, seg, conTurno || mio); } finally { if (mio) lock.releaseLock(); }
+}
+function saveReportFila_(rep, seg, conTurno) {
+  var pone = function (fila, r, v) {   // v: el reporte como estaba guardado, o nada si es nuevo
+    if (!seg) return r;
+    if (!conTurno) { r.seguimiento = "ocupado"; return r; }
+    try { segEscribir_(sheet, fila, function (antes) { return seg(antes, v); }); } catch (e) { r.seguimiento = String((e && e.message) || e); console.error("seguimiento: " + r.seguimiento); }
+    return r;
+  };
   var ss    = SpreadsheetApp.openById(SPREADSHEET_ID);
   var sheet = ss.getSheetByName("Reportes");
   if (!sheet) sheet = ss.insertSheet("Reportes");
   if (sheet.getLastRow() === 0) sheet.appendRow(COLS);
-  repAsegurarSeguimiento_(sheet);
-
+  rep = epiConEnlaces_(rep);   // solo direcciones que se pueden abrir (enlaces.js)
   var fotosBlob = {};
-  CLEANING_PHOTO_KEYS.forEach(function (k) {
-    if (rep[k] !== undefined && rep[k] !== null) fotosBlob[k] = rep[k];
+  camposDeFoto_(rep).forEach(function (k) {
+    var v = sinFotoCompleta_(rep[k]);
+    if (v !== undefined && v !== null) fotosBlob[k] = v;
   });
   var repToSave = Object.assign({}, rep);
   repToSave.fotosLimpieza = Object.keys(fotosBlob).length > 0 ? fotosBlob : null;
@@ -723,20 +712,18 @@ function saveReport__base(rep) {
     if (typeof v === "object") return JSON.stringify(v);
     return v;
   });
-  var segI = COLS.indexOf("seguimiento");
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0]) === String(rep.id)) {
-      var segAntes = null; try { segAntes = data[i][segI] ? JSON.parse(String(data[i][segI])) : null; } catch (e) {}
-      var seg = seguimientoUnir_(rep, segAntes); row[segI] = seg ? JSON.stringify(seg) : "";
-      sheet.getRange(i + 1, 1, 1, row.length).setValues([row]);
+      sheet.getRange(i + 1, 1, 1, row.length).setValues([hojaFila_(row)]);
+      var ya = pone(i + 1, { saved: true, action: "updated" }, rowToReport_(data[i], Session.getScriptTimeZone()));
       cacheBump_();
-      return { saved: true, action: "updated" };
+      return ya;
     }
   }
-  var segN = seguimientoUnir_(rep, null); row[segI] = segN ? JSON.stringify(segN) : "";
-  sheet.appendRow(row);
+  sheet.appendRow(hojaFila_(row));
+  var va = pone(sheet.getLastRow(), { saved: true, action: "created" });
   cacheBump_();
-  return { saved: true, action: "created" };
+  return va;
 }
 
 function deleteReport(){ try { return deleteReport__base.apply(this, arguments); } finally { cacheBump_(); } }
@@ -774,6 +761,7 @@ function getConfig(opts) {
     if (typeof val === "string" && (val.charAt(0) === "[" || val.charAt(0) === "{")) {
       try { val = JSON.parse(val); } catch (e) {}
     }
+    if (EPI_RX_LISTA_.test(String(row[0])) && row[0] in cfg) return;   // fila repetida de la lista del equipo: vale la primera, como en todas las lecturas
     cfg[row[0]] = val;
   });
   /* Las reviews ya NO viven en Config: viven en la hoja "Reviews", una fila
@@ -833,6 +821,7 @@ function saveConfig(key, value, opts) {
 
 function saveConfigPlano_(key, value, opts) {
   opts = opts || {};
+  hojaClave_(key);
   /* La programación ya no cabe en una celda: vive en su propia hoja. Todos los
      que llamaban saveConfig("schedules", …) siguen funcionando igual. */
   cacheBump_();
@@ -845,6 +834,7 @@ function saveConfigPlano_(key, value, opts) {
   var ss    = SpreadsheetApp.openById(SPREADSHEET_ID);
   var sheet = ss.getSheetByName("Config");
   if (!sheet) sheet = ss.insertSheet("Config");
+  if (EPI_RX_LISTA_.test(key)) epiSinRepetidas_(sheet.getDataRange().getValues());
   var esLista = EPI_RX_VENDORS_.test(String(key));
   if (esLista) {
     /* Antes de escribir una lista sin contraseñas, se mueven las que aún estén en la hoja (si no, se perderían).
@@ -862,6 +852,7 @@ function saveConfigPlano_(key, value, opts) {
     if (typeof value === "string") { try { value = JSON.parse(value); } catch (e) { } }
     if (!Array.isArray(value))
       throw new Error("Guardado bloqueado: «" + key + "» debe ser una lista. No se tocó la hoja.");
+    value = epiConEnlaces_(value);   // enlaces.js
   }
   var val  = (typeof value === "object") ? JSON.stringify(value) : String(value);
   var data = sheet.getDataRange().getValues();
@@ -903,12 +894,12 @@ function saveConfigPlano_(key, value, opts) {
             "Si es intencional, edita la celda del Sheet directamente.");
         }
       }
-      sheet.getRange(i + 1, 2).setValue(val);
+      sheet.getRange(i + 1, 2).setValue(hojaTexto_(val));
       cacheBump_();
       return { saved: true };
     }
   }
-  sheet.appendRow([key, val]);
+  sheet.appendRow([key, hojaTexto_(val)]);
   cacheBump_();
   return { saved: true };
 }
@@ -954,7 +945,7 @@ function advCandado_(prev, next, borrar) {
     var id = a.id != null ? String(a.id) : null;
     if (id && quitar[id]) { explicados++; return; }
     if (id && nuevos[id]) { if (!abierto(nuevos[id])) explicados++; return; }
-    if (id) perdidos.push((a.vendorName || "sin nombre") + " (" + id + ")");
+    if (id) perdidos.push(id);
   });
   if (perdidos.length) return "desaparecería(n) " + perdidos.length + " adelanto(s) sin pagar: " + perdidos.join(", ");
   var abiertosDespues = next.filter(abierto).length;
@@ -1385,13 +1376,14 @@ function rvWriteSheet_(list) {
   });
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, RV_COLS.length).clearContent();
   if (!list.length) return sh;
-  sh.getRange(2, 1, list.length, RV_COLS.length).setValues(list.map(rvRow_));
+  sh.getRange(2, 1, list.length, RV_COLS.length).setValues(list.map(rvRow_).map(hojaFila_));
   sh.getRange(2, 15, list.length, 1).setWrap(false);
   return sh;
 }
 
 /* Mezcla lo nuevo con lo que ya hay en la hoja, por ID. */
-function rvUpsertSheet_(nuevas) {
+function rvUpsertSheet_(nuevas) { return rvConCandado_(function () { return rvUpsertSheet__base(nuevas); }); }   // leer y reescribir la hoja, uno a la vez (avisoresena.js)
+function rvUpsertSheet__base(nuevas) {
   var prev = rvReadSheet_(true);
   var byId = {}, orden = [];
   prev.forEach(function (r) { if (!byId[r.id]) orden.push(r.id); byId[r.id] = r; });
@@ -1411,7 +1403,7 @@ function rvUpsertSheet_(nuevas) {
 
 /* Guarda la lista que manda el app (cargas manuales y ediciones). Conserva las
    filas sin nota de limpieza, que el app no ve y por tanto no puede reenviar. */
-function saveReviews_(){ try { return saveReviews___base.apply(this, arguments); } finally { cacheBump_(); } }
+function saveReviews_(list){ try { return rvConCandado_(function () { return saveReviews___base(list); }); } finally { cacheBump_(); } }
 function saveReviews___base(list) {
   list = Array.isArray(list) ? list : [];
   var byId = {};
@@ -1496,7 +1488,7 @@ function saveCasos___base(list) {
               c.estado || "pendiente", c.decision || "", c.reasignadaA || "",
               c.resueltaPor || "", c.fechaResol || "",
               c.analisis || "", c.veredicto || "", c.automatica || ""];
-    }));
+    }).map(hojaFila_));
   }
   return { total: list.length };
 }
@@ -1544,7 +1536,7 @@ function corregirEscalas() {
     if (cambio) tocadas++;
   }
 
-  sh.getRange(2, 1, n, RV_COLS.length).setValues(vals);
+  sh.getRange(2, 1, n, RV_COLS.length).setValues(vals.map(hojaFila_));
   var r = "OK · " + selladas + " filas revisadas · " + tocadas +
           " corregidas · " + ceros + " ceros vaciados.";
   console.log(r);
@@ -1990,27 +1982,18 @@ function diagnosticoReviews() {
      Tipos = Reviews  (puedes marcar también Reservations si lo quieres)
    Luego pulsa «Test»: manda tu última review y queda guardada al instante.
    Con «Send historic webhooks» (los 3 puntitos) te reenvía el histórico.
+   El aviso solo dice qué review mirar: lo que se guarda se lee de Hospitable (avisoresena.js).
    ═══════════════════════════════════════════════════════════════════════════ */
 function webhookHospitable_(p) {
   try {
     var accion = String(p.action || "");
-    if (accion.indexOf("review") !== 0) return out({ ok: true, ignored: accion });
-
-    var rv = p.data || p.review || p;
-    var token = HOSPITABLE_TOKEN || PropertiesService.getScriptProperties().getProperty("HOSPITABLE_TOKEN") || "";
-    var names = {};
-    try { names = rvProperties_(token).names; } catch (e) {}
-
-    var norm = rvFromReview_(rv, names, rv.reservation || (p.data && p.data.reservation) || null);
-    if (!norm) { console.log("webhook review sin ID reconocible: " + JSON.stringify(rv).slice(0, 1500)); return out({ ok: true, skipped: "sin ID" }); }
-
-    var up = rvUpsertSheet_([norm]);
-    saveConfig("reviews_sync", new Date().toISOString());
-    console.log("webhook " + accion + " guardada: " + norm.id + " · limpieza " + norm.ratingLimpieza);
-    return out({ ok: true, saved: norm.id, total: up.total });
+    if (accion.indexOf("review") !== 0) return out({ ok: true, ignored: accion.slice(0, 60) });
+    var r = rvAvisoLeer_(p);
+    console.log("webhook review: " + r.como);
+    return out({ ok: true, saved: r.guardadas > 0 });
   } catch (err) {
     console.error("webhookHospitable_: " + err);
-    return out({ ok: true, error: String(err) }); /* 200 siempre, para que no reintente en bucle */
+    return out({ ok: true, saved: false }); /* 200 siempre, para que no reintente en bucle */
   }
 }
 
@@ -2117,7 +2100,7 @@ function schedFilas_(sh, list) {
       /* Apóstrofo delante: si no, Sheets convierte "11:00" en una hora de 1899 y
          el técnico terminaba viendo "Sat Dec 30 1899 11:00:00 GMT-0602". */
       if (k === "hora" || k === "horaFin") return "'" + String(v);
-      return v;
+      return hojaTexto_(v);
     }));
   });
   var ultima = sh.getLastRow();
@@ -2224,7 +2207,7 @@ function svWrite___base(hist) {
 
     var ultima = sh.getLastRow();
     if (ultima > 1) sh.getRange(2, 1, ultima - 1, 7).clearContent();
-    if (filas.length) sh.getRange(2, 1, filas.length, 7).setValues(filas);
+    if (filas.length) sh.getRange(2, 1, filas.length, 7).setValues(filas.map(hojaFila_));
 
     /* Se devuelve el mapa ya mezclado para que el app adopte lo que él no tenía
        —la versión que escribió el motor mientras su pestaña estaba abierta— sin
@@ -2337,11 +2320,11 @@ function bitSheet_() {
 function bitLog_(tipo, detalle, usuario, extra) {
   try {
     var sh = bitSheet_();
-    sh.appendRow([
+    sh.appendRow(hojaFila_([
       Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd HH:mm:ss"),
       String(tipo || ""), String(detalle || ""), String(usuario || "sistema"),
       (extra && typeof extra === "object") ? JSON.stringify(extra) : String(extra || "")
-    ]);
+    ]));
     var n = sh.getLastRow();
     if (n > BIT_MAX + 200) sh.deleteRows(2, n - BIT_MAX);
     return { ok: true };
@@ -2674,11 +2657,11 @@ function cronProgramar18(e) {
     if (r.alertas.length) avisarAdmins_(vendors, r.alertas, hoy);
     /* Red de salidas de mañana: toda salida con su limpieza confirmada y con persona;
        lo que falte queda como tentativa (si el motor la puede cubrir) y avisado. */
-    /* Mantenimiento en día de salida (mantoferta.js): cada daño abierto se arma como oferta en la primera salida.
-       Apagado hasta EPI_MANT_AUTO = "1". */
-    try { mantSalidasCron_(); } catch (eM) { console.error("mantenimiento en salida: " + eM); }
     var red = null;
     try { red = redSalidas_(manana, { lectura: lectura }); redAvisarCorreo_(vendors, red); } catch (eR) { console.error("red de salidas: " + eR); }
+    /* Mantenimiento en día de salida (mantoferta.js), al final para no quitarle tiempo a las limpiezas: cada daño abierto
+       se arma como oferta en la primera salida. Apagado sin EPI_MANT_AUTO = "1" y las llaves de los avisos. */
+    try { mantSalidasCron_(); } catch (eM) { console.error("mantenimiento en salida: " + eM); }
     return { ok: true, programadas: nuevas.length, notificados: enviados, alertas: r.alertas.length, cerrojo: cerrojo || "",
              redFaltan: red && red.faltan ? red.faltan.length : null };
   } catch (e) {
@@ -3218,6 +3201,7 @@ function cronVerificarCheckouts(e) {
     schedules.forEach(function (s) {
       var f = String(s.fecha || "").slice(0, 10);
       if (!f || f < hoy || f > fin) return;
+      if (redEsMant_(s)) return;   // un mantenimiento en día de salida no es la limpieza de esa salida
       programado[f + "|" + propKey(s.propiedad)] = s;
     });
 
@@ -4474,6 +4458,7 @@ var SCHED = (function () {
     for (var i = 0; i < existentes.length; i++) {
       var s = existentes[i];
       if (!s || String(s.fecha).slice(0, 10) !== hoy) continue;
+      if (typeof redEsMant_ === "function" && redEsMant_(s)) continue;   // un mantenimiento en día de salida no es la limpieza de esa salida (redsalidas.js)
       yaHay[norm(s.propiedad)] = 1;
     }
     var nuevas = base.filter(function (x) { return !yaHay[norm(x.propiedad)]; });
@@ -5219,7 +5204,11 @@ function epiLimpiarCfg_(cfg) {
 /* Lista completa del equipo (todas las partes vendors, vendors_2…, como la arma la app). */
 function epiVendors_() {
   var sh = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Config"), m = {};
-  (sh ? sh.getDataRange().getValues() : []).forEach(function (row) { if (row[0]) m[String(row[0])] = row[1]; });
+  (sh ? sh.getDataRange().getValues() : []).forEach(function (row) { var k = String(row[0] || ""); if (k && !(k in m)) m[k] = row[1]; });   // si una fila está repetida, vale la primera
+  return epiListaDe_(m);
+}
+/* La lista completa a partir de un mapa clave → valor (las celdas de Config o lo que devuelve getConfig). */
+function epiListaDe_(m) {
   function arr(x) { try { var a = typeof x === "string" ? JSON.parse(x || "[]") : x; return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   var lista = arr(m.vendors), n = parseInt(m.vendors_n, 10) || 1;
   for (var i = 2; i <= n; i++) lista = lista.concat(arr(m["vendors_" + i]));
@@ -5233,6 +5222,7 @@ function epiMoverClaves_() {
   try {
     var sh = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Config"); if (!sh) return 0;
     var data = sh.getDataRange().getValues(), props = PropertiesService.getScriptProperties(), n = 0;
+    if (epiRepetida_(data)) return 0;   // con una fila repetida no se toca la hoja
     for (var i = 0; i < data.length; i++) {
       var k = String(data[i][0] || "");
       if (k === "adminpin") {
@@ -5286,7 +5276,7 @@ function loginEpi_(usuario, clave) {
   })[0];
   if (!v) { epiFallo_(kf); return { ok: false, error: "bad_pass" }; }
   CacheService.getScriptCache().remove(kf);
-  return { ok: true, role: v.isAdmin ? "admin" : "vendor", vendor: epiSinClave_(v) };
+  return { ok: true, role: v.isAdmin ? "admin" : "vendor", vendor: epiSolo_(v, EPI_FICHA_TODOS_) };
 }
 function epiPinOk_(pin) {
   var h = PropertiesService.getScriptProperties().getProperty("EPI_ADMIN_PIN");

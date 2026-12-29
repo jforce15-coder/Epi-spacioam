@@ -6,16 +6,11 @@ necesarios en la ciudad. Me gustaría que empezáramos a programarlos. Y siempre
 no le está llegando a las personas de mantenimiento.»
 
 Lo que pasa hoy (hechos, 18-dic-2026):
-- Hay **153 reportes de daños abiertos en 48 apartamentos** (mayo a diciembre; 55 de ellos en los últimos 30 días, en 30
-  apartamentos). La mitad los creó Alma y la otra mitad el equipo. 90 traen foto.
-- **Ninguno tiene mantenimiento programado**: no hay ni un trabajo de mantenimiento en la programación de Epi.
+- Hay daños abiertos desde mayo y ninguno tiene mantenimiento programado.
 - El estado de un daño (pendiente · en proceso · resuelto), su urgencia, el mantenimiento programado y los comentarios
-  **no se guardaban**: al recargar todo volvía a «pendiente». (Arreglado en esta rama, T0.)
-- Epi avisa solo por correo. No tiene avisos push, ni manifest: no se puede instalar como app.
-- Mantenimiento: **Selvin** (interno, «EPI Mantenimiento») y **Jorge** (proveedor externo, «Mantenimiento
-  general»): los dos activos y con correo. **No hay proveedor de aires, refrigeradoras ni lavadoras** (hay uno de
-  fumigación, que no cuenta). Entre los daños abiertos hay unos 14 de ese tipo (7 de lavadora, 6 de refrigeradora, 1 de aire).
-- 31 de los 48 apartamentos con daños tienen una salida en los próximos 7 días; 17 no tienen ninguna en 14 días.
+  no se guardaban: al recargar todo volvía a «pendiente» (T0 lo arregla).
+- Epi avisa solo por correo. No tiene avisos push ni se puede instalar como app.
+- Hay un técnico interno y un proveedor externo de mantenimiento general. No hay proveedor de aires, refrigeradoras ni lavadoras.
 
 ## Solución
 Cada daño se vuelve un **trabajo de mantenimiento** que Epi programa solo en la **primera salida** (checkout) del
@@ -41,7 +36,7 @@ aviso llega en menos de 1 minuto con el teléfono bloqueado.
 ### H2 · Cada daño se programa solo en la primera salida (P1)
 Como administrador, no tengo que tocar «Programar mantenimiento»: cada daño abierto queda como tentativa en la primera
 salida de su apartamento (máximo 7 días), y los daños del mismo apartamento van juntos en un solo trabajo.
-**Por qué esta prioridad:** hoy hay 153 daños y cero mantenimientos programados.
+**Por qué esta prioridad:** hoy ningún daño tiene mantenimiento programado.
 **Prueba sola:** un daño nuevo en un apartamento con salida pasado mañana aparece como tentativa ese día de 11 a 15.
 **Escenarios:** 1. **Dado** un daño nuevo y una salida en 2 días, **cuando** corre la programación, **entonces** hay una
 tentativa ese día con el daño enlazado. 2. **Dado** un apartamento sin salida en 7 días, **entonces** el daño queda en
@@ -67,7 +62,7 @@ Como técnico, dentro de la oferta veo el edificio, la zona, el horario (11:00 a
 ### H6 · Lo especializado va a su proveedor (P3)
 Como administrador, un daño de aire acondicionado, refrigeradora o lavadora se ofrece directo al proveedor especializado;
 si no hay uno registrado, Juan recibe un aviso insistente hasta registrarlo.
-**Prueba sola:** un daño «la lavadora no centrifuga» sin proveedor especializado produce el aviso a Juan, y no se ofrece a Selvin ni a Jorge.
+**Prueba sola:** un daño «la lavadora no centrifuga» sin proveedor especializado produce el aviso a Juan, y no se ofrece a los técnicos generales.
 
 ## Requisitos
 - **R-01**: El estado, la urgencia, el mantenimiento programado y los comentarios de un daño se guardan (T0, hecho en la rama).
@@ -83,13 +78,13 @@ si no hay uno registrado, Juan recibe un aviso insistente hasta registrarlo.
 - **R-11**: Nada sale por WhatsApp a los técnicos en este paso: push y, de respaldo, el correo que ya existe.
 
 ## Éxito medible
-- **E-01**: Selvin y Jorge tienen Epi instalada con avisos activos y recibieron el aviso de prueba.
+- **E-01**: los técnicos de mantenimiento tienen Epi instalada con avisos activos y recibieron el aviso de prueba.
 - **E-02**: 7 días después de encender T2, cada daño de los últimos 30 días con salida en 7 días tiene técnico confirmado.
 - **E-03**: El 80 % de las ofertas se responde antes de que se acabe el reloj.
 - **E-04**: Ningún daño vuelve a «pendiente» al recargar.
 
 ## Supuestos
-- Selvin y Jorge usan iPhone o Android con el sistema al día (en iPhone, iOS 16.4 o más).
+- los técnicos de mantenimiento usan iPhone o Android con el sistema al día (en iPhone, iOS 16.4 o más).
 - El horario de mantenimiento es el que ya usa Epi (SCHED.HORA_INI 11:00, HORA_FIN 15:00).
 - El aviso push usa OneSignal (como el Hub), con una app de OneSignal propia para epi.spacioam.com.
 
@@ -102,11 +97,22 @@ Tinta (decidió Juan, 18-dic-2026):
 
 Niebla (recomendación entre corchetes):
 1. Cuánto dura el reloj → **[30 min normal, 10 min urgente]**. El trabajo es para días después; 30 s como Uber no da tiempo a quien está trabajando.
-2. A quién se ofrece primero lo no urgente → **[al que tenga menos trabajos esa semana; empate → el interno (Selvin)]**. Alternativas: siempre Selvin primero; por zona.
+2. A quién se ofrece primero lo no urgente → **[al que tenga menos trabajos esa semana; empate → el interno]**. Alternativas: siempre el interno primero; por zona.
 3. Si nadie toma → **[pasa al siguiente; si todos dicen no o se vence, se reofrece en la siguiente salida y el admin recibe «Nadie tomó»]**.
 4. Plazo máximo para «otro día» → **[7 días]**; si el apartamento no tiene salida en 7 días, decide el admin (bloquear una noche o ir con huésped).
 5. Especializados → **[directo al proveedor; mientras no haya uno registrado, el trabajo espera y Juan recibe el aviso una vez al día]**.
-6. Daños viejos (153 abiertos desde mayo; el estado no se guardaba) → **[solo los de los últimos 30 días se programan solos (55); los demás van a «¿Sigue roto?» con un toque por daño]**.
+6. Daños viejos → **[solo los de los últimos 30 días se programan solos; los demás van a «¿Sigue roto?» con un toque por daño]**.
 7. Varios daños del mismo apartamento → **[un solo trabajo con todos los daños]**.
 8. Cómo llega el push → **[OneSignal, app nueva para epi.spacioam.com]**: Apps Script no puede firmar Web Push propio (VAPID pide ES256) y el Hub ya usa OneSignal (Código.js 2926-3000). Falta que Juan cree la app y ponga ONESIGNAL_EPI_APP_ID y ONESIGNAL_EPI_KEY en las Propiedades del script de Epi.
 9. Cómo se ve la oferta (visual) → **banco A · B · C** (`banco.html`): A · Reloj grande (tipo Uber), B · Tarjeta con barra, C · Aviso compacto.
+
+## Rehecho sobre el main del 28-dic-2026 (reemplaza al PR 59)
+- **Quién puede qué lo decide el servidor** con la sesión por papel (permisos.js, lecturas.js): una sola entrada, `mantAccion_`.
+  El técnico solo ve y responde lo de la ficha de su sesión; las ofertas y «Urgente» son de los administradores; el aviso de prueba, del principal.
+- **Un solo interruptor**, `mantEncendido_`: `EPI_MANT_AUTO` = "1" y las dos llaves de OneSignal. Sin eso nada se arma, ofrece ni avisa.
+- **La oferta lleva lo mínimo**: lugar, día, hora, el problema (sin correos, teléfonos ni códigos) y sus fotos.
+- **Leer nunca cambia la hoja**: la columna «seguimiento» y la hoja «Ofertas» nacen al guardar por primera vez.
+- **La página apagada queda igual que hoy**: sw.js e index.html no se tocan; el de los avisos vive en `push/onesignal/` y el
+  manifiesto (`manifest.json`) entra solo cuando hay llaves.
+- **Un mantenimiento no cuenta como limpieza**: la red de salidas y la revisión de las 7 am lo separan (redsalidas.js).
+- «Urgente» y «Mandar prueba» piden confirmación en pantalla antes de avisarle a alguien.

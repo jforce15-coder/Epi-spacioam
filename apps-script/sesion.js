@@ -15,6 +15,14 @@
 var SES_LOGIN_URL_ = 'https://script.google.com/macros/s/AKfycbyX_ON7wF0Logs2EfL-K13MJXPDAGADWizVxJt_DP2ZAvSscS1qirYeZYOP5n-zfhnO/exec';
 var SES_ROBOT_HASH_ = 'b0d3ca9d3adb76025e4b4289181cb6300d7769a1d53a2a0c91636df9e0c65ed5';
 
+/* Una pregunta al login. Devuelve su respuesta; si no contesta, lanza el error y decide quien llama. No lleva llave: verify y
+   profile los decide el login por la sesión firmada (sin llave de reserva escrita). Decisión 221 del Hub (docs/decisiones/221-verify-sin-llave.md) */
+function sesLoginPide_(cuerpo) {
+  var r = uf_(SES_LOGIN_URL_, { method: 'post', contentType: 'text/plain;charset=utf-8', muteHttpExceptions: true, followRedirects: true,
+    payload: JSON.stringify(cuerpo) });
+  return JSON.parse(r.getContentText() || '{}');
+}
+
 function sesionDe_(body) {
   var session = String((body && body.session) || '');
   if (session.indexOf('.') < 1 || session.length > 4000) return null;
@@ -31,9 +39,7 @@ function sesionDe_(body) {
     if (sesSinCupo_() && sesSecreto_()) { var l0 = sesionLocal_(session); if (l0) cache.put(k, JSON.stringify(l0), 600); return l0; }
     var prof = null;
     try {
-      var r = uf_(SES_LOGIN_URL_, { method: 'post', contentType: 'text/plain;charset=utf-8', muteHttpExceptions: true, followRedirects: true,
-        payload: JSON.stringify({ action: 'verify', token: PropertiesService.getScriptProperties().getProperty('LOGIN_TOKEN') || 'SpacioAM2026!', session: session }) });
-      var j = JSON.parse(r.getContentText() || '{}');
+      var j = sesLoginPide_({ action: 'verify', session: session });
       if (j.ok && j.profile) prof = j.profile;
     } catch (e) {
       /* El login no contestó (sin cupo de Google, red o error): la firma se revisa aquí con la misma llave (LOGIN_SECRETO).
@@ -43,6 +49,9 @@ function sesionDe_(body) {
       var l1 = sesionLocal_(session); if (l1) cache.put(k, JSON.stringify(l1), 600);
       return l1;
     }
+    /* Solo «session», «no_user» o «suspended» dicen que no vale. Otra respuesta (un login sin publicar que todavía pide la
+       llave, un error) no deja a nadie afuera: se revisa la firma aquí, como cuando el login no contesta. Decisión 221 del Hub. */
+    if (!prof && !(j && { session: 1, no_user: 1, suspended: 1 }[j.error])) { var l2 = sesionLocal_(session); if (l2) cache.put(k, JSON.stringify(l2), 600); return l2; }
     cache.put(k, prof ? JSON.stringify(prof) : '-', prof ? 3600 : 600);
     return prof;
   } finally { if (conLock) lock.releaseLock(); }

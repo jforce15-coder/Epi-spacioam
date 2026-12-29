@@ -1,17 +1,22 @@
 /* Mantenimiento en día de salida y oferta con reloj (Epi como Oscar, paso 1 · T2 a T6; 23-dic-2026), con dobles.
-   Uso: node .github/mant-oferta.js apps-script */
-const fs = require('fs'), path = require('path'), vm = require('vm');
-const dir = process.argv[2] || 'apps-script';
-const ctx = vm.createContext({ console });
+   1. Las reglas puras. 2. Por route(), con TODO el Apps Script y las sesiones de permisos-equipo.js: qué puede cada papel,
+   apagado sin llaves o sin EPI_MANT_AUTO, y que leer no crea ni cambia ninguna hoja.
+   Uso: node .github/mant-oferta.js [carpeta] */
+const fs = require('fs'), path = require('path'), vm = require('vm'), crypto = require('crypto');
+const dir = path.join(path.resolve(process.argv[2] || '.'), 'apps-script');
+const buf = b => typeof b === 'string' ? Buffer.from(b) : Buffer.from(Array.from(b).map(x => x & 255));
+const ctx = vm.createContext({ console, Utilities: { computeHmacSha256Signature: (d, k) => Array.from(crypto.createHmac('sha256', k).update(d).digest()), base64EncodeWebSafe: b => buf(b).toString('base64url') } });
 vm.runInContext(fs.readFileSync(path.join(dir, 'mantoferta.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(dir, 'pushepi.js'), 'utf8'), ctx);
-const c = vm.runInContext('({mantPlanear_, mantOfrecer_, mantResponder_, mantTecnicos_, mantEspecialidad_, mantCargas_, mantVistaTecnico_, pushEpiAlias_, pushEpiCuerpo_})', ctx);
+const c = vm.runInContext('({mantPlanear_, mantOfrecer_, mantResponder_, mantTecnicos_, mantEspecialidad_, mantCargas_, mantVistaTecnico_, mantSinSalida_, mantTexto_, pushEpiAlias_, pushEpiCuerpo_})', ctx);
 let fallo = 0;
 const t = (n, ok, info) => { console.log((ok ? '✓ ' : '::error::') + n); if (!ok) { fallo = 1; if (info !== undefined) console.log('  dio ' + JSON.stringify(info)); } };
 const J = x => JSON.parse(JSON.stringify(x));
 
+const DRIVE = 'https://drive.google.com/uc?export=view&id=prueba_';
+let n_ = 0; const planear = o => c.mantPlanear_(Object.assign({ uuid: () => 'u' + (++n_) }, o));
 const hoy = '2026-12-23';
-const dano = (id, prop, fecha, desc, extra) => Object.assign({ id, categoria: 'Reporte de Daños', propiedad: prop, fecha, descripcion: desc, danios: [{ desc, fotos: ['https://drive/x' + id] }] }, extra || {});
+const dano = (id, prop, fecha, desc, extra) => Object.assign({ id, categoria: 'Reporte de Daños', propiedad: prop, fecha, descripcion: desc, danios: [{ desc, fotos: [DRIVE + id] }] }, extra || {});
 const reservas = [
   { propiedad: 'Zona 10 - Torre A - 501', checkOut: '2026-12-25' },
   { propiedad: 'Zona 10 - Torre A - 501', checkOut: '2026-12-28' },
@@ -28,7 +33,7 @@ const reps = [
   dano('d7', 'Zona 10 - Torre A - 501', '2026-12-22', 'Ya programado', { mantProgramado: { fecha: '2026-12-24' } }),
   { id: 'l1', categoria: 'Limpieza', propiedad: 'Zona 10 - Torre A - 501', fecha: '2026-12-22' },
 ];
-const plan = c.mantPlanear_({ hoy, reps, reservas, ofertas: [] });
+const plan = planear({ hoy, reps, reservas, ofertas: [] });
 const gen = plan.nuevas.find(o => !o.especialidad), lav = plan.nuevas.find(o => o.especialidad === 'lavadora');
 t('los daños del mismo apartamento van en un solo trabajo', gen && gen.danos.map(d => d.id).join() === 'd1,d2', gen);
 t('cae en la primera salida después de hoy, de 11:00 a 15:00', gen && gen.fecha === '2026-12-25' && gen.hora === '11:00' && gen.horaFin === '15:00', gen);
@@ -37,11 +42,11 @@ t('la lavadora va aparte, como especializada', lav && lav.danos[0].id === 'd3', 
 t('un apartamento sin salida en 7 días queda en «sin salida»', plan.sinSalida.join() === 'Zona 4 - Torre B - 302', plan.sinSalida);
 t('un daño de más de 30 días no se programa solo', plan.viejos.join() === 'd5', plan.viejos);
 t('lo resuelto, lo ya programado y las limpiezas no entran', !JSON.stringify(plan.nuevas).match(/"d6"|"d7"|"l1"/));
-t('el detalle trae fotos del daño', gen.danos[0].fotos[0] === 'https://drive/xd1');
-const plan2 = c.mantPlanear_({ hoy, reps, reservas, ofertas: J(plan.nuevas) });
+t('el detalle trae fotos del daño', gen.danos[0].fotos[0] === DRIVE + 'd1');
+const plan2 = planear({ hoy, reps, reservas, ofertas: J(plan.nuevas) });
 t('correr dos veces no duplica', plan2.nuevas.length === 0, plan2.nuevas);
 const nadie = J(gen); nadie.estado = 'cancelada'; nadie.motivo = 'nadie';
-const plan3 = c.mantPlanear_({ hoy, reps, reservas, ofertas: [nadie, J(lav)] });
+const plan3 = planear({ hoy, reps, reservas, ofertas: [nadie, J(lav)] });
 t('si nadie lo tomó, se arma en la salida siguiente', plan3.nuevas.length === 1 && plan3.nuevas[0].fecha === '2026-12-28', plan3.nuevas);
 
 t('especialidad: aire', c.mantEspecialidad_('El aire acondicionado no enfría') === 'aire');
@@ -99,8 +104,113 @@ t('tampoco ya tomada (lo ve en su Programa)', !JSON.stringify(c.mantVistaTecnico
 
 t('carga: cuenta lo tomado en la misma semana', JSON.stringify(c.mantCargas_('2026-12-25', [{ estado: 'tomada', tomadaPor: 'v1', fecha: '2026-12-21' }, { estado: 'tomada', tomadaPor: 'v1', fecha: '2026-12-30' }], [])) === '{"v1":1}');
 
-t('push: el external_id es epi_<id>, nunca el correo', c.pushEpiAlias_('v1') === 'epi_v1' && c.pushEpiAlias_('a@b.com') === 'epi_abcom');
-const cuerpo = c.pushEpiCuerpo_('app', ['epi_v1'], 'Tienes un trabajo', 'Llama al 5555 1234 o escribe a x@y.com', '');
+const al = c.pushEpiAlias_('v1', 'llave');
+t('push: el alias no trae el número de ficha, cambia por persona y por llave, y sin llave no hay', /^epi_[A-Za-z0-9]{20,32}$/.test(al) && !al.includes('v1') && al !== c.pushEpiAlias_('v2', 'llave') && al !== c.pushEpiAlias_('v1', 'otra') && al === c.pushEpiAlias_('v1', 'llave') && c.pushEpiAlias_('v1', '') === '' && c.pushEpiAlias_('', 'llave') === '', al);
+const cuerpo = c.pushEpiCuerpo_('app', [al], 'Tienes un trabajo', 'Llama al 5555 1234 o escribe a x@y.com', '');
 t('push: el texto no lleva teléfonos ni correos', !/5555|x@y/.test(cuerpo.contents.es), cuerpo.contents.es);
 
-process.exit(fallo);
+/* Cada oferta con su propio número */
+{ const res = ['501', '502'].map(u => ({ propiedad: 'Zona 10 - Edificio de Nombre Muy Largo Norte - ' + u, checkOut: '2026-12-25' })), dos = res.map((x, i) => dano('e' + i, x.propiedad, '2026-12-22', 'Bisagra floja'));
+  const p = planear({ hoy, reps: dos, reservas: res, ofertas: [] }).nuevas; t('501 y 502 del mismo edificio son dos ofertas con número distinto', p.length === 2 && new Set(p.map(o => o.id)).size === 2 && p.every(o => /^of_u\d+$/.test(o.id)), p.map(o => o.id));
+  const tomada = Object.assign(J(p[0]), { estado: 'tomada', tomadaPor: 'v1' }), q = planear({ hoy, reps: dos.concat(dano('e9', res[0].propiedad, '2026-12-23', 'Otra cosa nueva')), reservas: res, ofertas: [tomada, J(p[1])] }).nuevas;
+  t('un daño nuevo en un apartamento ya tomado ese día es otra oferta', q.length === 1 && q[0].danos.map(d => d.id).join() === 'e9' && q[0].fecha === tomada.fecha && q[0].id !== tomada.id, q); }
+
+/* Las fotos, solo de Drive */
+{ const u = ['https://otro.sitio/x.jpg', 'http://drive.google.com/uc?id=1', 'https://drive.google.com.otro.sitio/x', 'data:image/png;base64,AA', DRIVE + '"><b>', 'https://lh3.googleusercontent.com/d/abc', DRIVE + 'ok'], r1 = dano('f1', 'Zona 10 - Torre A - 501', '2026-12-22', 'Foco'); r1.danios[0].fotos = u;
+  const o = planear({ hoy, reps: [r1], reservas, ofertas: [] }).nuevas[0], ve = c.mantVistaTecnico_(Object.assign(J(o), { danos: [{ id: 'f1', desc: 'x', fotos: u }] }), 'v1');
+  t('de las fotos de un daño solo viajan las de Drive', [o.danos[0].fotos, ve.danos[0].fotos].every(l => l.join() === ['https://lh3.googleusercontent.com/d/abc', DRIVE + 'ok'].join()), [o.danos[0].fotos, ve.danos[0].fotos]); }
+
+/* Los textos de un daño, sin contactos ni códigos */
+const limpio = [['Gotea. Llamar al 5555-1234', /5555/], ['Escribir a x@y.com', /@/], ['El código de la puerta es 4821#', /4821/], ['clave: 9087', /9087/], ['PIN 1122 del lobby', /1122/], ['Ver https://x.com/a?b=1', /https/],
+  ['El código es 1234/5678 de la puerta', /1234|5678/], ['clave 9087 / 6655#', /9087|6655/], ['código: 4821 | 7733', /4821|7733/], ['PIN 1122 o 3344', /1122|3344/], ['Claves 1122 y 3344', /1122|3344/], ['código 12/34/56', /12|34|56/], ['código 1234/B5678', /1234|5678/]];
+limpio.forEach(([s, no]) => t('texto limpio: ' + s.replace(/\d/g, '#'), !no.test(c.mantTexto_(s)), c.mantTexto_(s)));
+['Foco fundido en la sala 2', 'El código no sirve y la chapa gira', 'Cambiar 2/3 de los focos', 'La cocina y 2 focos', 'La refri marca 12 grados', 'Faltan 3 tornillos de la mesa'].forEach(s => t('texto que se queda igual: ' + s, c.mantTexto_(s) === s, c.mantTexto_(s)));
+const tom = { estado: 'tomada', fecha: '2026-12-25', propiedad: 'Zona 10 - Torre A - 501' };
+t('un trabajo tomado cuya salida desapareció se avisa; con su salida, o sin reservas que mirar, no', c.mantSinSalida_([tom], [{ propiedad: 'x', checkOut: '2026-12-25' }], hoy).length === 1 && !c.mantSinSalida_([tom], reservas, hoy).length && !c.mantSinSalida_([tom], [], hoy).length);
+
+/* ── 2. Por route(), con cada papel ── */
+const { mundo, EQUIPO, ROBOT } = require('./permisos-equipo.js');
+const mas = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), PROP = 'Zona 10 - Torre A - 501', LLAVES = { ONESIGNAL_EPI_APP_ID: 'app-de-prueba', ONESIGNAL_EPI_KEY: 'os_v2_prueba' }, TODO = Object.assign({ EPI_MANT_AUTO: '1' }, LLAVES);
+const gente = () => EQUIPO().map(v => (v.id === 'v5' ? Object.assign(v, { categoria: 'Mantenimiento general' }) : v.id === 'v4' ? Object.assign(v, { categoria: 'EPI Mantenimiento' }) : v));   // ext y eva son de mantenimiento; ana, de limpieza
+const M = props => {
+  const w = mundo({ props, cfg: [['vendors', JSON.stringify(gente())], ['vendors_n', '1'], ['company', '{}'], ['props', JSON.stringify([{ name: PROP, codigoAcceso: '4821' }])],
+    ['reservas', JSON.stringify([{ propiedad: PROP, checkOut: mas(2), huesped: 'Persona de prueba' }, { propiedad: PROP, checkOut: mas(4) }])]] });
+  const C = w.cx.COLS.slice(0, 27), fila = Object.fromEntries(C.map(k => [k, ''])); Object.assign(fila, { id: 'd1', categoria: 'Reporte de Daños', propiedad: PROP, fecha: mas(-1), danios: JSON.stringify([{ desc: 'La puerta no cierra. Llamar al 5555-1234', fotos: [DRIVE + 'x1'] }]) });
+  w.hojas.Reportes = [C.slice(), C.map(k => fila[k])];   // la hoja como está hoy: 27 columnas
+  w.push = []; w.correos = []; w.cx.notify = p => { w.correos.push(p); return { ok: true }; };
+  const red = w.cx.uf_; w.cx.uf_ = (u, p, x) => { if (!/^https:\/\/api\.onesignal\.com\//.test(u)) return red(u, p, x); w.push.push(JSON.parse(p.payload)); return { getResponseCode: () => 200, getContentText: () => '{"id":"n1"}' }; };
+  w.a = (q, action, x) => (r => r.data || r)(w.pide(q === 'robot' ? '' : q, Object.assign({ action }, q === 'robot' ? { robot: ROBOT } : {}, x)));
+  w.foto = () => JSON.stringify([w.hojas, w.cfg]);
+  return w;
+};
+const ACC = { pushConfig: {}, pushRegistrar: { estado: 'activo' }, ofertasMias: {}, ofertaResponder: { id: 'x', decision: 'toma' }, ofertasAdmin: {}, ofertaUrgente: { id: 'x' }, mantPlan: {}, pushPrueba: { vendorId: 'v5' } };
+const FICHA = ['pushConfig', 'pushRegistrar', 'ofertasMias', 'ofertaResponder'], ADMIN = ['ofertasAdmin', 'ofertaUrgente', 'mantPlan'];
+const PUEDE = { jefa: ADMIN.concat('pushPrueba'), marcado: ADMIN.concat('pushPrueba'), robot: ADMIN.concat('pushPrueba'), segundo: ADMIN, ext: FICHA, eva: FICHA, ana: [], baja: [], nadie: [], otraapp: [], '': [] };
+t('cada acción nueva dice qué papel pide', JSON.stringify(Object.keys(M().cx.MANT_ACCIONES_).sort()) === JSON.stringify(Object.keys(ACC).sort()));
+for (const q of Object.keys(PUEDE)) {
+  const mal = Object.keys(ACC).filter(a => { const w = M(TODO), r = w.a(q, a, Object.assign({ vendorId: 'v5' }, ACC[a])), no = r && r.ok === false && ['permiso', 'sesion', 'session', 'sin_permiso'].includes(r.error); return PUEDE[q].includes(a) ? no : !no || w.push.length > 0 || Object.keys(r).length > 2; });
+  t((q || 'sin sesión') + ': puede ' + (PUEDE[q].length ? 'solo ' + PUEDE[q].join(', ') : 'nada de esto'), !mal.length, mal);
+}
+{ const w = M(TODO), r = w.a('ext', 'pushConfig', { vendorId: 'v4' }), e = w.a('eva', 'pushConfig', { vendorId: 'v5' }); t('el alias es el de la ficha de la sesión, diga lo que diga la pantalla', r.alias && r.alias === w.cx.pushEpiAlias_('v5', LLAVES.ONESIGNAL_EPI_KEY) && e.alias !== r.alias && !JSON.stringify(r).includes(LLAVES.ONESIGNAL_EPI_KEY), r);
+  w.a('ext', 'pushRegistrar', { estado: 'activo', vendorId: 'v4' }); t('y los avisos quedan anotados en esa misma ficha', Object.keys(JSON.parse(w.props.EPI_AVISOS)).join() === 'v5'); }
+
+/* Apagado */
+for (const [n, p] of [['sin llaves ni interruptor', {}], ['con el interruptor y sin llaves', { EPI_MANT_AUTO: '1' }], ['con las llaves y sin el interruptor', LLAVES]]) {
+  const w = M(p); w.pide('jefa', { action: 'getConfig' }); const antes = w.foto(); w.cx.mantSalidasCron_(); w.cx.cronOfertas();
+  const rs = [['ext', 'ofertasMias'], ['ext', 'ofertaResponder'], ['jefa', 'ofertaUrgente']].map(([q, a]) => w.a(q, a, ACC[a])); for (const q of ['jefa', 'segundo']) for (const a of ['ofertasAdmin', 'mantPlan']) w.a(q, a);
+  const lee = w.pide('jefa', { action: 'getAll', light: 1 }); w.pide('jefa', { action: 'getAll' }); w.pide('jefa', { action: 'getReport', id: 'd1' });
+  t('apagado ' + n + ': no arma, no ofrece, no avisa y no toca ninguna hoja', rs.every(r => r.ok === false && r.error === 'apagado') && !w.push.length && !w.correos.length && w.foto() === antes, rs);
+  t('  y los reportes se leen igual con la hoja de 27 columnas', lee.ok && lee.data.reports.length === 1 && lee.data.reports[0].id === 'd1' && !('seguimiento' in lee.data.reports[0]), lee);
+  if (!p.ONESIGNAL_EPI_KEY) t('  y la app no ofrece instalar ni activar avisos', w.a('ext', 'pushConfig').appId === '' && w.a('ext', 'pushRegistrar', ACC.pushRegistrar).ok === false && w.a('jefa', 'pushPrueba', ACC.pushPrueba).error === 'sin_llaves');
+}
+
+/* Apagado no cambia ningún aviso: un mantenimiento cuenta como siempre. Encendido, no es la limpieza de esa salida. */
+for (const [p, si] of [[{}, false], [LLAVES, false], [{ EPI_MANT_AUTO: '1' }, false], [TODO, true]]) {
+  const w = M(p), fila = { id: 's1', fecha: mas(0), propiedad: PROP, tipo: 'Mantenimiento', estado: 'confirmada', vendorId: 'v5', vendorEmail: 'ext@prueba.test' }, n = 'con ' + (Object.keys(p).length === 3 ? 'todo encendido' : Object.keys(p).join(' y ') || 'nada encendido');
+  const S = w.cx.SCHED, D = '2027-03-10', o = { hoy: D, reservas: [{ propiedad: PROP, checkOut: D, checkIn: '2027-03-08' }], props: [{ name: PROP, active: true }], vendors: gente(), ratings: {}, ausencias: [], historial: [] };
+  const nuevas = ex => S.revisionMatutina(Object.assign({}, o, { existentes: ex })), base = nuevas([]), cuenta = r => (r.nuevas || []).length + (r.sinAsignar || []).length;
+  t(n + ', un mantenimiento ' + (si ? 'no cuenta' : 'cuenta igual que siempre') + ' como la limpieza de ese día, en la red y en la revisión de las 6 am', w.cx.redEsMant_(fila) === si && w.cx.redCubre_(fila) === !si && cuenta(base) > 0 && cuenta(nuevas([Object.assign({}, fila, { fecha: D })])) === (si ? cuenta(base) : 0) && cuenta(nuevas([Object.assign({}, fila, { fecha: D, tipo: 'Limpieza tradicional' })])) === 0, [w.cx.redEsMant_(fila), cuenta(base)]);
+}
+
+/* Encendido, de punta a punta */
+{ const w = M(TODO), h = w.cx.mantSalidasCron_(), plan = w.a('jefa', 'ofertasAdmin');
+  t('la corrida arma el trabajo en la primera salida y avisa a un solo técnico', h.nuevas.length === 1 && h.nuevas[0].fecha === mas(2) && w.push.length === 1 && w.push[0].include_aliases.external_id.length === 1, h);
+  t('el aviso dice lugar, día y tiempo, y nada más', /^Torre A 501 · .+, 11:00 a 15:00\. Tienes 30 min para tomarlo\.$/.test(w.push[0].contents.es) && w.push[0].headings.es === 'Tienes un trabajo' && !/4821|5555|Persona/.test(JSON.stringify(w.push)), w.push[0]);
+  const de = { v5: 'ext', v4: 'eva' }[plan.ofertas[0].vendorId], otro = de === 'ext' ? 'eva' : 'ext', id = plan.ofertas[0].id, mia = w.a(de, 'ofertasMias').ofertas[0];
+  t('el técnico ve su oferta sin código, teléfono, reporte, historial ni a quién más se le ofreció', mia && !/4821|5555|"d1"|Persona|historial|ofrecidoA|vendorId/.test(JSON.stringify(mia)) && mia.danos[0].desc.startsWith('La puerta no cierra'), mia);
+  t('a otro técnico no le sale, ni la puede tomar', w.a(otro, 'ofertasMias').ofertas.length === 0 && w.a(otro, 'ofertaResponder', { id, decision: 'toma', vendorId: plan.ofertas[0].vendorId }).error === 'no_es_tuya');
+  t('correr otra vez no duplica ni vuelve a avisar', w.cx.mantSalidasCron_().nuevas.length === 0 && w.push.length === 1);
+  const r = w.a(de, 'ofertaResponder', { id, decision: 'toma' }), prog = w.cx.schedRead_().filter(s => s.tipo === 'Mantenimiento');
+  t('al tomarlo entra a su programación, una vez, y le llega el correo de siempre', r.ok && r.oferta.tuya && !/4821/.test(JSON.stringify(r)) && prog.length === 1 && prog[0].vendorId === plan.ofertas[0].vendorId && prog[0].fecha === mas(2) && prog[0].origen === 'manual' && prog[0].id === 'sc_' + id && prog[0].key.endsWith('|mant|' + id) && w.correos.length === 1 && w.correos[0].type === 'mantenimientoProgramado', [r, prog]);
+  const rep = w.pide('jefa', { action: 'getAll', light: 1 }).data.reports[0];
+  t('el daño queda con su mantenimiento programado', rep.mantProgramado && rep.mantProgramado.fecha === mas(2), rep);
+  t('un mantenimiento no cuenta como la limpieza de esa salida', !w.cx.redCubre_(prog[0]) && w.cx.redCubre_(Object.assign({}, prog[0], { tipo: 'Limpieza tradicional' }))); }
+{ const w = M(TODO); w.cx.mantSalidasCron_(); w.push.length = 0; const id = w.a('segundo', 'ofertasAdmin').ofertas[0].id;
+  const r = w.a('segundo', 'ofertaUrgente', { id }), r2 = w.a('jefa', 'ofertaUrgente', { id });
+  t('urgente: una sola vez, a todos los de mantenimiento y a nadie más', r.ok && r2.ok === false && w.push.length === 1 && w.push[0].include_aliases.external_id.length === 2 && w.push[0].headings.es === 'Trabajo urgente', [r, r2]);
+  const a = w.a('ext', 'ofertaResponder', { id, decision: 'toma' }), b = w.a('eva', 'ofertaResponder', { id, decision: 'toma' }); t('urgente: el primero se lo queda y al otro se le dice', a.ok && b.error === 'ya_lo_tomo_otro', [a, b]);
+  t('quién tiene avisos solo lo ve el principal', Object.keys(w.a('segundo', 'ofertasAdmin').avisos).length === 0 && !/desc|codigo/.test(JSON.stringify(w.a('segundo', 'ofertasAdmin').ofertas))); }
+{ const w = M(TODO); w.cx.mantSalidasCron_(); const f = w.hojas.Ofertas.find(x => String(x[4]).includes('"oferta"')), o = JSON.parse(f[4]); o.venceEn = 1; f[4] = JSON.stringify(o); w.push.length = 0; w.cx.cronOfertas();
+  const o2 = JSON.parse(w.hojas.Ofertas[1][4]); t('se acabó el reloj: pasa al otro técnico', o2.vendorId !== o.vendorId && o2.estado === 'oferta' && w.push.length === 1, o2);
+  o2.venceEn = 1; w.hojas.Ofertas[1][4] = JSON.stringify(o2); w.push.length = 0; w.cx.cronOfertas(); t('y si nadie la toma, se le dice a quien administra', JSON.parse(w.hojas.Ofertas[1][4]).estado === 'nadie' && w.push[0].headings.es === 'Nadie tomó un trabajo' && w.correos.length === 1); }
+
+/* La hoja vieja gana la columna al guardar, sin perder nada */
+{ const w = M({}); const r = w.pide('jefa', { action: 'saveReport', data: { id: 'd1', categoria: 'Reporte de Daños', propiedad: PROP, fecha: mas(-1), dmgStatus: 'proceso' } });
+  const rep = w.pide('jefa', { action: 'getAll', light: 1 }).data.reports; t('al guardar, la hoja gana la columna «seguimiento» en la 30 y el estado del daño ya no se pierde', r.ok && w.hojas.Reportes[0][29] === 'seguimiento' && w.hojas.Reportes.length === 2 && rep[0].dmgStatus === 'proceso', [r, rep]); }
+
+/* Al cerrar sesión, el teléfono sale de los avisos (con un OneSignal de mentira; las funciones son las de app.jsx) */
+(async () => {
+  const app = fs.readFileSync(path.join(dir, '..', 'app.jsx'), 'utf8'), trozo = app.slice(app.indexOf('var EPI_OS=null;'), app.indexOf('function epiPushRegistrar('));
+  const pagina = (guardado, red = true) => { const p = { hizo: [], ls: Object.assign({}, guardado) }, OS = { init: async () => { p.hizo.push('init'); }, login: async a => { p.hizo.push('login ' + a); }, logout: async () => { p.hizo.push('logout'); } };
+    const win = {}; p.cx = vm.createContext({ window: win, localStorage: { getItem: k => (k in p.ls ? p.ls[k] : null), setItem: (k, v) => { p.ls[k] = String(v); }, removeItem: k => { delete p.ls[k]; } }, EPI_YO: { ficha: 'v5' }, EPI_AVISOS_CFG: { ficha: 'v5', p: 1 }, EPI_ADMIN_OF: { t: 1 },
+      document: { createElement: () => ({}), head: { appendChild: s => setTimeout(() => (red ? win.OneSignalDeferred.splice(0).forEach(f => f(OS)) : s.onerror(new Error('sin red'))), 0) } } }); vm.runInContext(trozo, p.cx); return p; };
+  const p = pagina(); await p.cx.epiPushCargar({ appId: 'app', alias: 'yo' }); p.cx.EPI_YO = null; await p.cx.epiPushSalir();
+  t('al cerrar sesión este teléfono sale de los avisos', p.hizo.join() === 'init,login yo,logout' && !('epi:avisosEn' in p.ls) && p.cx.EPI_AVISOS_CFG.p === null, p.hizo);
+  const q = pagina(); const va = q.cx.epiPushCargar({ appId: 'app', alias: 'yo' }).catch(() => 'no'); q.cx.EPI_YO = null; await q.cx.epiPushSalir(); t('si salió mientras cargaba, no entra', (await va) === 'no' && !q.hizo.some(x => /^login/.test(x)), q.hizo);
+  const s = pagina({ 'epi:avisosEn': 'app' }, false); s.cx.EPI_YO = null; await s.cx.epiPushSalir(); const r = pagina(s.ls); r.cx.EPI_YO = null; await r.cx.epiPushSalir();
+  t('si al salir no había señal, sale la próxima vez que se abre', 'epi:avisosEn' in s.ls && r.hizo.join() === 'init,logout' && !('epi:avisosEn' in r.ls), r.hizo);
+  const n = pagina(); n.cx.EPI_YO = null; await n.cx.epiPushSalir(); t('sin avisos en este teléfono no carga nada', !n.hizo.length && !n.cx.window.OneSignalDeferred);
+  const lo = app.slice(app.indexOf('  function logout() {'), app.indexOf('  function logout() {') + 200), abre = app.slice(app.indexOf('/* Restore session from localStorage */'), app.indexOf('/* Restore session from localStorage */') + 300);
+  t('la pantalla lo llama al salir y al abrir sin sesión', lo.includes('epiPushSalir();') && abre.includes('!window.SASesion.leer()) epiPushSalir();'));
+  process.exit(fallo);
+})().catch(e => { console.error('::error::' + (e && e.stack || e)); process.exit(1); });

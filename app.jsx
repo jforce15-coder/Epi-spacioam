@@ -190,10 +190,42 @@ function isPayable(r, vendors, props){
 }
 const INTERNAL_CATS = ["Administrativo","EPI Limpieza","EPI Mantenimiento"];
 
+/* ═══ TEXTOS Y DIRECCIONES QUE ESCRIBE UNA PERSONA ═══
+   Todo documento que Epi arma (PDF, contrato, comprobante, reporte de Airbnb) se escribe con epiH`…` y se abre con
+   epiVentana. Lo que va en ${…} es siempre texto: sale tal como se escribió, con sus comillas, su & y sus signos < >.
+   Para meter una parte dentro de otra, la parte también se hace con epiH: `"<b>"+x+"</b>"` saldría escrito tal cual.
+   Toda dirección que se abre (href, window.open) pasa por epiEnlace o driveOpen.
+   El Apps Script guarda con la misma regla (apps-script/enlaces.js). Revisión: .github/textos-documentos.js */
+function epiHtml(v){ return String(v==null?"":v).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function EpiMarcado(t){ this.t=t; }
+EpiMarcado.prototype.toString=function(){ return this.t; };
+function epiDentro(v){ return v instanceof EpiMarcado?v.t:Array.isArray(v)?v.map(epiDentro).join(""):epiHtml(v===false?"":v); }
+function epiH(partes){
+  var t=partes[0]; for(var i=1;i<partes.length;i++) t+=epiDentro(arguments[i])+partes[i];
+  return new EpiMarcado(t);
+}
+/* Abre un documento en su ventana: solo muestra, no corre nada propio. d: {titulo, estilos, cuerpo}, los dos últimos con epiH. */
+var EPI_VENTANA_REGLA="default-src 'none'; img-src https: data:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'";
+function epiVentana(d, medidas){
+  var w=window.open("","_blank",medidas); if(!w) return null;
+  w.document.write(epiH`<html><head><meta charset='UTF-8'><meta http-equiv='Content-Security-Policy' content="${EPI_VENTANA_REGLA}"><title>${d.titulo}</title>${d.estilos}</head><body>${d.cuerpo}</body></html>`.t);
+  w.document.close();
+  return w;
+}
+/* La dirección que se puede abrir: https (http pasa a https) y los archivos que Epi mismo guarda (foto, video, audio, PDF).
+   Con cualquier otra cosa no hay dirección: se ve el nombre, sin enlace. */
+var EPI_RX_ARCHIVO=/^data:(image\/(?!svg)[a-z0-9.+-]+|video\/[a-z0-9.+-]+|audio\/[a-z0-9.+-]+|application\/(pdf|octet-stream))[;,]/i;
+function epiEnlace(u){
+  if(typeof u!=="string") return undefined;
+  u=u.trim();
+  if(EPI_RX_ARCHIVO.test(u.slice(0,120))) return u;
+  return /^https?:\/\/[^\s<>"`\\]+$/i.test(u)?u.replace(/^http:/i,"https:"):undefined;
+}
+
 /* ─── Convert any Google Drive URL to inline-displayable thumbnail */
 function driveThumb(url, size) {
-  if (!url||typeof url!=="string") return url;
-  if (url.startsWith("data:")) return url;
+  url = epiEnlace(url);
+  if (!url||url.startsWith("data:")) return url;
   size = size || 400;
   var m = url.match(/[?&]id=([a-zA-Z0-9_-]{20,})/) ||
           url.match(/\/d\/([a-zA-Z0-9_-]{20,})\//);
@@ -204,8 +236,8 @@ function driveThumb(url, size) {
 /* Enlace para ABRIR un archivo de Drive (imagen o PDF) en su visor. Un enlace de
    descarga de Drive no se puede mostrar dentro de <img>: por eso salía «?». */
 function driveOpen(url){
-  if (!url||typeof url!=="string") return url;
-  if (url.startsWith("data:")) return url;
+  url = epiEnlace(url);
+  if (!url||url.startsWith("data:")) return url;
   var m = url.match(/[?&]id=([a-zA-Z0-9_-]{20,})/) || url.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
   return m ? "https://drive.google.com/file/d/"+m[1]+"/view" : url;
 }
@@ -214,11 +246,11 @@ function driveOpen(url){
 function MediaThumb({src, alt, size, style}){
   const [st,setSt]=useState("load");
   if(!src) return null;
-  var open=driveOpen(src);
-  var clickable=!String(src).startsWith("data:");
-  if(st==="err") return <a href={open} target="_blank" rel="noopener" style={{display:"flex",alignItems:"center",gap:8,padding:"12px 14px",borderRadius:10,background:C.surfaceWarm,border:"1px solid "+C.gray,color:C.black,fontSize:12.5,fontWeight:600,textDecoration:"none"}}><Icon name="file" size={16} stroke={C.black}/>Abrir {alt||"archivo"} en Drive →</a>;
+  var abre=driveOpen(src);
+  var clickable=!!abre&&!abre.startsWith("data:");
+  if(st==="err") return <a href={abre} target="_blank" rel="noopener" style={{display:"flex",alignItems:"center",gap:8,padding:"12px 14px",borderRadius:10,background:C.surfaceWarm,border:"1px solid "+C.gray,color:C.black,fontSize:12.5,fontWeight:600,textDecoration:"none"}}><Icon name="file" size={16} stroke={C.black}/>Abrir {alt||"archivo"} en Drive →</a>;
   var img=<img src={driveThumb(src,size||800)} alt={alt||""} loading="lazy" decoding="async" onLoad={function(){setSt("ok");}} onError={function(){setSt("err");}} style={Object.assign({maxWidth:"100%",display:"block",borderRadius:10,border:"1px solid "+C.gray,background:C.surfaceWarm,minHeight:st==="load"?120:0,minWidth:st==="load"?160:0},style||{})}/>;
-  return clickable?<a href={open} target="_blank" rel="noopener" title="Abrir el original" style={{display:"inline-block",maxWidth:"100%"}}>{img}</a>:img;
+  return clickable?<a href={abre} target="_blank" rel="noopener" title="Abrir el original" style={{display:"inline-block",maxWidth:"100%"}}>{img}</a>:img;
 }
 
 /* La tarifa de un trabajo: la de la PROPIEDAD manda sobre la del técnico.
@@ -1217,6 +1249,10 @@ var SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzPnUMHeLudInuDl4p29MO
    `svV` NO guarda usuarios — así una edición hecha en modo desconectado nunca puede
    sobrescribir y borrar la lista real de técnicos en el Sheet. */
 var VENDORS_SAFE = false;
+/* Por qué el servidor no guardó la lista del equipo la última vez ("" si guardó o si no contestó). */
+var VENDORS_NO = "";
+/* Con qué papel ve el servidor a quien entró: { papel, principal, por, ficha }. Llega con la configuración; null = aún no. */
+var EPI_YO = null;
 
 /* Lista de técnicos disponible para el cálculo de adelantos (se mantiene sincronizada
    con el estado `vendors`). Permite que advanceState reconozca TODOS los correos de
@@ -1265,7 +1301,7 @@ async function apiCall(action, payload, opts) {
     }
     var text = await r.text();
     var j; try { j=JSON.parse(text); } catch(e) { lastErr=new Error("Respuesta inválida del servidor"); continue; /* arranque en frío → reintentar */ }
-    if (!j.ok) throw new Error(j.error||"Error servidor");
+    if (!j.ok) { var dijo=new Error(j.error||"Error servidor"); dijo.contesto=true; throw dijo; }   /* contesto: el servidor respondió que no */
     return j.data;
   }
   throw lastErr || new Error("Sin conexión");
@@ -1286,8 +1322,9 @@ function notifyEmail(to, subject, body) {
 function notifyTemplate(to, type, data) {
   var list = (Array.isArray(to)?to:[to]).filter(Boolean);
   if (!list.length) return;
-  apiCall("notify",{to:list, type:type, data:data||{}}).then(function(){
-    epiLogCorreo({type:type, to:list, ok:true});
+  apiCall("notify",{to:list, type:type, data:data||{}}).then(function(r){
+    var no=r&&r.sent===0, corta=r&&r.recortados>0;
+    epiLogCorreo({type:type, to:list, ok:!no&&!corta, error:no||corta?((no?"No salió":"No salió a todos")+(r.motivo?": "+r.motivo:"")):""});
   }).catch(function(e){
     console.warn("Notificación no enviada (actualiza el Apps Script con el módulo de correos):", e&&e.message);
     epiLogCorreo({type:type, to:list, ok:false, error:(e&&e.message)||"Sin conexión"});
@@ -1386,27 +1423,32 @@ var NOTIF_DEFAULTS = {
   ausencia:{adminPrincipal:1,adminSecundarios:1}
 };
 function notifPrefFor(type){ var p=NOTIF_PREFS&&NOTIF_PREFS[type]; return p?p:(NOTIF_DEFAULTS[type]||{}); }
-/* Admin principal: el marcado con adminPrincipal, o (por defecto) el usuario "Juan Ovalle". */
+/* Administrador principal: la misma regla del servidor (epiYo_ en apps-script/permisos.js), nunca por el nombre.
+   Es quien tiene ese papel en Control de usuarios o su ficha marcada «adminPrincipal». */
+function epiPrincipalMarcado(v){ return !!v&&v.isAdmin===true&&v.adminPrincipal===true&&v.active!==false; }
+/* ¿Quien entró es administrador principal? Lo dice el servidor; si aún no ha contestado, su sesión o su ficha. */
+function epiSoyPrincipal(v){
+  if(EPI_YO) return EPI_YO.principal===true;
+  try{ var p=window.SASesion&&window.SASesion.perfilRapido&&window.SASesion.perfilRapido(); if(p&&p.apps&&String(p.apps.epi||"").toLowerCase().trim()==="admin_principal") return true; }catch(_){}
+  return epiPrincipalMarcado(v);
+}
+function epiSoyYo(v){ return !!v&&v.id!=null&&(EPI_YO&&EPI_YO.ficha?String(v.id)===EPI_YO.ficha:epiFichaMia(v.id)); }
 function adminPrincipalEmails(vendors){
-  var flagged=(vendors||[]).filter(function(v){return v.isAdmin&&v.active&&v.email&&v.adminPrincipal;});
-  var list=flagged.length?flagged:(vendors||[]).filter(function(v){return v.isAdmin&&v.active&&v.email&&normNm(vendorDisplay(v))==="juan ovalle";});
-  return list.map(function(v){return v.email;});
+  return (vendors||[]).filter(function(v){return v.isAdmin&&v.active&&v.email&&isAdminPrincipalVendor(v);}).map(function(v){return v.email;});
 }
 function adminSecundarioEmails(vendors){
   var prin={}; adminPrincipalEmails(vendors).forEach(function(e){prin[String(e).toLowerCase()]=1;});
   return (vendors||[]).filter(function(v){return v.isAdmin&&v.active&&v.email&&!prin[String(v.email).toLowerCase()];}).map(function(v){return v.email;});
 }
-function isAdminPrincipalVendor(v, vendors){
-  if(!v||!v.isAdmin) return false;
-  var em=adminPrincipalEmails(vendors||ADV_VENDORS).map(function(e){return String(e).toLowerCase();});
-  return em.indexOf(String(v.email||"").toLowerCase())>=0;
+function isAdminPrincipalVendor(v){
+  return epiSoyYo(v) ? epiSoyPrincipal(v) : epiPrincipalMarcado(v);
 }
 /* Resuelve la lista de correos para un tipo, según las preferencias guardadas. */
 function resolveNotifRecipients(type, vendors, tecnicoEmails){
   var pf=notifPrefFor(type); var out=[];
   if(pf.tecnico){ (Array.isArray(tecnicoEmails)?tecnicoEmails:[tecnicoEmails]).forEach(function(e){ if(e) out.push(e); }); }
   if(pf.supervisores)    out=out.concat(supervisorEmails(vendors));
-  if(pf.adminPrincipal)  out=out.concat(adminPrincipalEmails(vendors));
+  if(pf.adminPrincipal){ var prin=adminPrincipalEmails(vendors); out=out.concat(prin.length?prin:adminSecundarioEmails(vendors)); }   /* sin nadie marcado, a los administradores: que no se pierda */
   if(pf.adminSecundarios)out=out.concat(adminSecundarioEmails(vendors));
   if(pf.extra)           out=out.concat(String(pf.extra).split(/[,;\s]+/));
   var seen={},res=[]; out.forEach(function(e){ var k=String(e||"").toLowerCase().trim(); if(k&&k.indexOf("@")>0&&!seen[k]){seen[k]=1;res.push(String(e).trim());} });
@@ -1588,6 +1630,7 @@ async function loadAllData(opts) {
      El resto entra en segundo plano con loadRestData(), ya con la app arriba.
      Con opts.full se pide todo de una vez (import/exportes y diagnósticos). */
   var FULL = !!(opts && opts.full);
+  var SOLO = !!(opts && opts.soloCfg);   // al entrar: los reportes ya están, falta lo que depende de quién es
   var WIN  = (opts && opts.days) || 180;
   if (IS_CLAUDE_SANDBOX) {
     var d = ls_loadAll();
@@ -1622,7 +1665,7 @@ async function loadAllData(opts) {
      El servidor a veces tarda 20–60 s en responder (arranque en frío o mucha carga): se le da margen. */
   var pideCfg = function(){ return apiCall("getConfig", FULL ? {} : {slim:1}, {timeout:45000, tries:2}).then(function(c){ return c || {}; }); };
   var pideReps = function(){ return apiCall("getAll", FULL ? {} : {light:1, days:WIN}, FULL ? {timeout:90000, tries:2} : null).then(function(r){ return r || {}; }); };
-  var juntos = await Promise.all([pideCfg(), pideReps().catch(function(e){ return {__error:e}; })]);
+  var juntos = await Promise.all([pideCfg(), SOLO ? {reports:[]} : pideReps().catch(function(e){ return {__error:e}; })]);
   var cfg = juntos[0], rd = juntos[1];
   if (Array.isArray(cfg.reports)) cfg = await pideCfg();             // llegó la respuesta de reportes en lugar de la configuración
   var _v0 = salvageArray(cfg.vendors);
@@ -1637,10 +1680,12 @@ async function loadAllData(opts) {
   }
   if (rd.__error) throw rd.__error;                                     // igual que antes: sin reportes, la carga falla y se reintenta
   if (!Array.isArray(rd.reports)) rd = await pideReps();                // llegó otra cosa en lugar de los reportes
+  EPI_YO = (cfg.yo && typeof cfg.yo==="object") ? cfg.yo : null;
   var _vMerge = vendorsMerge(cfg);
   var _vFinal = _vMerge.list;
   var _pFinal = salvageArray(cfg.props);
   return {
+    soloCfg: SOLO,
     reports: (rd.reports||[]).sort(function(a,b){return (b.createdAt||b.id)-(a.createdAt||a.id);}),
     vendors: (_vFinal && _vFinal.length) ? _vFinal : DEF_V,
     vendorsComplete: !!(_vFinal && _vFinal.length) && _vMerge.complete,
@@ -1662,8 +1707,8 @@ async function loadAllData(opts) {
     adelantosExiste: cfg.adelantosExiste,
     pagos: pg_merge(cfg),
     notifprefs: (cfg.notifprefs && typeof cfg.notifprefs==="object") ? cfg.notifprefs : {},
-    reviews: rv_merge(cfg),
-    rvCasos: Array.isArray(cfg.rvCasos) ? cfg.rvCasos : [],
+    reviews: SOLO ? null : rv_merge(cfg),
+    rvCasos: SOLO ? null : (Array.isArray(cfg.rvCasos) ? cfg.rvCasos : []),
     rvIA: (cfg.rvIA && typeof cfg.rvIA==="object") ? cfg.rvIA : {},
     nomAjustes: Array.isArray(cfg.nomAjustes) ? cfg.nomAjustes : [],
     regSol: Array.isArray(cfg.regSol) ? cfg.regSol : [],
@@ -1671,7 +1716,7 @@ async function loadAllData(opts) {
     ausencias: Array.isArray(cfg.ausencias) ? cfg.ausencias : [],
     swaps: Array.isArray(cfg.swaps) ? cfg.swaps : [],
     formcfg: (cfg.formcfg && typeof cfg.formcfg==="object") ? cfg.formcfg : {},
-    partial: !FULL,
+    partial: !FULL && !SOLO,
   };
 }
 
@@ -1721,8 +1766,119 @@ async function fetchReportFull(id) {
   return (r && r.report) ? r.report : null;
 }
 
+/* ─── SUBIDA ADELANTADA (Hub, ds/velocidad.md, regla 5 · dic-2026)
+   Las fotos de la limpieza empiezan a subir apenas se toman, mientras la persona llena lo demás; al tocar Enviar casi todas
+   ya están en Drive y solo falta guardar el reporte. El formulario no cambia: sigue con su foto local y su borrador.
+   · Solo fotos de espacios (SUBIDA_CAMPOS). Nunca el uniforme, los daños, el inventario, facturas ni documentos: esas suben
+     al enviar, como siempre.
+   · Nada se da por enviado: es solo la foto. El reporte se manda con el botón. Si una falla, sube al enviar.
+   · La dirección de cada foto subida se recuerda 24 h por su huella: si el teléfono recarga la página al volver de la
+     cámara, el borrador no la sube otra vez.
+   · El nombre no lleva un número de 13 cifras: así recoverPhotos (Apps Script) nunca la toma por la de otro reporte. */
+var SUBIDA_CAMPOS = ["fotosHabitaciones","fotosBanos","fotoPisoGeneral","fotosMicroondas","fotosCafetera","fotosEcofiltro",
+  "fotosLavatrastos","fotosRefrigerador","fotosTv","fotosSillon","fotosInsumos","fotosDebajoCama","fotosCloset",
+  "fotosRegadera","fotosDucha","fotosDrenajes","fotosVentanas","fotosEstufa","fotosFregadero","fotosMicroondas2","fotosPlatos",
+  "fotosGavetas","fotosDetrasElect","fotosDetalle","fotosCocinaGeneral","fotosInsumosLimpieza","fotosSalaGeneral",
+  "fotosComedorGeneral","fotosVasos","fotosPrimeraImpresion","fotosPisoComun","fotosTrapeadores","fotosDebajoCamaArr"];
+var SubidaAdelantada = (function(){
+  var LLAVE="epi_subidas", DIA=86400000, huellas=new Map(), cola=[], enCurso={}, activas=0, hechas={};
+  try{
+    var g=JSON.parse(localStorage.getItem(LLAVE)||"{}")||{};
+    Object.keys(g).forEach(function(h){ if(g[h]&&g[h].u&&Date.now()-g[h].t<DIA) hechas[h]=g[h]; });
+  }catch(_){}
+  function guardar(){
+    var ks=Object.keys(hechas).sort(function(a,b){ return hechas[b].t-hechas[a].t; });
+    ks.slice(80).forEach(function(k){ delete hechas[k]; });
+    try{ localStorage.setItem(LLAVE,JSON.stringify(hechas)); }catch(_){}
+  }
+  /* Huella de TODA la foto (53 bits + largo): dos fotos distintas no pueden cambiarse de lugar. */
+  function huella(s){
+    var ya=huellas.get(s); if(ya) return ya;
+    var a=0xdeadbeef, b=0x41c6ce57;
+    for(var i=0;i<s.length;i++){ var c=s.charCodeAt(i); a=Math.imul(a^c,2654435761); b=Math.imul(b^c,1597334677); }
+    a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);
+    b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);
+    var h=s.length.toString(36)+"."+(4294967296*(2097151&b)+(a>>>0)).toString(36);
+    huellas.set(s,h); return h;
+  }
+  function esFoto(s){ return typeof s==="string" && s.indexOf("data:image/")===0; }
+  function cada(v,fn){   /* recorre una foto, una lista o los baños ({ducha, inodoro}) y devuelve lo mismo con fn aplicada */
+    if(esFoto(v)) return fn(v);
+    if(Array.isArray(v)) return v.map(function(x){ return cada(x,fn); });
+    if(v&&typeof v==="object"){ var o=Object.assign({},v); ["ducha","inodoro"].forEach(function(k){ if(o[k]) o[k]=cada(o[k],fn); }); return o; }
+    return v;
+  }
+  var turno=0;   // al salir cambia: lo que estaba subiendo ya no se anota
+  function correr(){
+    while(activas<2 && cola.length){ (function(it,mio){
+      activas++;
+      enCurso[it.h]=apiCall("uploadFile",{b64:it.b64,name:it.nombre,mime:"image/jpeg",subfolder:""},{timeout:45000,tries:1})
+        .then(function(r){ if(!r||!r.url||mio!==turno) return ""; hechas[it.h]={u:r.url,t:Date.now()}; guardar(); return r.url; })
+        .catch(function(){ return ""; })
+        .then(function(u){ if(mio===turno) delete enCurso[it.h]; activas--; correr(); return u; });
+    })(cola.shift(),turno); }
+  }
+  return {
+    pedir:function(form){
+      if(IS_CLAUDE_SANDBOX||navigator.onLine===false) return;
+      SUBIDA_CAMPOS.forEach(function(campo){ cada(form[campo],function(b64){
+        var h=huella(b64);
+        if(!hechas[h] && !enCurso[h] && !cola.some(function(x){ return x.h===h; }))
+          cola.push({h:h,b64:b64,nombre:"Adelantada_"+campo+"_"+Math.random().toString(36).slice(2,12)+".jpg"});
+        return b64;
+      }); });
+      correr();
+    },
+    /* La dirección de esta foto si ya subió (o cuando termine de subir); "" si le toca subir ahora. */
+    tomar:function(b64){
+      if(!esFoto(b64)) return Promise.resolve("");
+      var h=huella(b64);
+      if(hechas[h]) return Promise.resolve(hechas[h].u);
+      cola=cola.filter(function(x){ return x.h!==h; });
+      return enCurso[h]||Promise.resolve("");
+    },
+    /* El reporte con las fotos que ya subieron puestas: así el primer guardado ya las lleva. */
+    aplicar:function(rep){
+      var r=Object.assign({},rep);
+      SUBIDA_CAMPOS.forEach(function(k){ if(r[k]) r[k]=cada(r[k],function(b64){ var s=hechas[huella(b64)]; return s?s.u:b64; }); });
+      return r;
+    },
+    olvidar:function(){ huellas.clear(); cola=[]; },
+    /* Al salir de la cuenta: ni lo que falta subir ni los enlaces quedan para quien entre después. */
+    borrar:function(){ turno++; huellas.clear(); cola=[]; hechas={}; enCurso={}; try{ localStorage.removeItem(LLAVE); }catch(_){} }
+  };
+})();
+/* Segundo y medio de calma antes de subir: si la persona repite la foto, la primera no llega a Drive. */
+function useSubidaAdelantada(form, done){
+  useEffect(function(){
+    if(done){ SubidaAdelantada.olvidar(); return; }
+    var pedir=function(){ SubidaAdelantada.pedir(form); };
+    var t=setTimeout(pedir,1500);
+    window.addEventListener("online",pedir);
+    return function(){ clearTimeout(t); window.removeEventListener("online",pedir); };
+  },[form,done]);
+}
+
+/* Las fotos de una limpieza son todos los campos «foto…» o «fotos…» del reporte. Antes había una lista escrita a mano en
+   cada paso y ocho fotos obligatorias no estaban en ninguna: no subían ni se guardaban (24-dic-2026). La misma regla está en
+   el Apps Script (camposDeFoto_). fotoAntes y fotoDespues tienen su propia columna. */
+function camposDeFoto(rep){
+  return Object.keys(rep||{}).filter(function(k){ return /^fotos?[A-Z]\w*$/.test(k)&&k!=="fotoAntes"&&k!=="fotoDespues"&&k!=="fotosLimpieza"; });
+}
+/* Lo que cada vista del reporte ya pinta en su lugar; cualquier otra foto que traiga el reporte sale al final con su nombre. */
+var FOTOS_CON_LUGAR = ["fotoUniforme","fotoPisoGeneral","fotosHabitaciones","fotosBanos","fotosDrenajes","fotosVentanas","fotosGavetas",
+  "fotosDetalle","fotosMicroondas","fotosCafetera","fotosEcofiltro","fotosLavatrastos","fotosRefrigerador","fotosEstufa","fotosTv","fotosSillon",
+  "fotosInsumos","fotosDebajoCama","fotosCloset","fotosMicroondas2","fotosPlatos","fotosDetrasElect","fotosRegadera","fotosDucha"];
+function fotosDeMas(rep){
+  var nombres={fotosDebajoCamaArr:"Debajo de la cama", fotosFregadero:"Cocina — fregadero"};
+  TRAD_SINGLE_PHOTOS.concat(TRAD_EXTRA_PHOTOS).forEach(function(p){ nombres[p[0]]=p[1]; });
+  return camposDeFoto(rep).filter(function(k){ return FOTOS_CON_LUGAR.indexOf(k)<0 && photoFilled(rep[k]); })
+    .map(function(k){ return {k:k, t:nombres[k]||k.replace(/^fotos?/,"").replace(/([a-z])([A-Z])/g,"$1 $2"), v:rep[k]}; });
+}
 async function uploadMedia(b64, name, mime, subfolder) {
   if (!b64||typeof b64!=="string"||!b64.startsWith("data:")) return b64;
+  var adelantada = await SubidaAdelantada.tomar(b64);
+  if (adelantada) return adelantada;
   var r = await apiCall("uploadFile", {b64:b64, name:name, mime:mime, subfolder:subfolder||""});
   return r.url;
 }
@@ -1773,20 +1929,10 @@ async function processMedia(rep) {
     r.factura = {name:r.factura.name, type:r.factura.type, data:fu};
   }
 
-  /* Upload single fields in parallel */
-  var singleFields = ["fotoUniforme","fotoPisoGeneral","fotosRegadera","fotosDucha","fotosEstufa","fotosFregadero",
-    "fotosMicroondas","fotosCafetera","fotosEcofiltro","fotosLavatrastos","fotosRefrigerador",
-    "fotosTv","fotosSillon","fotosInsumos","fotosDebajoCama","fotosCloset",
-    "fotosMicroondas2","fotosPlatos","fotosDetrasElect"];
-  await Promise.all(singleFields.map(async function(sf){
-    if(r[sf]&&r[sf].startsWith&&r[sf].startsWith("data:"))
-      r[sf] = await upOne(r[sf],sf);
-  }));
-
-  /* Upload array fields in parallel */
-  var arrFields = ["fotosHabitaciones","fotosDrenajes","fotosVentanas","fotosGavetas","fotosDetalle"];
-  await Promise.all(arrFields.map(async function(af){
-    if(r[af]) r[af]=await upArr(r[af],af);
+  /* Toda foto de la limpieza, por su nombre (camposDeFoto): una suelta o una lista. */
+  await Promise.all(camposDeFoto(r).filter(function(k){ return k!=="fotosBanos"; }).map(async function(k){
+    if(Array.isArray(r[k])) r[k]=await upArr(r[k],k);
+    else if(r[k]) r[k]=await upOne(r[k],k);
   }));
 
   if (r.fotosBanos&&r.fotosBanos.length) {
@@ -1835,6 +1981,7 @@ async function saveReportFull(rep) {
     ls_saveReport(r);
     return r;
   }
+  rep = SubidaAdelantada.aplicar(rep);
   /* STEP 1: Save report immediately without photos (fast, ensures record exists) */
   /* Strip ALL base64 photo fields — they're too large for Sheets and will be uploaded in step 2 */
   function stripBase64(v) {
@@ -1844,16 +1991,15 @@ async function saveReportFull(rep) {
     if(typeof v==="object"){var c=Object.assign({},v);Object.keys(c).forEach(function(k){c[k]=stripBase64(c[k]);});return c;}
     return v;
   }
-  var photoFields=["fotoAntes","fotoDespues","factura","fotoUniforme","fotoPisoGeneral",
-    "fotosHabitaciones","fotosBanos","fotosDrenajes","fotosVentanas","fotosGavetas","fotosDetalle",
-    "fotosMicroondas","fotosCafetera","fotosEcofiltro","fotosLavatrastos","fotosRefrigerador",
-    "fotosEstufa","fotosTv","fotosSillon","fotosInsumos","fotosDebajoCama","fotosCloset",
-    "fotosMicroondas2","fotosPlatos","fotosDetrasElect","fotosRegadera","fotosDucha","fotosFregadero","inventario","danios"];
+  var photoFields=["fotoAntes","fotoDespues","factura","inventario","danios"].concat(camposDeFoto(rep));
   var stub = Object.assign({},rep,{_uploading:true});
   photoFields.forEach(function(k){if(stub[k]!==undefined)stub[k]=stripBase64(stub[k]);});
   /* Also clear simple array fields */
   stub.fotoAntes=[]; stub.fotoDespues=[]; stub.factura=null;
-  try { await apiCall("saveReport",{data:stub}); } catch(e) { console.error("Stub save failed:",e); throw e; }
+  /* Ninguna foto en base64 viaja dentro del reporte, venga de donde venga: iban completas
+     en cada guardado (1 a 2 MB) y con poca señal el envío no terminaba nunca. */
+  function sinBase64(r){ var o={}; Object.keys(r).forEach(function(k){ o[k]=stripBase64(r[k]); }); return o; }
+  try { await apiCall("saveReport",{data:sinBase64(stub)}); } catch(e) { console.error("Stub save failed:",e); throw e; }
 
   /* STEP 2: Subir fotos y actualizar el reporte.
      RESUMIBLE: las fotos ya subidas (URL) no se vuelven a subir; solo se reintentan
@@ -1874,7 +2020,8 @@ async function saveReportFull(rep) {
   final._photoError = pendingPhotos;
   for (var sAt=0; sAt<3; sAt++) {
     try {
-      await apiCall("saveReport",{data:final});
+      var quedo=await apiCall("saveReport",{data:sinBase64(final)});
+      if(quedo&&quedo.aviso){ try{ alert(quedo.aviso); }catch(_){} }   /* el reporte quedó y el servidor tiene algo que decir */
       if (pendingPhotos) { try{ rq_add(working); }catch(_){} } /* reintenta solo lo que faltó */
       return final;
     } catch(e) {
@@ -1896,19 +2043,72 @@ async function deleteReportById(id) {
 function v_sinClave(arr){
   return Array.isArray(arr) ? arr.map(function(v){ if(!v||typeof v!=="object"||!("password" in v)) return v; var o=Object.assign({},v); delete o.password; return o; }) : arr;
 }
+/* Lo que este dispositivo guarda del equipo (respaldo sin conexión): solo estos campos. Igual que EPI_FICHA_TODOS_ en
+   apps-script/lecturas.js; un campo nuevo no se guarda aquí hasta agregarlo. */
+var V_COPIA=["id","name","primerNombre","segundoNombre","primerApellido","segundoApellido","empresa","tipo","categoria","email","foto","active","isAdmin","adminPrincipal","isSupervisor","puedeVisitas","puedeProfunda","galeriaFotos","zonas","zonasPref","zonasTop","maxDia","descansos","avisoDias","notifSetupDone"];
+function v_copia(v, mas){
+  if(!v||typeof v!=="object") return v;
+  var o={}; V_COPIA.concat(mas||[]).forEach(function(k){ if(v[k]!==undefined) o[k]=v[k]; }); return o;
+}
+/* La sesión guardada recuerda a la persona, no su ficha completa: esa llega fresca con la lista. */
+function sess_copia(x){ return x&&x.vendor ? Object.assign({},x,{vendor:v_copia(x.vendor,["prevEmails"])}) : x; }
+/* Limpia las copias de este dispositivo: al abrir y al salir. De los pagos quedan solo los que aún no llegaron a la hoja. */
+function limpiarCopias(salir){
+  if(IS_CLAUDE_SANDBOX) return;
+  try{
+    ["sam_c:regsol","sam_c:nomaj","sam_adelantos"].concat(salir?["sam_c:v","epi:mailLog"]:[]).forEach(function(k){ localStorage.removeItem(k); });
+    var cv=JSON.parse(localStorage.getItem("sam_c:v")||"null"); if(Array.isArray(cv)) localStorage.setItem("sam_c:v",JSON.stringify(cv.map(function(v){ return v_copia(v); })));
+    if(salir) pg_guardarLocal((pg_load()||[]).filter(function(p){ return p&&!p.nomina; }));   /* la planilla se vuelve a generar sola */
+  }catch(e){}
+}
 /* Limpieza única: dispositivos que guardaron la lista con contraseñas o el PIN de administrador. */
 (function(){
   if(IS_CLAUDE_SANDBOX) return;
   try{
     localStorage.removeItem("sam_c:pin");
-    var cv=localStorage.getItem("sam_c:v");
-    if(cv&&cv.indexOf('"password"')>=0) localStorage.setItem("sam_c:v",JSON.stringify(v_sinClave(JSON.parse(cv))));
-    var ss=localStorage.getItem("sam_sess");
-    if(ss&&ss.indexOf('"password"')>=0){ var o=JSON.parse(ss); if(o&&o.vendor) delete o.vendor.password; localStorage.setItem("sam_sess",JSON.stringify(o)); }
+    limpiarCopias(false);
+    var ss=JSON.parse(localStorage.getItem("sam_sess")||"null");
+    if(ss&&ss.vendor) localStorage.setItem("sam_sess",JSON.stringify(sess_copia(ss)));
   }catch(e){}
 })();
 
-async function saveConfigItem(key, value) {
+/* El servidor guardó solo lo que esta persona puede cambiar (r.soloMio). ¿Quedó fuera algo de lo que cambió en la pantalla? */
+function v_quedoFuera(antes, ahora, r){
+  if(!r||!r.soloMio) return false;
+  var mias=(r.mias||[]).map(String), era={};
+  (antes||[]).forEach(function(v){ era[String(v.id)]=v; });
+  if((antes||[]).length!==(ahora||[]).length) return true;
+  return ahora.some(function(v){
+    var a=era[String(v.id)]; if(!a) return true;
+    if(a===v) return false;
+    var campos=Object.keys(Object.assign({},a,v)).filter(function(k){ return JSON.stringify(a[k])!==JSON.stringify(v[k]); });
+    var puede={}; if(r.aviso) puede.avisoDias=1;
+    if(mias.indexOf(String(v.id))>=0){
+      puede.phone=puede.foto=1;
+      if(campos.indexOf("email")>=0) puede.email=puede.prevEmails=1;
+      if(campos.indexOf("notifSetupDone")>=0) puede.notifSetupDone=puede.notifEmail=puede.password=puede.prevEmails=puede.email=1;
+    }
+    return campos.some(function(k){ return !puede[k]; });
+  });
+}
+var V_FUERA = "Eso lo cambia el administrador principal. No se guardó.";
+
+/* Ajustes de planilla y solicitudes: los ids que esta pantalla conoce. El servidor conserva los que no conocía. */
+var PARTE_VIO = {nomAjustes:{}, regSol:{}};
+function parte_vio(key, lista, deCero){
+  if(deCero) PARTE_VIO[key]={};
+  (lista||[]).forEach(function(x){ if(x&&x.id!=null) PARTE_VIO[key][String(x.id)]=1; });
+}
+async function parte_guardar(key, lista, set){
+  var r=await saveConfigItem(key, lista, {vio:Object.keys(PARTE_VIO[key])});
+  if(!r) return r;
+  if(r.saved===false){ try{ alert(r.motivo||V_FUERA); }catch(_){} return r; }
+  parte_vio(key, lista); parte_vio(key, r.conservados);
+  if(r.conservados&&r.conservados.length) set(function(prev){ var hay={}; (prev||[]).forEach(function(x){ hay[String(x.id)]=1; }); return (prev||[]).concat(r.conservados.filter(function(x){ return !hay[String(x.id)]; })); });
+  return r;
+}
+
+async function saveConfigItem(key, value, mas) {
   if(IS_CLAUDE_SANDBOX){
     var ls_km={vendors:"c:v",props:"c:p",pin:"c:pin",company:"c:co",extcats:"c:ec",notifprefs:"c:notif",nomAjustes:"c:nomaj",regSol:"c:regsol",reservas:"c:resv",ausencias:"c:aus",swaps:"c:swaps",formcfg:"c:formcfg"};
     ls_set(ls_km[key]||key,value);
@@ -1918,27 +2118,33 @@ async function saveConfigItem(key, value) {
   if(key==="vendors"){
     /* Usuarios: guardar repartido en varios campos y espejar SIEMPRE a localStorage
        (respaldo local), escribiendo el contador al final para lecturas consistentes. */
+    VENDORS_NO="";
     try{
-      var shards=v_shard(value);
-      for(var si=0; si<shards.length; si++){ await apiCall("saveConfig",{key:si===0?"vendors":"vendors_"+(si+1),value:shards[si]}); }
+      var shards=v_shard(value), solo=null;
+      for(var si=0; si<shards.length; si++){ var rs=await apiCall("saveConfig",{key:si===0?"vendors":"vendors_"+(si+1),value:shards[si]}); if(rs&&rs.soloMio) solo=rs; }
       for(var sk=shards.length; sk<shards.length+4; sk++){ await apiCall("saveConfig",{key:"vendors_"+(sk+1),value:[]}); }
       await apiCall("saveConfig",{key:"vendors_n",value:shards.length});
-      try{ ls_set("c:v",v_sinClave(value)); }catch(_){}
+      if(solo) return solo;   /* el servidor tomó solo lo de esta persona: svV mira si faltó algo */
+      try{ ls_set("c:v",value.map(function(v){ return v_copia(v); })); }catch(_){}
     }catch(e){
       console.error("saveConfig vendors failed:", e&&e.message);
-      try{ ls_set("c:v",v_sinClave(value)); }catch(_){}
+      var dijo=/^Error: ([\s\S]+)/.exec(String(e&&e.message||""));
+      if(dijo){ VENDORS_NO=dijo[1]; return false; }   /* lo rechazó el servidor: tampoco queda como copia de este navegador */
+      try{ ls_set("c:v",value.map(function(v){ return v_copia(v); })); }catch(_){}
+      return false;
     }
     return;
   }
   try {
     /* Se devuelve la respuesta: el historial de versiones la necesita para adoptar
        el mapa ya mezclado que arma el servidor. */
-    return await apiCall("saveConfig",{key:km[key]||key,value:value});
+    return await apiCall("saveConfig",Object.assign({key:km[key]||key,value:value},mas||{}));
   } catch(e) {
     console.error("saveConfig failed for key "+key+":", e.message);
     /* El historial no tiene respaldo local que valga: si no llegó al servidor, no
        existe, y quien llama tiene que poder decirlo en pantalla. */
     if(key==="schedvers") throw e;
+    if(key==="regSol"||key==="nomAjustes") return;   /* datos de personas: no quedan en este dispositivo */
     /* Fallback to localStorage so data isn't lost */
     var ls_km2={vendors:"c:v",props:"c:p",pin:"c:pin",company:"c:co",extcats:"c:ec",notifprefs:"c:notif",nomAjustes:"c:nomaj",regSol:"c:regsol",reservas:"c:resv",ausencias:"c:aus",swaps:"c:swaps",formcfg:"c:formcfg"};
     ls_set(ls_km2[key]||key,value);
@@ -2017,10 +2223,42 @@ var DEF_P = [
   {id:"p7",name:"Edificio Principal – Apto 210",cuartos:1,banos:1},
 ];
 
+/* ─── LA RUTA DE LA ÚLTIMA VEZ (Hub, ds/velocidad.md, regla 8 · dic-2026)
+   Mientras llega la hoja, el técnico ve en la carga su ruta de HOY tal como la vio la última vez, y dice que se está
+   actualizando. Solo se guarda lo suyo y lo mínimo: hora, propiedad y tipo. Nunca códigos de acceso, notas, montos,
+   huéspedes ni la ruta de otra persona. Vale solo el mismo día; se borra al cerrar sesión (SASesion borra sa_foto:*). */
+var RutaCopia = {
+  PRE:"sa_foto:epi:1:",
+  correo:function(){
+    try{
+      var p=window.SASesion&&window.SASesion.perfilRapido&&window.SASesion.perfilRapido();   // null con la sesión vencida
+      if(!p) return "";
+      var s=JSON.parse(localStorage.getItem("sam_sess")||"null");
+      return (s&&s.role==="vendor"&&s.vendor&&s.vendor.email&&vendorEmailSet(s.vendor).indexOf(emailKey(p.email))>=0) ? emailKey(s.vendor.email) : "";
+    }catch(_){ return ""; }
+  },
+  guardar:function(vendor, ruta){
+    var q=this.correo(); if(!q){ this.limpiar(""); return; } if(!vendor||vendorEmailSet(vendor).indexOf(q)<0) return;
+    var hoy=SCHED.hoyGT();
+    var lista=(ruta||[]).filter(function(s){ return String(s.fecha).slice(0,10)===hoy; }).slice(0,12).map(function(s){
+      return {hora:horaOk(s.hora,SCHED.HORA_INI), propiedad:String(s.propiedad||"").slice(0,80), profunda:!!SCHED.esProfunda(s.tipo)};
+    });
+    try{ this.limpiar(q); localStorage.setItem(this.PRE+q, JSON.stringify({at:Date.now(), dia:hoy, ruta:lista})); }catch(_){}
+  },
+  leer:function(){
+    var q=this.correo(); this.limpiar(q); if(!q) return null;
+    try{ var o=JSON.parse(localStorage.getItem(this.PRE+q)||"null"); return (o&&o.dia===SCHED.hoyGT()&&Array.isArray(o.ruta)&&o.ruta.length)?o:null; }catch(_){ return null; }
+  },
+  limpiar:function(menos){
+    try{ var p=this.PRE; Object.keys(localStorage).forEach(function(k){ if(k.indexOf("sa_foto:epi:")===0&&k!==p+menos) localStorage.removeItem(k); }); }catch(_){}
+  }
+};
+
 /* ═══ ROOT */
 function App() {
   const [sess,     setSess]     = useState(null);
   const [onbDone,  setOnbDone]  = useState(false);
+  const onbVivo = useRef(null);   /* el primer ingreso sigue a la vista hasta que la hoja lo guarde */
   const [reps,     setReps]     = useState([]);
   const [vendors,  setVendors]  = useState(DEF_V);
   const [props,    setProps]    = useState(DEF_P);
@@ -2054,10 +2292,10 @@ function App() {
   const [pagosReady, setPagosReady] = useState(false);
   /* Planilla administrativa: bonos y ajustes asignados por el admin principal. */
   const [nomAjustes, setNomAjustes] = useState([]);
-  async function svNomAjustes(v){ setNomAjustes(v); saveConfigItem("nomAjustes", v); }
+  async function svNomAjustes(v){ if(!pagosReady&&!IS_CLAUDE_SANDBOX) return; setNomAjustes(v); return parte_guardar("nomAjustes", v, setNomAjustes); }   /* sin la lista cargada no se guarda encima */
   /* Solicitudes recibidas por los enlaces públicos de registro. */
   const [regSol, setRegSol] = useState([]);
-  async function svRegSol(v){ setRegSol(v); saveConfigItem("regSol", v); }
+  async function svRegSol(v){ setRegSol(v); return parte_guardar("regSol", v, setRegSol); }
   /* Programación propia: reservas traídas de Hospitable (de ahí salen los checkouts
      que generan cada limpieza) y ausencias reportadas por los técnicos. */
   const [reservas, setReservas] = useState([]);
@@ -2083,19 +2321,57 @@ function App() {
      y se migran/ligan a su técnico en el .then de carga. */
   /* opts.borrar = ids que se quitan a propósito (eliminar o unificar). Sin eso, el
      servidor no deja que desaparezca un adelanto sin pagar. */
-  async function svAdelantos(v, opts){ setAdelantos(v); return adv_persist(v, opts); }
+  /* opts.confirmar: la lista cambia en la pantalla solo cuando el servidor dijo que la guardó. Devuelve si se guardó. */
+  advUsarLeida=function(d){ var c=adv_desdeCarga(d, vendors); if(c) setAdelantos(c.list); };
+  async function svAdelantos(v, opts){
+    v=adv_sinRepetir(v);
+    var espera=!!(opts&&opts.confirmar); if(!espera) setAdelantos(v);
+    var r=await adv_persist(v, opts); if(r===true&&espera) setAdelantos(v);
+    return adv_quedo(r, v, adelantos, setAdelantos, opts);
+  }
   /* Comprobantes de pago — historial consultable por admin y técnico. */
   async function svPagos(v, opts){
-    setPagos(v);
+    var antes=pagos; setPagos(v);
     var r=await pg_persist(v, opts);
-    if(r&&r.cambios&&r.lista) setPagos(r.lista);   // lo que otra pantalla guardó, folios corregidos, soportes
+    if(r===false&&opts&&opts.devolver) setPagos(function(x){ return x===v?antes:x; });   /* solo al pagar: lo que se genera solo se volvería a correr */
+    /* Lo que otra pantalla guardó, folios corregidos, soportes, lo que no quedó. Lo que entró aquí mientras tanto se conserva. */
+    if(r&&r.cambios&&r.lista) setPagos(function(x){
+      if(x===v) return r.lista; var esta={}; v.concat(r.lista).forEach(function(p){ esta[pgClave(p)]=1; });
+      return (x||[]).filter(function(p){ return !esta[pgClave(p)]; }).concat(r.lista);
+    });
+    if(r&&r.remoto!==false) await cerrarPagos(r.lista);
+    var dice=pgDiceFuera(r); if(dice) try{ alert(dice); }catch(_){}
     return r;
   }
+  pgUsarLeida=setPagos;
+  /* Los comprobantes que esperaban y ya están en la hoja: sus trabajos pasan a pagados y sale el correo, una vez. */
+  const cierre=useRef({}); cierre.current={reps:reps, vendors:vendors, pagos:pagos};
+  async function cerrarPagos(lista){
+    var c=cierre.current, esperan=pg_lee("espera"); if(!PG_PAGA||!esperan.length||!(c.vendors||[]).length) return;
+    var quedan=[], marcar=[], avisar=[], viejo=Date.now()-30*864e5;
+    esperan.forEach(function(e){
+      var p=e.p, id=String(p.id); if(PG_ANULADOS[id]) return;
+      if(!PG_IDS[id]){ quedan.push(e); return; }
+      if(!e.avisado) avisar.push((lista||c.pagos||[]).find(function(x){ return x&&String(x.id)===id; })||p);
+      var monto={}; (p.tecnicos||[]).forEach(function(t){ (t.trabajos||[]).forEach(function(w){ monto[String(w.repId)]=w.monto; }); });
+      var faltan=(e.faltan||pgTrabajos(p)).filter(function(rid){
+        var r=(c.reps||[]).find(function(x){ return x&&String(x.id)===rid; }); if(!r) return true;   /* todavía no carga */
+        if(!r.paid) marcar.push(Object.assign({},r,{paid:true,total:r.total||(monto[rid]?String(monto[rid]):"")})); return false;
+      });
+      if(faltan.length&&(p.createdAt||0)>viejo) quedan.push({p:p, avisado:1, faltan:faltan});
+    });
+    pg_pone("espera", quedan);   /* antes de esperar nada: otra pestaña no lo repite */
+    avisar.forEach(function(p){ pgAvisar(p, c.vendors); });
+    await Promise.all(marcar.map(function(r){ return Promise.resolve(upsert(r)).catch(function(){}); }));
+  }
+  useEffect(function(){ cerrarPagos(); },[reps,pagos,vendors]);
   /* Preferencias de notificaciones — qué perfiles reciben cada tipo de correo. */
   async function svNotifPrefs(v){ setNotifPrefs(v); NOTIF_PREFS=v; saveConfigItem("notifprefs", v); }
 
+  const turnoCarga = useRef(0), cargarAlEntrar = useRef(null);
   useEffect(function(){
     /* Restore session from localStorage */
+    try{ if(!IS_CLAUDE_SANDBOX&&window.SASesion&&window.SASesion.leer&&!window.SASesion.leer()) epiPushSalir(); }catch(_){}   /* si al salir no hubo señal, los avisos se apagan ahora */
     try {
       var saved = localStorage.getItem("sam_sess");
       if (saved) {
@@ -2125,9 +2401,10 @@ function App() {
       setSheetsOk(false); setReady(true); setSyncing(false);
     }, 30000);
 
-    var aplicarCarga = function(d){
+    var aplicarCarga = function(d, turno){
       clearTimeout(timeoutId);
-      setReps(withAutoPagador(d.reports||[]));
+      if(!d.soloCfg) setReps(withAutoPagador(d.reports||[]));
+      if((turno||0)<turnoCarga.current){ if(d.partial) setTimeout(segundaFase,1500); return; }   /* se pidió antes de entrar: lo de esta persona viene en la otra carga */
       setVendors(nom_seed(d.vendors||DEF_V));
       /* Conexión exitosa → permitir guardar usuarios SOLO si la lista se leyó completa
          (todos los shards). Si faltó algún shard, el candado queda en false para no
@@ -2156,26 +2433,29 @@ function App() {
          Los que falten en el Sheet se re-guardan (ya con el formato repartido) para no perderlos. */
       var pgSheet=(d.pagos && d.pagos.length) ? d.pagos : [];
       var pgFinal=pgSheet;
-      if(!IS_CLAUDE_SANDBOX){
+      if(!IS_CLAUDE_SANDBOX&&EPI_YO){   /* sin sesión el historial no llega: la copia espera */
         try{
-          var pgLocalTodo=pg_load()||[];
-          var pgLocal=pgSinAnulados(pgLocalTodo);
+          var pgYo=(d.vendors||[]).find(function(v){ return String(v.id)===EPI_YO.ficha; }), pgPaga=EPI_YO.principal||EPI_YO.papel==="admin_secundario"||!!(pgYo&&pgYo.isAdmin);
+          var pgLocalTodo=(pg_load()||[]).filter(function(p){ return pgPaga&&p&&(EPI_YO.principal||!p.nomina); });   /* solo quien paga puede tener algo sin llegar */
+          var pgLocal=pgSinAnulados(pgLocalTodo); PG_PAGA=pgPaga;
+          if(pgPaga) pgSinAnulados(pg_lee("espera").map(function(e){ return e.p; })).forEach(function(p){ if(!pgLocal.some(function(x){ return pgClave(x)===pgClave(p); })) pgLocal.push(p); });
           if(pgLocal.length!==pgLocalTodo.length){
             /* Este navegador guardaba comprobantes ya anulados: se borran de su copia y el tope se recalcula sin ellos. */
-            try{ localStorage.setItem("sam_pagos", JSON.stringify(pgLocal)); }catch(_){}
             PG_SEEN_MAX=Math.max(pgSheet.length, pgLocal.length);
           }
           var seen={}; pgSheet.forEach(function(p){ var k=pgClave(p); if(k) seen[k]=true; });
           var missing=pgLocal.filter(function(p){ var k=pgClave(p); return k && !seen[k]; });
+          pg_guardarLocal(missing);
           if(missing.length){
             pgFinal=pgSheet.concat(missing).sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0);});
-            try{ Promise.resolve(pg_persist(pgFinal)).then(function(r){ if(r&&r.cambios&&r.lista) setPagos(r.lista); }); }catch(_){}
+            try{ Promise.resolve(pg_persist(pgFinal)).then(function(r){ if(r&&r.cambios&&r.lista) setPagos(r.lista); if(r&&r.remoto!==false) cerrarPagos(r.lista); var dice=pgDiceFuera(r); if(dice) alert(dice); }); }catch(_){}
           }
         }catch(_){}
       }
-      setPagos(pgFinal); setPagosReady(true);
-      setNomAjustes(Array.isArray(d.nomAjustes)?d.nomAjustes:[]);
-      setRegSol(Array.isArray(d.regSol)?d.regSol:[]);
+      setPagos(pgFinal);
+      setNomAjustes(Array.isArray(d.nomAjustes)?d.nomAjustes:[]); parte_vio("nomAjustes", d.nomAjustes, true);
+      setPagosReady(!!EPI_YO||IS_CLAUDE_SANDBOX);   /* al final: la planilla se genera solo con todo cargado; sin sesión los pagos y ajustes no llegan */
+      setRegSol(Array.isArray(d.regSol)?d.regSol:[]); parte_vio("regSol", d.regSol, true);
       setReservas(Array.isArray(d.reservas)?d.reservas:[]);
       setAusencias(Array.isArray(d.ausencias)?d.ausencias:[]);
       setSwaps(Array.isArray(d.swaps)?d.swaps:[]);
@@ -2186,7 +2466,9 @@ function App() {
       /* Segunda fase, en segundo plano y con la app ya usable: reseñas, casos de
          calidad, historial de versiones y el histórico completo de reportes con
          fotos. Si algo de esto falla, no afecta la sesión. */
-      if(d.partial) setTimeout(function(){
+      if(d.partial) setTimeout(segundaFase, 1500);
+    };
+    var segundaFase = function(){
         loadRestData(function(lote){
           /* Cada tramo del histórico entra apenas llega. */
           setReps(function(prev){ return withAutoPagador(mergeReps(lote, prev)); });
@@ -2197,10 +2479,17 @@ function App() {
           if(Array.isArray(h.rvCasos)) setRvCasos(h.rvCasos);
           if(h.schedvers && typeof h.schedvers==="object") setSchedVers(h.schedvers);
         }).catch(function(){});
-      }, 1500);
     };
     /* Si la primera carga falla (arranque en frío del Apps Script, sesión recién creada al venir del Hub),
        se reintenta sola en segundo plano: antes quedaba «Sin conexión a Google Sheets» hasta recargar a mano. */
+    var entrarCon = cargarAlEntrar.current = function(n){
+      var turno = n ? turnoCarga.current : ++turnoCarga.current;
+      setPagosReady(false);
+      VENDORS_SAFE = false;   /* hasta que llegue la lista de quien entró, no se guarda la que había */
+      loadAllData({soloCfg:true}).then(function(d){ aplicarCarga(d, turno); }).catch(function(){
+        if((n||0)<6&&turno===turnoCarga.current) setTimeout(function(){ if(turno===turnoCarga.current) entrarCon((n||0)+1); }, 3000*((n||0)+1));
+      });
+    };
     var intentosCarga = 0;
     var reintentarCarga = function(){
       if (intentosCarga >= 8) return;
@@ -2253,6 +2542,12 @@ function App() {
      los correos de cada técnico (incluye los anteriores tras un cambio de correo). */
   useEffect(function(){ ADV_VENDORS = vendors || []; },[vendors]);
   useEffect(function(){ ADV_PAGOS = pagos || []; },[pagos]);
+  /* Con lo fresco de la hoja, se renueva la copia de la ruta de hoy del técnico (RutaCopia). */
+  useEffect(function(){
+    if(!ready||sheetsOk!==true||!sess||sess.role!=="vendor"||!sess.vendor) return;
+    var v=vendors.find(function(x){return x.id===sess.vendor.id;})||vendors.find(function(x){return x.email===sess.vendor.email;});
+    if(v) RutaCopia.guardar(v, vinRuta(v, schedules, schedules));
+  },[ready,sheetsOk,sess,vendors,schedules]);
   useEffect(function(){ NOTIF_PREFS = notifPrefs || {}; },[notifPrefs]);
 
   /* Unificación automática (una sola vez tras la carga): si un técnico tiene ≥2 adelantos
@@ -2261,6 +2556,7 @@ function App() {
   useEffect(function(){
     if(unifiedOnce.current) return;
     if(!adelantos || !adelantos.length || !reps) return;
+    if(!(EPI_YO&&EPI_YO.principal)&&!IS_CLAUDE_SANDBOX) return;   /* los demás reciben solo su parte */
     var r=autoUnify(adelantos, reps);
     unifiedOnce.current=true;
     if(r.changed) svAdelantos(r.list, {borrar:r.borrar});
@@ -2296,7 +2592,7 @@ function App() {
       }
     } catch(e) {
       console.error("Upsert failed, adding to retry queue:", e);
-      rq_add(r);
+      rq_add(SubidaAdelantada.aplicar(r));   // con las fotos que ya subieron como enlace, el reporte sí cabe en la cola
       /* Still show locally so the user sees it */
       setReps(function(prev){
         var i=prev.findIndex(function(x){return x.id===r.id;});
@@ -2323,9 +2619,15 @@ function App() {
        puede borrar a todos los técnicos del Sheet. */
     if (!VENDORS_SAFE) {
       try { alert("⚠ No se guardaron los cambios de usuarios.\n\nLa app todavía no cargó la lista real de usuarios desde Google Sheets (puede estar sin conexión o cargando). Para proteger tus técnicos de borrarse, no se guarda nada hasta que la conexión muestre “● SHEETS” en verde.\n\nRecarga la página hasta ver “● SHEETS” y vuelve a intentar."); } catch(_){}
-      return;
+      return false;
     }
-    setVendors(v); saveConfigItem("vendors",v);
+    var antes=vendors;
+    setVendors(v);
+    var rv=await saveConfigItem("vendors",v);
+    if(v_quedoFuera(antes,v,rv)){ rv=false; VENDORS_NO=V_FUERA; }
+    if(rv!==false) return true;   /* true solo si quedó en la hoja */
+    if(VENDORS_NO){ setVendors(function(x){ return x===v?antes:x; }); try{ alert(VENDORS_NO); }catch(_){} }
+    return false;
   }
   async function svP(v) { setProps(v);   saveConfigItem("props",v); }
   async function svPin(v) { setPin(v);     saveConfigItem("pin",v); }
@@ -2392,7 +2694,9 @@ function App() {
   async function refresh() {
     setSyncing(true); setSyncMsg("Actualizando…");
     try {
-      var d = await loadAllData();
+      var yoAntes=EPI_YO, d = await loadAllData();
+      /* Cambió quién es o su papel: se carga todo lo suyo, no solo la lista (la planilla se genera con el historial completo). */
+      if((yoAntes&&yoAntes.correo)!==(EPI_YO&&EPI_YO.correo)||!!(yoAntes&&yoAntes.principal)!==!!(EPI_YO&&EPI_YO.principal)){ cargarAlEntrar.current(); return; }
       /* Con carga light, refrescar no debe borrar las fotos que ya están en
          memoria: se unen en vez de reemplazar. */
       setReps(function(prev){ return withAutoPagador(d.partial ? mergeReps(d.reports, prev) : d.reports); });
@@ -2418,14 +2722,26 @@ function App() {
   }
   function login(s) {
     if(s&&s.vendor&&s.vendor.password!=null){ s=Object.assign({},s,{vendor:Object.assign({},s.vendor)}); delete s.vendor.password; }
-    try { localStorage.setItem("sam_sess",JSON.stringify(s)); } catch(e){}
+    /* Lo que se leyó antes de entrar no trae lo de esta persona: se vuelve a pedir con su sesión. */
+    var conSesion=!!(window.SASesion&&window.SASesion.leer&&window.SASesion.leer());
+    if(!(EPI_YO&&EPI_YO.correo&&epiCorreoIgual(EPI_YO.correo,s.saEmail||""))){
+      EPI_YO=null;
+      if((conSesion||turnoCarga.current)&&cargarAlEntrar.current) cargarAlEntrar.current();
+    }
+    try { localStorage.setItem("sam_sess",JSON.stringify(sess_copia(s))); } catch(e){}
     setSess(s);
   }
   /* Cerrar sesión también borra la sesión firmada compartida (cookie de .spacioam.com). Antes solo se borraba
      la de Epi: al volver al login, la sesión única la encontraba y volvía a entrar sola — parecía que el botón
      no hacía nada. */
   function logout() {
+    EPI_YO=null; turnoCarga.current++;
+    epiPushSalir();
     try { localStorage.removeItem("sam_sess"); } catch(e){}
+    limpiarCopias(true);
+    PG_PAGA=false; setPagos([]); setAdelantos([]); setRegSol([]); setNomAjustes([]); parte_vio("nomAjustes", [], true); parte_vio("regSol", [], true); setPagosReady(false); ADV_LEIDOS=false; PG_SEEN_MAX=0; PG_IDS={}; VENDORS_SAFE=false;
+    setVendors(function(l){ return (l||[]).map(function(v){ return Object.assign(v_copia(v),{_r:1}); }); });
+    try { SubidaAdelantada.borrar(); RutaCopia.limpiar(""); } catch(e){}
     try { if(window.SASesion&&window.SASesion.borrar) window.SASesion.borrar(); } catch(e){}
     try { if(window.SAAuth&&window.SAAuth.clearSession) window.SAAuth.clearSession(); } catch(e){}
     setVerComo(null);
@@ -2436,11 +2752,15 @@ function App() {
   var _rutaReg=String((typeof location!=="undefined"&&location.hash)||"").match(/^#\/?registro\/([a-z]+)/i);
   if(_rutaReg) return <ErrorBoundary><RegistroPublico tipo={String(_rutaReg[1]).toLowerCase()} company={company}/></ErrorBoundary>;
 
+  /* La ficha de quien administra, fresca de la lista: la sesión guarda solo lo básico. */
+  var adminBase=(sess&&sess.role==="admin"&&sess.vendor)||null, adminDeLista=adminBase&&(vendors||[]).find(function(x){ return String(x.id)===String(adminBase.id); });
+  var adminFresco=adminDeLista?Object.assign({},adminDeLista,{isAdmin:true}):adminBase;
+
   var inner;
   /* Ver como — el administrador principal abre la app tal cual la ve otro usuario.
      No cambia de sesión ni de permisos de guardado: solo cambia lo que se dibuja. */
   var vcV = verComo ? (vendors||[]).find(function(x){return x.id===verComo;}) : null;
-  if(vcV && sess && sess.role==="admin" && !isAdminPrincipalVendor(sess.vendor||{}, vendors) && sess.vendor) vcV=null;
+  if(vcV && sess && sess.role==="admin" && !epiSoyPrincipal(sess.vendor)) vcV=null;
   if (!ready) {
     inner = <Loader/>;
   } else if (!sess) {
@@ -2463,11 +2783,12 @@ function App() {
     var freshV = vendors.find(function(x){return x.id===sess.vendor.id;}) || vendors.find(function(x){return x.email===sess.vendor.email;}) || sess.vendor;
     /* Un técnico no debe recibir la programación de sus compañeros ni en memoria. */
     var misSchedules = (schedules||[]).filter(function(s){ return schedMatchesVendor(s, freshV); });
-    var needsOnb = isEpiLimpieza(freshV) && !freshV.notifSetupDone && !onbDone;
+    var needsOnb = isEpiLimpieza(freshV) && (!freshV.notifSetupDone || onbVivo.current===freshV.id) && !onbDone;
+    if(needsOnb) onbVivo.current=freshV.id;
     try{ if(localStorage.getItem("epi_onboard_done_"+freshV.id)) needsOnb=false; }catch(_){}
     inner = (<><VendorApp vendor={freshV} allVendors={vendors} allReps={reps} reps={reps.filter(function(r){return repMatchesVendor(r,freshV);})} props={props} company={company} schedules={misSchedules} codigos={codigos} ausencias={ausencias} onSvAusencias={svAusencias} swaps={swaps} onSvSwaps={svSwaps} allSchedules={schedules} onSvSchedules={svSchedules} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} onSubmit={upsert} onUpdate={upsert} onSvV={svV} onSvFeedback={function(fb){ svFeedback((feedback||[]).concat([fb])); }} onLogout={logout} reviews={reviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} reservas={reservas}/>{needsOnb&&<OnboardModal vendor={freshV} allVendors={vendors} onSvV={svV} onClose={function(){setOnbDone(true);}}/>}</>);
   } else {
-    inner = <AdminApp pagosReady={pagosReady} reservas={reservas} onSvReservas={svReservas} ausencias={ausencias} onSvAusencias={svAusencias} formCfg={formCfg} onSvFormCfg={svFormCfg} regSol={regSol} onSvRegSol={svRegSol} nomAjustes={nomAjustes} onSvNomAjustes={svNomAjustes} reviews={reviews} onSvReviews={svReviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} onSvRvIA={svRvIA} reps={reps} vendors={vendors} props={props} adminPin={pin} company={company} extCats={extCats} schedules={schedules} schedVers={schedVers} codigos={codigos} onSvCodigos={svCodigos} schedErr={schedErr} onVerComo={setVerComo} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} feedback={feedback} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} syncing={syncing} syncMsg={syncMsg} sheetsOk={sheetsOk} retryQ={retryQ} setRetryQ={setRetryQ} setReps={setReps} adminVendor={sess&&sess.vendor?sess.vendor:null} swaps={swaps} onSvSwaps={svSwaps} onUpsert={upsert} onDelete={del} onSvV={svV} onSvP={svP} onSvPin={svPin} onSvCo={svCo} onSvExtCats={svExtCats} onSvSchedules={svSchedules} onSvHospUrlDay={svHospUrlDay} onSvHospUrlWeek={svHospUrlWeek} onSvFeedback={svFeedback} onRefresh={refresh} onLogout={logout} notifPrefs={notifPrefs} onSvNotifPrefs={svNotifPrefs}/>;
+    inner = <AdminApp pagosReady={pagosReady} reservas={reservas} onSvReservas={svReservas} ausencias={ausencias} onSvAusencias={svAusencias} formCfg={formCfg} onSvFormCfg={svFormCfg} regSol={regSol} onSvRegSol={svRegSol} nomAjustes={nomAjustes} onSvNomAjustes={svNomAjustes} reviews={reviews} onSvReviews={svReviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} onSvRvIA={svRvIA} reps={reps} vendors={vendors} props={props} adminPin={pin} company={company} extCats={extCats} schedules={schedules} schedVers={schedVers} codigos={codigos} onSvCodigos={svCodigos} schedErr={schedErr} onVerComo={setVerComo} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} feedback={feedback} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} syncing={syncing} syncMsg={syncMsg} sheetsOk={sheetsOk} retryQ={retryQ} setRetryQ={setRetryQ} setReps={setReps} adminVendor={adminFresco} swaps={swaps} onSvSwaps={svSwaps} onUpsert={upsert} onDelete={del} onSvV={svV} onSvP={svP} onSvPin={svPin} onSvCo={svCo} onSvExtCats={svExtCats} onSvSchedules={svSchedules} onSvHospUrlDay={svHospUrlDay} onSvHospUrlWeek={svHospUrlWeek} onSvFeedback={svFeedback} onRefresh={refresh} onLogout={logout} notifPrefs={notifPrefs} onSvNotifPrefs={svNotifPrefs}/>;
   }
   return <ErrorBoundary><LightboxHost/>{inner}</ErrorBoundary>;
 }
@@ -2495,42 +2816,40 @@ function LoginField({label,type,value,onChange,ph,err,onEnter,autoFocus,campoRef
 function LoginBtn({onClick,dis,children}) {
   return <button onClick={onClick} disabled={dis} style={{marginTop:6,width:"100%",border:"none",cursor:dis?"default":"pointer",background:C.black,color:C.alabaster,borderRadius:14,padding:"16px",fontFamily:"Montserrat,sans-serif",fontSize:11.5,fontWeight:500,letterSpacing:".24em",textTransform:"uppercase",opacity:1,transition:"opacity .18s",display:"flex",alignItems:"center",justifyContent:"center",gap:10}}><svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 11V8a5 5 0 0110 0v3M5.5 11h13a1 1 0 011 1v8a1 1 0 01-1 1h-13a1 1 0 01-1-1v-8a1 1 0 011-1z"></path></svg>{children}</button>;
 }
-/* ═══ ONBOARDING — primer ingreso EPI Limpieza interno: define correo de notificaciones + nueva contraseña */
+/* ═══ ONBOARDING — primer ingreso EPI Limpieza interno: confirma su correo y define su contraseña.
+   El correo no se cambia aquí: el de acceso lo cambia un administrador (epiCambiarCorreo). */
 function OnboardModal({vendor, allVendors, onSvV, onClose}) {
   const [step,  setStep]  = useState(0);
-  const [email, setEmail] = useState(vendor.email||"");
+  const email = String(vendor.email||"").trim();
   const [pass,  setPass]  = useState("");
   const [pass2, setPass2] = useState("");
   const [err,   setErr]   = useState("");
+  const [enviando,setEnviando]= useState(false);
   /* El campo malo se sacude y queda en rojo con su texto (ds/movimiento.md, regla 4) */
-  const rEmail=useRef(null), rPass=useRef(null), rPass2=useRef(null);
+  const rPass=useRef(null), rPass2=useRef(null);
   function sacudir(r){ if(window.SAMov) SAMov.sacudir(r.current); }
 
-  function goEmail(){
-    var e=(email||"").trim().toLowerCase();
-    if(!e||e.indexOf("@")<1||e.indexOf(".")<0){ setErr("Escribe un correo electrónico válido."); sacudir(rEmail); return; }
-    var conflict=(allVendors||[]).find(function(v){return v.id!==vendor.id&&(v.email||"").toLowerCase()===e;});
-    if(conflict){ setErr("Ese correo ya está en uso por otro usuario."); sacudir(rEmail); return; }
-    setErr(""); setStep(1);
-  }
   function goPass(){
     if((pass||"").length<4){ setErr("La contraseña debe tener al menos 4 caracteres."); sacudir(rPass); return; }
     if(pass!==pass2){ setErr("Las contraseñas no coinciden."); sacudir(rPass2); return; }
     setErr(""); setStep(2);
   }
-  function commit(){
-    var e=(email||"").trim();
-    var updated=(allVendors||[]).map(function(v){
-      if(v.id!==vendor.id) return v;
-      /* Conservar correos anteriores para no perder el historial de reportes */
-      var prev=(v.prevEmails||[]).slice();
-      [v.email,v.notifEmail].forEach(function(old){ if(old&&String(old).toLowerCase().trim()!==e.toLowerCase()&&prev.indexOf(old)<0) prev.push(old); });
-      return Object.assign({},v,{email:e,notifEmail:e,password:pass,notifSetupDone:true,prevEmails:prev});
-    });
-    try{ onSvV(updated); }catch(_){}
-    vendor.email=e; vendor.notifEmail=e; vendor.password=pass; vendor.notifSetupDone=true;
-    try{ localStorage.setItem("epi_onboard_done_"+vendor.id,"1"); }catch(_){}
-    onClose();
+  async function commit(){
+    if(enviando) return;
+    setErr(""); setEnviando(true);
+    try{
+      var bien=await onSvV((allVendors||[]).map(function(v){
+        if(v.id!==vendor.id) return v;
+        /* El correo de avisos anterior se conserva para no perder el historial de reportes */
+        var prev=(v.prevEmails||[]).slice(), old=v.notifEmail;
+        if(old&&!epiCorreoIgual(old,email)&&prev.indexOf(old)<0) prev.push(old);
+        return Object.assign({},v,{notifEmail:email,password:pass,notifSetupDone:true,prevEmails:prev});
+      }));
+      if(bien===false){ setErr("No se guardó. Intenta de nuevo en un momento."); return; }
+      try{ localStorage.setItem("epi_onboard_done_"+vendor.id,"1"); }catch(_){}
+      onClose();
+    }catch(x){ setErr("No se guardó. Intenta de nuevo en un momento."); }
+    finally{ setEnviando(false); }
   }
 
   var card={width:"100%",maxWidth:430,background:"#fff",borderRadius:22,padding:"32px 28px",boxShadow:"var(--sa-shadow-lg)",maxHeight:"92vh",overflowY:"auto"};
@@ -2548,11 +2867,11 @@ function OnboardModal({vendor, allVendors, onSvV, onClose}) {
 
         {step===0&&(
           <>
-            <h2 style={titleStyle}>¿A qué correo electrónico podemos enviarte las notificaciones?</h2>
-            <p style={{fontSize:13,lineHeight:1.6,color:C.earth,margin:"0 0 22px"}}>Este será también el correo con el que iniciarás sesión de ahora en adelante.</p>
-            <F label="Correo electrónico"><input ref={rEmail} type="email" value={email} placeholder="tu@correo.com" onChange={function(e){setEmail(e.target.value);setErr("");}}/></F>
-            {err&&<div style={{fontSize:12,color:C.red,fontWeight:600,margin:"10px 0 0"}}>⚠ {err}</div>}
-            <div style={{marginTop:22}}><button onClick={goEmail} style={primaryBtn}>Continuar</button></div>
+            <h2 style={titleStyle}>Este es tu correo en Epi</h2>
+            <p style={{fontSize:13,lineHeight:1.6,color:C.earth,margin:"0 0 18px"}}>Con él entras y ahí te llegan los avisos.</p>
+            <div style={{background:C.surfaceWarm,borderRadius:14,padding:"16px 18px",border:"1px solid "+C.line,fontSize:15,fontWeight:600,color:C.black,wordBreak:"break-word"}}>{email||"—"}</div>
+            <p style={{fontSize:12,lineHeight:1.6,color:C.earth,margin:"12px 0 0"}}>Si no es el tuyo, pídele a un administrador que lo cambie. Puedes seguir mientras tanto.</p>
+            <div style={{marginTop:22}}><button onClick={function(){setErr("");setStep(1);}} style={primaryBtn}>Continuar</button></div>
           </>
         )}
 
@@ -2579,7 +2898,7 @@ function OnboardModal({vendor, allVendors, onSvV, onClose}) {
             <div style={{background:C.surfaceWarm,borderRadius:14,padding:"16px 18px",border:"1px solid "+C.line,display:"flex",flexDirection:"column",gap:12,marginBottom:14}}>
               <div>
                 <div style={{fontSize:10,fontWeight:700,color:C.earth,letterSpacing:".14em",textTransform:"uppercase",marginBottom:4}}>Correo electrónico</div>
-                <div style={{fontSize:15,fontWeight:600,color:C.black,wordBreak:"break-all"}}>{(email||"").trim()}</div>
+                <div style={{fontSize:15,fontWeight:600,color:C.black,wordBreak:"break-all"}}>{email}</div>
               </div>
               <div style={{height:1,background:C.line}}></div>
               <div>
@@ -2588,9 +2907,11 @@ function OnboardModal({vendor, allVendors, onSvV, onClose}) {
               </div>
             </div>
             <div style={{fontSize:11.5,color:C.taupe,lineHeight:1.6,marginBottom:18}}>¿Te equivocaste? Presiona “Regresar y corregir”.</div>
+            {err&&<div style={{fontSize:12,color:C.red,fontWeight:600,margin:"0 0 12px"}}>⚠ {err}</div>}
             <div style={{display:"flex",flexDirection:"column",gap:10}}>
-              <button onClick={commit} style={primaryBtn}>Continuar</button>
-              <button onClick={function(){setStep(0);}} style={ghostBtn}>← Regresar y corregir</button>
+              <button onClick={commit} disabled={enviando} style={primaryBtn}>{enviando?"Guardando…":"Continuar"}</button>
+              <button onClick={function(){setErr("");setStep(1);}} disabled={enviando} style={ghostBtn}>← Regresar y corregir</button>
+              {err&&<button onClick={onClose} style={ghostBtn}>Ahora no</button>}
             </div>
           </>
         )}
@@ -2639,7 +2960,7 @@ function Login({vendors, adminPin, onLogin, sheetsOk}) {
     var r = window.SASesion.perfilRapido && window.SASesion.perfilRapido();
     if(r && global_SAAuth() && global_SAAuth().roleFor(r,"epi")){
       finalizeSA(r, r.email); setSso(false);
-      window.SASesion.confirmar("epi", function(){ try{localStorage.removeItem("sam_sess");}catch(e){} location.reload(); });
+      window.SASesion.confirmar("epi", function(){ try{localStorage.removeItem("sam_sess"); limpiarCopias(true); SubidaAdelantada.borrar(); RutaCopia.limpiar("");}catch(e){} location.reload(); });
       return;
     }
     window.SASesion.verificar().then(function(p){
@@ -2960,7 +3281,7 @@ function NotifCfg({prefs, vendors, onSave, readOnly}){
   function setExtra(id,val){ commit(id,function(c){ c.extra=val; }); }
   var prinEmail=adminPrincipalEmails(vendors)[0]||"";
   var prinV=(vendors||[]).find(function(x){return (x.email||"").toLowerCase()===prinEmail.toLowerCase();});
-  var prinName=prinV?vendorDisplay(prinV):"Juan Ovalle";
+  var prinName=prinV?vendorDisplay(prinV):"Administrador principal";
   var secCount=adminSecundarioEmails(vendors).length;
   var supCount=(vendors||[]).filter(function(v){return v.isSupervisor&&v.active&&v.email;}).length;
   function Chk({on,label}){
@@ -3027,6 +3348,7 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
     /* Sin el historial cargado no se genera nada: generar sobre una lista vacía
        guardaba solo el comprobante nuevo y borraba todos los anteriores. */
     if(!pagosReady) return;
+    if(!(EPI_YO&&EPI_YO.principal)&&!IS_CLAUDE_SANDBOX) return;   /* la planilla la genera quien recibe los salarios */
     var res=nomGenerarPendientes({vendors:vendors,pagos:pagos,ajustes:nomAjustes,adelantos:adelantos});
     if(!res.nuevos.length) return;
     if(onSvPagos) onSvPagos(res.nuevos.concat(pagos||[]));
@@ -3108,9 +3430,9 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
     if(hayHoy) setAusPopup(hayHoy);
   },[ausencias,schedules,vendors,reviews,reps,rvCasos,sheetsOk]);
 
-  /* Solo el admin principal (o el acceso por PIN maestro, sin identidad de usuario) edita
+  /* Solo el admin principal (lo dice el servidor; el PIN sin cuenta de Spacio AM no basta) edita
      las preferencias de notificaciones; los demás admin ni siquiera ven la pestaña. */
-  var canNotif = !adminVendor || isAdminPrincipalVendor(adminVendor, vendors);
+  var canNotif = adminVendor ? isAdminPrincipalVendor(adminVendor) : epiSoyPrincipal(null);
 
   /* El admin eligió quién cubre una ausencia de HOY. Reasigna esas limpiezas,
      cierra la ausencia y avisa al que las recibe y al que faltó. */
@@ -3136,31 +3458,35 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
     });
     setAusPopup(null);
   }
-  /* Avisa por correo a cada persona incluida en un comprobante. */
-  function notifyComprobante(pago){
-    try{
-      var _sem=(pago.rangoDesde||pago.rangoHasta)?(fmtDate(pago.rangoDesde)+(pago.rangoHasta&&pago.rangoHasta!==pago.rangoDesde?" al "+fmtDate(pago.rangoHasta):"")):"";
-      (pago.tecnicos||[]).forEach(function(t){
-        if(!t.vendorEmail) return;
-        notifyTemplate(resolveNotifRecipients("comprobantePago", vendors, [t.vendorEmail]), "comprobantePago", {tecnico:t.vendorName, semana:_sem, trabajos:(t.trabajos?t.trabajos.length:0)+" trabajos", subtotal:"Q"+(t.subtotal||0).toLocaleString(), descuento:"− Q"+(t.adelanto||0).toLocaleString(), total:"Q"+(t.neto||0).toLocaleString(), folio:pago.folio});
-      });
-    }catch(_){}
+  /* Guarda comprobantes (los nuevos, o unos que no habían llegado). Hasta que el servidor contesta, sus trabajos quedan
+     «Guardando…». El «pagado» y el correo los pone cerrarPagos, cuando el comprobante ya está en la hoja. Devuelve los que quedaron. */
+  const [,setTicPago]=useState(0);
+  async function ocupados(ids, haz){
+    ids.forEach(function(id){ PAGANDO[id]=1; }); setTicPago(function(n){ return n+1; });
+    try{ return await haz(); }
+    finally { ids.forEach(function(id){ delete PAGANDO[id]; }); setTicPago(function(n){ return n+1; }); }
   }
-  /* Registra un comprobante nuevo en el historial y lo abre. */
-  function pushComprobante(pago){
-    setPagoDetail(pago);
-    /* El correo sale con el folio que quedó guardado (si el folio ya lo tenía otro comprobante, el servidor da el siguiente). */
-    Promise.resolve(onSvPagos?onSvPagos([pago].concat(pagos||[])):null).then(function(r){
-      var f=r&&r.folios&&r.folios[String(pago.id)];
-      var fin=(f&&f!==pago.folio)?Object.assign({},pago,{folio:f}):pago;
-      if(fin!==pago) setPagoDetail(function(d){ return d&&d.id===pago.id?fin:d; });
-      notifyComprobante(fin);
+  function pagarCon(mios, hist){
+    return ocupados([].concat.apply([],mios.map(pgTrabajos)), async function(){
+      var son={}, esta={}; mios.forEach(function(p){ son[String(p.id)]=1; }); hist.forEach(function(p){ esta[String(p.id)]=1; });
+      pg_esperar(mios);
+      var r=onSvPagos?await onSvPagos(mios.filter(function(p){ return !esta[String(p.id)]; }).concat(hist),{devolver:true}):null;
+      if(!r){ pg_yaNoEspera(son); alert("No se pagó nada: el historial de pagos llegó incompleto. Actualiza la página e intenta de nuevo."); return []; }
+      if(r.remoto===false){
+        alert((r.contesto?"No se guardó. Epi contestó: "+String(r.error).replace(/^Error: /,"").replace(/^session$/,"tu sesión venció, vuelve a entrar")+".":"Epi no contestó.")
+          +"\n\nLos trabajos siguen pendientes. El comprobante queda en este navegador y se manda otra vez al abrir Epi aquí o al volver a tocar «Pendiente». Cuando quede guardado, pasan a pagados y sale el correo.");
+        return [];
+      }
+      var quedo=(r.lista||[]).filter(function(p){ return p&&son[String(p.id)]&&PG_IDS[String(p.id)]; });
+      if(quedo.length) setPagoDetail(quedo[0]);
+      return quedo;
     });
   }
+  var NO_LEYO="No se pudo confirmar con Epi si ya está en un comprobante. No cambió nada: intenta de nuevo.";
   /* Pago en LOTE: marca todos como pagados y genera UN COMPROBANTE POR TÉCNICO.
      Antes salía uno solo con todas las personas adentro, y ese papel no se puede
      entregar ni firmar: cada quien necesita el suyo, con su folio. */
-  function markPaidBatch(repsToMark, meta){
+  async function markPaidBatch(repsToMark, meta){
     meta=meta||{};
     /* Candado (8-nov-2026: se pagó en lote sin rango y salieron trabajos de junio y uno futuro).
        Sin rango elegido, con trabajos fuera del rango, sin fecha o con fecha futura, no se paga.
@@ -3168,7 +3494,9 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
     var desde=String(meta.rangoDesde||"").slice(0,10), hasta=String(meta.rangoHasta||"").slice(0,10);
     if(!desde||!hasta){ alert("Para pagar en lote primero elige el rango de fechas (desde y hasta) en «Rango de fechas».\n\nNo se pagó nada."); return; }
     var hoyLote=SCHED.hoyGT();
-    var lista=(repsToMark||[]).filter(function(r){ return r&&!r.paid; });
+    var lista=(repsToMark||[]).filter(function(r){ return r&&!r.paid&&!PAGANDO[String(r.id)]; });
+    /* Dos trabajos con el mismo número en Reportes: se paga uno, el otro se dice. */
+    var nums={}, mismos=0; lista=lista.filter(function(r){ var k=String(r.id); if(nums[k]){ mismos++; return false; } nums[k]=1; return true; });
     var sinFecha=lista.filter(function(r){ return !/^\d{4}-\d{2}-\d{2}/.test(String(r.fecha||"")); });
     var fuera=lista.filter(function(r){ var f=String(r.fecha||"").slice(0,10); return f&&(f<desde||f>hasta); });
     var futuros=lista.filter(function(r){ return String(r.fecha||"").slice(0,10)>hoyLote; });
@@ -3180,6 +3508,18 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
       return;
     }
     if(!lista.length) return;
+    /* Los que ya están en un comprobante quedan como pagados con ese mismo: no se hace otro. */
+    var hist=pagos||[], enHoja=function(r){ var p=pgComprobanteDe(hist,r.id); return p&&PG_IDS[String(p.id)]; };
+    if(lista.some(enHoja)){ hist=await ocupados(lista.map(function(r){ return String(r.id); }), function(){ return pgReleer(hist); }); if(!hist){ alert(NO_LEYO); return; } }
+    var yaEstan=lista.filter(enHoja), sinLlegar=[];   /* sinLlegar: comprobantes de estos trabajos que no han quedado en la hoja; se mandan otra vez */
+    lista=lista.filter(function(r){ var p=pgComprobanteDe(hist,r.id); if(p&&!PG_IDS[String(p.id)]&&sinLlegar.indexOf(p)<0) sinLlegar.push(p); return !p; });
+    var dicenYa=yaEstan.length?yaEstan.length+" trabajo"+(yaEstan.length===1?" ya está":"s ya están")+" en un comprobante: queda"+(yaEstan.length===1?"":"n")+" como pagado"+(yaEstan.length===1?"":"s")+" con ese mismo, sin otro correo":"";
+    var marcarYa=function(){ return Promise.all(yaEstan.map(function(r){ return Promise.resolve(onUpsert(Object.assign({},r,{paid:true}))).catch(function(){}); })); };
+    if(!lista.length){
+      if(yaEstan.length&&window.confirm(dicenYa+".\n\n¿Marcar como pagado"+(yaEstan.length===1?"":"s")+"?")) await marcarYa();
+      if(sinLlegar.length) await pagarCon(sinLlegar, hist);
+      return;
+    }
     var personas={}, totalLote=0;
     lista.forEach(function(r){
       var v=(vendors||[]).find(function(x){ return repMatchesVendor(r,x); });
@@ -3190,15 +3530,16 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
     if(!window.confirm("¿Marcar como PAGADOS "+lista.length+" trabajo"+(lista.length===1?"":"s")+"?\n\n"
       +"· Personas: "+nPers+" (sale un comprobante para cada una y se le avisa por correo)\n"
       +"· Total: "+pgMoney(totalLote)+" (antes del descuento de adelantos)\n"
-      +"· Fechas: del "+fmtDate(desde)+" al "+fmtDate(hasta)+"\n\n"
+      +"· Fechas: del "+fmtDate(desde)+" al "+fmtDate(hasta)+"\n"
+      +(dicenYa?"· Además, "+dicenYa+"\n":"")
+      +(mismos?"· "+(mismos===1?"Un trabajo tiene":mismos+" trabajos tienen")+" el mismo número que otro en Reportes: se paga uno solo. Revísalo"+(mismos===1?"":"s")+" en la hoja\n":"")
+      +(sinLlegar.length?"· Se manda"+(sinLlegar.length===1?"":"n")+" otra vez "+sinLlegar.length+" comprobante"+(sinLlegar.length===1?"":"s")+" que no "+(sinLlegar.length===1?"había":"habían")+" llegado\n":"")+"\n"
       +"Revisa que el rango sea la semana que vas a pagar.")) return;
-    repsToMark=lista;
-    var updated=(repsToMark||[]).map(function(r){
+    if(yaEstan.length) marcarYa();
+    var updated=lista.map(function(r){
       var at=autoTarifa(r.reportadoPor||"",vendors);
       return Object.assign({},r,{paid:true,total:r.total||at.tarifa||String(pgEffTotal(r,vendors,props)||"")});
     });
-    updated.forEach(function(r){ onUpsert(r); });
-    if(!updated.length) return;
     var afterReps=reps.map(function(r){ var u=updated.find(function(x){return x.id===r.id;}); return u||r; });
     /* Un grupo por persona (se ancla por vendorId y por todos sus correos). */
     var grupos=[], idx={};
@@ -3208,45 +3549,50 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
       if(idx[k]==null){ idx[k]=grupos.length; grupos.push([]); }
       grupos[idx[k]].push(r);
     });
-    var hist=pagos||[];
+    var antes=hist;
     var nuevos=grupos.map(function(g){
       var pago=buildComprobante(g,{vendors:vendors,adelantos:adelantos,allReps:afterReps,applyAdelanto:true,tipo:"lote",generadoPor:adminName,folio:pgFolio(hist),rangoDesde:meta.rangoDesde||"",rangoHasta:meta.rangoHasta||""});
       hist=[pago].concat(hist);
       return pago;
     });
-    setPagoDetail(nuevos[0]);
-    Promise.resolve(onSvPagos?onSvPagos(hist):null).then(function(res){
-    /* Con el folio que quedó guardado (si el folio ya lo tenía otro comprobante, el servidor da el siguiente). */
-    var _ff=(res&&res.folios)||{};
-    nuevos=nuevos.map(function(p){ var f=_ff[String(p.id)]; return (f&&f!==p.folio)?Object.assign({},p,{folio:f}):p; });
-    setPagoDetail(function(d){ return d&&d.id===nuevos[0].id?nuevos[0]:d; });
+    var son={}; nuevos.forEach(function(p){ son[String(p.id)]=1; });
+    nuevos=(await pagarCon(nuevos.concat(sinLlegar), antes)).filter(function(p){ return son[String(p.id)]; });
+    if(!nuevos.length) return;
+    var trabajos=nuevos.reduce(function(s,p){ return s+pgTrabajos(p).length; },0);
     /* Queda en la Bitácora: quién, cuándo, folios y total. */
     try{
       var _fol=nuevos.map(function(p){ return p.folio; });
       var _b=nuevos.reduce(function(s,p){ return s+(p.totalBruto||0); },0), _d=nuevos.reduce(function(s,p){ return s+(p.totalDescuento||0); },0);
-      apiCall("logEvento",{tipo:"pagos",detalle:"Pago en lote: "+updated.length+" trabajo"+(updated.length===1?"":"s")+" · "+nuevos.length+" comprobante"+(nuevos.length===1?"":"s")+" ("+_fol.join(", ")+") · bruto "+pgMoney(_b)+" · descuento de adelantos "+pgMoney(_d)+" · neto "+pgMoney(_b-_d)+" · del "+fmtDate(desde)+" al "+fmtDate(hasta),
-        usuario:"app · "+adminName, extra:{folios:_fol, trabajos:updated.length, bruto:_b, descuento:_d, neto:_b-_d, desde:desde, hasta:hasta}}).catch(function(){});
+      apiCall("logEvento",{tipo:"pagos",detalle:"Pago en lote: "+trabajos+" trabajo"+(trabajos===1?"":"s")+" · "+nuevos.length+" comprobante"+(nuevos.length===1?"":"s")+" ("+_fol.join(", ")+") · bruto "+pgMoney(_b)+" · descuento de adelantos "+pgMoney(_d)+" · neto "+pgMoney(_b-_d)+" · del "+fmtDate(desde)+" al "+fmtDate(hasta),
+        usuario:"app · "+adminName, extra:{folios:_fol, trabajos:trabajos, bruto:_b, descuento:_d, neto:_b-_d, desde:desde, hasta:hasta}}).catch(function(){});
     }catch(_){}
-    nuevos.forEach(notifyComprobante);
-    });
   }
 
-  function markPaid(idOrRep,p) {
+  /* Devuelve false si el trabajo no cambió. */
+  async function markPaid(idOrRep,p) {
     /* markPaid(id, bool) — toggle paid    |    markPaid(repObj) — update any field */
     var prev=reps.find(function(x){return x.id===(typeof idOrRep==="object"?idOrRep.id:idOrRep);});
     var base;
     if (typeof idOrRep==="object") { base=Object.assign({},reps.find(function(x){return x.id===idOrRep.id;})||{},idOrRep); }
     else { base=Object.assign({},reps.find(function(x){return x.id===idOrRep;})||{},{paid:p}); }
-    onUpsert(base);
+    if(PAGANDO[String(base.id)]) return false;   /* se está guardando su pago */
     /* Transición a "pagado" de un solo trabajo → comprobante individual. */
-    try {
-      var wasPaid = prev && prev.paid;
-      if (!wasPaid && base.paid && isPayable(base, vendors)) {
+    if(!(prev&&prev.paid) && base.paid && isPayable(base, vendors)) {
+        var hist=pagos||[], ya=pgComprobanteDe(hist, base.id);
+        if(ya&&PG_IDS[String(ya.id)]){   /* se relee: pudo anularse en la hoja */
+          hist=await ocupados([String(base.id)], function(){ return pgReleer(hist); }); if(!hist){ alert(NO_LEYO); return false; }
+          ya=pgComprobanteDe(hist, base.id);
+          if(ya&&PG_IDS[String(ya.id)]){
+            if(reps.filter(function(x){ return String(x.id)===String(base.id); }).length>1){ alert("Hay dos trabajos con el mismo número en Reportes, y ese número ya está en el comprobante "+(ya.folio||"")+". No cambió nada: revísalos en la hoja."); return false; }
+            alert("Ese trabajo ya está en el comprobante "+(ya.folio||"")+". Queda como pagado con ese mismo: no se hace otro ni sale otro correo."); onUpsert(base); return true;
+          }
+        }
+        if(ya) return (await pagarCon([ya],hist)).length>0;   /* no había llegado a la hoja: se manda otra vez */
         var afterReps=reps.map(function(x){return x.id===base.id?base:x;});
-        var pago=buildComprobante([base],{vendors:vendors,adelantos:adelantos,allReps:afterReps,applyAdelanto:false,tipo:"individual",generadoPor:adminName,folio:pgFolio(pagos),rangoDesde:base.fecha,rangoHasta:base.fecha});
-        pushComprobante(pago);
-      }
-    } catch(_){}
+        var pago=buildComprobante([base],{vendors:vendors,adelantos:adelantos,allReps:afterReps,applyAdelanto:false,tipo:"individual",generadoPor:adminName,folio:pgFolio(hist),rangoDesde:base.fecha,rangoHasta:base.fecha});
+        return (await pagarCon([pago],hist)).length>0;
+    }
+    onUpsert(base); return true;
   }
   function qaUpdate(id,status,comment,tipo) {
     var r=reps.find(function(x){return x.id===id;}); if(!r) return;
@@ -3399,7 +3745,7 @@ function AdminApp({schedVers,pagosReady,reservas,onSvReservas,ausencias,onSvAuse
       <div style={{display:tab==="cfg" ?"block":"none"}}><CfgView  regSol={regSol} onSvRegSol={onSvRegSol} reps={reps} vendors={vendors} props={props} codigos={codigos||{}} onSvCodigos={onSvCodigos} onVerComo={onVerComo} feedback={feedback} onSvFeedback={onSvFeedback} schedules={schedules} adminPin={adminPin} company={company} extCats={extCats||[]} notifPrefs={notifPrefs} canNotif={canNotif} onSvNotifPrefs={onSvNotifPrefs} formCfg={formCfg} onSvFormCfg={onSvFormCfg} onSvV={onSvV} onSvP={onSvP} onSvPin={onSvPin} onSvCo={onSvCo} onSvExtCats={onSvExtCats}/></div>
       {adminVendor&&<div style={{display:tab==="account"?"block":"none"}}><VendorAccount vendor={adminVendor} allVendors={vendors} allReps={reps} onSvV={onSvV}/></div>}
 
-      {detail&&<DetailModal rep={detail} vendors={vendors} props={props} reservas={reservas||[]} schedules={schedules||[]} onSvSchedules={onSvSchedules} hasLinkedDmg={reps.some(function(x){return isDanos(x.categoria)&&String(x._linkedToReport||"")===String(detail.id);})} onExtract={extractDanios} onClose={function(){setDetail(null);}} onMarkPaid={function(p){markPaid(detail.id,p);setDetail(function(x){return Object.assign({},x,{paid:p});});}} onSave={function(r){onUpsert(r);setDetail(r);}} onQA={qaUpdate} onDelete={function(){setCDel(detail.id);}}/>}
+      {detail&&<DetailModal rep={detail} vendors={vendors} props={props} reservas={reservas||[]} schedules={schedules||[]} onSvSchedules={onSvSchedules} hasLinkedDmg={reps.some(function(x){return isDanos(x.categoria)&&String(x._linkedToReport||"")===String(detail.id);})} onExtract={extractDanios} onClose={function(){setDetail(null);}} onMarkPaid={function(p){ var id=detail.id; markPaid(id,p).then(function(bien){ if(bien) setDetail(function(x){return x&&x.id===id?Object.assign({},x,{paid:p}):x;}); }); }} onSave={function(r){onUpsert(r);setDetail(r);}} onQA={qaUpdate} onDelete={function(){setCDel(detail.id);}}/>}
       {cDel&&<Overlay><ConfirmDel onCancel={function(){setCDel(null);}} onConfirm={function(){onDelete(cDel);setCDel(null);setDetail(null);}}/></Overlay>}
       {pagoDetail&&<PagoComprobanteModal pago={pagoDetail} company={company} isAdmin={canNotif} focusEmail={canNotif?null:((adminVendor&&adminVendor.email)||null)} pagos={pagos} onSvPagos={onSvPagos} onClose={function(){setPagoDetail(null);}}/>}
     </div>
@@ -3441,6 +3787,7 @@ function DashView({props,reservas,nomAjustes,onSvNomAjustes,canNom,meEmails,onSv
   },[]);
   return (
     <div>
+      {esNavidadGT(SCHED.hoyGT())&&<div style={{maxWidth:860,margin:"0 auto",padding:"22px 16px 0"}}><SaludoNavidad/></div>}
       {/* La alerta de pagos pendientes se movió al centro de notificaciones (item "pagos-pend"). */}
       {/* Sub-navegación estilo TabNav de mi-spacioam: subrayado peach, mayúsculas con tracking */}
       <div ref={pd.bar} style={{position:"relative",background:C.surface||"#fff",borderBottom:"1px solid "+C.line,padding:"0 22px",display:"flex",gap:4,overflowX:"auto"}}>
@@ -4120,11 +4467,11 @@ function OpsDash({reps,props,vendors,reviews,rvCasos,rvIA,adelantos,onMarkPaidBa
             <div style={{fontSize:12.5,color:C.green,fontWeight:600}}>
               {fReps.filter(function(r){return !r.paid&&isPayable(r,vendors,props);}).length} trabajo{fReps.filter(function(r){return !r.paid;}).length!==1?"s":""} pendientes de pago{selGroup?" de "+selGroup.label:""}
             </div>
-            <button onClick={function(){
+            <button disabled={Object.keys(PAGANDO).length>0} onClick={function(){
               var toMark = fReps.filter(function(r){return !r.paid&&isPayable(r,vendors,props);});
               if(onMarkPaidBatch) onMarkPaidBatch(toMark,{rangoDesde:fDesde,rangoHasta:fHasta});
             }} style={{padding:"7px 16px",borderRadius:7,border:"none",background:"#3d6b52",color:"#fff",fontSize:12,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>
-              ✓ Marcar todos como pagados
+              {Object.keys(PAGANDO).length>0?"Guardando…":"✓ Marcar todos como pagados"}
             </button>
           </div>
         )}
@@ -4175,7 +4522,7 @@ function MobileJobList({reps,onSelect,onMarkPaid,vendors,props}) {
                 {danos
                   ? <span style={{padding:"5px 11px",borderRadius:"var(--sa-pill)",fontSize:10,fontWeight:700,letterSpacing:".08em",background:"#F0EDE8",color:C.earth}}>SEGUIMIENTO</span>
                   : (pagable
-                    ? <button onClick={function(e){e.stopPropagation();onMarkPaid(r.id,!r.paid);}} style={{padding:"7px 13px",minHeight:34,borderRadius:"var(--sa-pill)",border:"none",fontSize:11.5,fontWeight:700,cursor:"pointer",background:r.paid?"#E8F2ED":"#F7E7E4",color:r.paid?C.green:C.red,whiteSpace:"nowrap"}}>{r.paid?"✓ Pagado":"● Pendiente"}</button>
+                    ? <button disabled={!!PAGANDO[String(r.id)]} onClick={function(e){e.stopPropagation();onMarkPaid(r.id,!r.paid);}} style={{padding:"7px 13px",minHeight:34,borderRadius:"var(--sa-pill)",border:"none",fontSize:11.5,fontWeight:700,cursor:"pointer",background:r.paid?"#E8F2ED":"#F7E7E4",color:r.paid?C.green:C.red,whiteSpace:"nowrap"}}>{r.paid?"✓ Pagado":"● Pendiente"}</button>
                     : <span style={{fontSize:12,color:C.gray}}>—</span>)}
               </span>
             </div>
@@ -4218,7 +4565,7 @@ function TableView({reps,total,visible,showAll,onToggleAll,onSelect,onMarkPaid,v
               <div style={{fontSize:13,color:C.black,lineHeight:1.55,paddingRight:12}}>{r.descripcion}</div>
               <QuickEditTotal rep={r} vendors={vendors} onSave={function(val){onMarkPaid(Object.assign({},r,{total:val}));}}/>
               <div onClick={function(e){e.stopPropagation();}} style={{display:"flex",flexDirection:"column",gap:5}}>
-                {isDanos(r.categoria) ? <span style={{padding:"4px 9px",borderRadius:"var(--sa-pill)",fontSize:9.5,fontWeight:700,letterSpacing:".08em",background:"#F0EDE8",color:C.earth,whiteSpace:"nowrap"}}>SEGUIMIENTO</span> : (r.total||autoTarifa(r.reportadoPor||"",vendors).tarifa) ? <button onClick={function(e){e.stopPropagation();onMarkPaid(r.id,!r.paid);}} style={{padding:"5px 10px",borderRadius:"var(--sa-pill)",border:"none",fontSize:11,fontWeight:700,cursor:"pointer",background:r.paid?"#E8F2ED":"#F7E7E4",color:r.paid?C.green:C.red,whiteSpace:"nowrap"}}>{r.paid?"✓ Pagado":"● Pendiente"}</button> : <span style={{fontSize:12,color:C.gray}}>—</span>}
+                {isDanos(r.categoria) ? <span style={{padding:"4px 9px",borderRadius:"var(--sa-pill)",fontSize:9.5,fontWeight:700,letterSpacing:".08em",background:"#F0EDE8",color:C.earth,whiteSpace:"nowrap"}}>SEGUIMIENTO</span> : (r.total||autoTarifa(r.reportadoPor||"",vendors).tarifa) ? <button disabled={!!PAGANDO[String(r.id)]} onClick={function(e){e.stopPropagation();onMarkPaid(r.id,!r.paid);}} style={{padding:"5px 10px",borderRadius:"var(--sa-pill)",border:"none",fontSize:11,fontWeight:700,cursor:"pointer",background:r.paid?"#E8F2ED":"#F7E7E4",color:r.paid?C.green:C.red,whiteSpace:"nowrap"}}>{r.paid?"✓ Pagado":"● Pendiente"}</button> : <span style={{fontSize:12,color:C.gray}}>—</span>}
                 {r.pagadoPor&&<span style={{fontSize:9.5,fontWeight:700,letterSpacing:".08em",padding:"2px 7px",borderRadius:"var(--sa-pill)",whiteSpace:"nowrap",background:r.pagadoPor==="Spacio AM"?"#E8EDF3":"#FEF0EC",color:r.pagadoPor==="Spacio AM"?"#3B6691":"#E9826A"}}>{r.pagadoPor}</span>}
               </div>
             </div>
@@ -5468,6 +5815,7 @@ function LimpiezaTradForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
     return function(){clearTimeout(t);};
   },[form,step,done,draftReady,resumeData]);
   useEffect(function(){ if(done) draftDel(draftKey); },[done]);
+  useSubidaAdelantada(form, done);
   function doResume(){ var d=resumeData; if(d){ setForm(d.form); setStep(d.step); } setResumeData(null); }
   function doFresh(){ draftDel(draftKey); setResumeData(null); }
 
@@ -5640,7 +5988,7 @@ function LimpiezaTradForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
             <div style={{fontSize:24,fontWeight:400,color:C.black,marginBottom:14,lineHeight:1.4}}>Bienvenido al Reporte de Limpieza</div>
             <div style={{fontSize:14,color:C.earth,lineHeight:1.7,marginBottom:32}}>Gracias por tu dedicación. Vamos a guiarte paso a paso para completar el control de calidad de esta limpieza.</div>
             <button onClick={function(){ setStep(form.pais&&form.ciudad?STEPS.indexOf(defaultVendor?"Propiedad":"Responsable"):1); }} style={{padding:"14px 36px",borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:14,fontWeight:600,cursor:"pointer",letterSpacing:".08em"}}>Empezar →</button>
-            <div style={{marginTop:16}}><button onClick={onBack} style={{background:"none",border:"none",color:C.earth,fontSize:12,cursor:"pointer",textDecoration:"underline"}}>← Volver al formulario general</button></div>
+            <div style={{marginTop:16}}><button onClick={onBack} className="toque44" style={{background:"none",border:"none",color:C.earth,fontSize:12,cursor:"pointer",textDecoration:"underline"}}>← Volver al formulario general</button></div>
           </div>
         )}
 
@@ -6034,6 +6382,7 @@ function LimpiezaProfForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
     return function(){clearTimeout(t);};
   },[form,step,done,draftReadyP,resumeDataP]);
   useEffect(function(){ if(done) draftDel(draftKeyP); },[done]);
+  useSubidaAdelantada(form, done);
   function doResumeP(){ var d=resumeDataP; if(d){ setForm(d.form); setStep(d.step); } setResumeDataP(null); }
   function doFreshP(){ draftDel(draftKeyP); setResumeDataP(null); }
 
@@ -6119,7 +6468,7 @@ function LimpiezaProfForm({vendors,props,onSubmit,defaultVendor,onBack,onSaveFee
               Duchas · Regaderas · Drenajes · Ventanas · Cocina profunda · Organización
             </div>
             <button onClick={next} style={{padding:"14px 36px",borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:14,fontWeight:600,cursor:"pointer"}}>Empezar →</button>
-            <div style={{marginTop:16}}><button onClick={onBack} style={{background:"none",border:"none",color:C.earth,fontSize:12,cursor:"pointer",textDecoration:"underline"}}>← Volver al formulario general</button></div>
+            <div style={{marginTop:16}}><button onClick={onBack} className="toque44" style={{background:"none",border:"none",color:C.earth,fontSize:12,cursor:"pointer",textDecoration:"underline"}}>← Volver al formulario general</button></div>
           </div>
         )}
 
@@ -6264,8 +6613,8 @@ function WizStep({title,step,total,onPrev,onNext,canNext,children,color,pendingH
         </div>
       )}
       <div style={{display:"flex",gap:10,marginTop:8}}>
-        {step>1&&<button onClick={onPrev} style={{flex:1,padding:"13px",borderRadius:12,border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:13,fontWeight:600,cursor:"pointer"}}>← Anterior</button>}
-        <button onClick={go} aria-disabled={!canNext} style={{flex:2,padding:"13px",borderRadius:12,border:"none",background:canNext?ac:"#D8CFC8",color:"#fff",fontSize:13,fontWeight:600,cursor:"pointer",transition:"background .2s"}}>Siguiente →</button>
+        {step>1&&<button onClick={onPrev} style={{flex:1,padding:"13px",minHeight:48,borderRadius:12,border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:13,fontWeight:600,cursor:"pointer"}}>← Anterior</button>}
+        <button onClick={go} aria-disabled={!canNext} style={{flex:2,padding:"13px",minHeight:48,borderRadius:12,border:"none",background:canNext?ac:"#D8CFC8",color:canNext?"#fff":C.earth,fontSize:13,fontWeight:600,cursor:"pointer",transition:"background .2s"}}>Siguiente →</button>
       </div>
     </div>
   );
@@ -6437,17 +6786,18 @@ function OrphanEmailLinker({reps, vendors, onSvV}) {
   const [msg,setMsg] = useState(null);
   var orphans = orphanEmailList(reps, vendors);
   var activeVendors = (vendors||[]).filter(function(v){return v.active!==false;});
-  function link(email, count){
+  async function link(email, count){
     var vid = sel[email];
     if(!vid){ setMsg({ok:false,t:"Elige a qué técnico pertenece "+email+"."}); return; }
     var v=(vendors||[]).find(function(x){return x.id===vid;});
     var nm = v?vendorDisplay(v):"";
-    onSvV((vendors||[]).map(function(x){
+    var bien=await onSvV((vendors||[]).map(function(x){
       if(x.id!==vid) return x;
       var prev=(x.prevEmails||[]).slice();
       if(prev.indexOf(email)<0) prev.push(email);
       return Object.assign({},x,{prevEmails:prev});
     }));
+    if(bien===false){ setMsg({ok:false,t:VENDORS_NO||"No se guardó. Intenta de nuevo."}); return; }
     setSel(function(p){var u=Object.assign({},p);delete u[email];return u;});
     setMsg({ok:true,t:"✓ "+email+" → "+nm+". Sus "+count+" registro"+(count===1?"":"s")+" ya aparecen en la cuenta de "+nm+"."});
   }
@@ -6560,6 +6910,7 @@ function CfgView({regSol,onSvRegSol,canNotif:_cn,reps,vendors,props,adminPin,com
       <div style={{fontSize:11.5,color:C.earth,lineHeight:1.7,background:C.surfaceWarm,borderRadius:10,padding:"12px 14px",textWrap:"pretty"}}>
         El resto de los ajustes los administra el administrador principal.
       </div>
+      <div style={{marginTop:14}}><MiPapelCfg/></div>
     </div>
   );
   return (
@@ -6575,7 +6926,7 @@ function CfgView({regSol,onSvRegSol,canNotif:_cn,reps,vendors,props,adminPin,com
       <div style={{display:tab==="codigos" ?"block":"none"}}><CodigosCfg props={props||[]} codigos={codigos||{}} onSave={onSvCodigos}/></div>
       <div style={{display:tab==="forms"   ?"block":"none"}}><FormulariosCfg formCfg={formCfg||{}} onSave={onSvFormCfg}/></div>
       <div style={{display:tab==="company" ?"block":"none"}}><CompanyCfg  company={company} onSave={onSvCo}/></div>
-      <div style={{display:tab==="security"?"block":"none"}}><SecurityCfg adminPin={adminPin} onSave={onSvPin}/></div>
+      <div style={{display:tab==="security"?"block":"none"}}><MiPapelCfg/><div style={{height:14}}/><SecurityCfg adminPin={adminPin} onSave={onSvPin}/></div>
     </div>
   );
 }
@@ -6696,7 +7047,7 @@ function RegistroPublico({tipo, company}) {
         id:"rs_"+Date.now()+"_"+Math.floor(Math.random()*1000),
         perfil:tipo, perfilLabel:cfg.corto, estado:"nueva", fecha:todayStr(), createdAt:Date.now()
       }));
-      await saveConfigItem("regSol", lista);
+      if(!(await saveConfigItem("regSol", lista))) throw new Error("sin guardar");
       setDone(true);
     }catch(e){
       setErr("No pudimos enviar el formulario. Revisa tu conexión e inténtalo otra vez.");
@@ -6859,6 +7210,9 @@ function RegistroCfg({regSol, onSvRegSol, vendors, onSaveVendors, puedeAprobar})
   const [copiado, setCopiado] = useState("");
   const [abierta, setAbierta] = useState(null);
   const [pass,    setPass]    = useState("");
+  const [noGuardo,setNoGuardo]= useState("");
+  const [creando, setCreando] = useState(false);
+  const hecho = useRef({});   /* solicitud → ficha: si faltó guardarla, al repetir no se crea otra */
 
   var lista=(regSol||[]).slice().sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0);});
   var nuevas=lista.filter(function(s){return (s.estado||"nueva")==="nueva";});
@@ -6869,14 +7223,16 @@ function RegistroCfg({regSol, onSvRegSol, vendors, onSaveVendors, puedeAprobar})
     try{ navigator.clipboard.writeText(url); }catch(_){}
     setCopiado(tipo); setTimeout(function(){ setCopiado(""); },2200);
   }
-  function crearUsuario(s){
+  async function crearUsuario(s){
     var cfg=REG_TIPOS[s.perfil]||REG_TIPOS.proveedor;
     var pw=String(pass||"").trim();
-    if(pw.length<4){ return; }
-    var yaExiste=(vendors||[]).some(function(v){ return String(v.email||"").toLowerCase().trim()===String(s.email||"").toLowerCase().trim(); });
+    if(pw.length<4||creando){ return; }
+    var idNuevo=hecho.current[s.id]||(hecho.current[s.id]="v"+Date.now());
+    var base=(vendors||[]).filter(function(v){ return v.id!==idNuevo; });
+    var yaExiste=base.some(function(v){ return String(v.email||"").toLowerCase().trim()===String(s.email||"").toLowerCase().trim(); });
     if(yaExiste && !window.confirm("Ya hay un usuario con ese correo. ¿Crear otro de todos modos?")) return;
     var nuevo={
-      id:"v"+Date.now(),
+      id:idNuevo,
       name:[s.primerNombre,s.primerApellido].filter(Boolean).join(" "),
       primerNombre:s.primerNombre||"", segundoNombre:s.segundoNombre||"",
       primerApellido:s.primerApellido||"", segundoApellido:s.segundoApellido||"",
@@ -6887,7 +7243,10 @@ function RegistroCfg({regSol, onSvRegSol, vendors, onSaveVendors, puedeAprobar})
       tarifaLimpieza:0, active:true, isAdmin:false
     };
     if(s.perfil==="administrativo"){ nuevo.planilla=true; nuevo.bonifDecreto=250; nuevo.planillaDesde=todayStr().slice(0,8)+"01"; }
-    onSaveVendors((vendors||[]).concat([nuevo]));
+    setNoGuardo(""); setCreando(true);
+    var bien=false; try{ bien=await onSaveVendors(base.concat([nuevo])); }catch(_){}
+    setCreando(false);
+    if(bien===false){ setNoGuardo((VENDORS_NO||"El usuario no se guardó.")+" La solicitud sigue abierta."); return; }
     onSvRegSol&&onSvRegSol((regSol||[]).map(function(x){ return x.id===s.id?Object.assign({},x,{estado:"creada",vendorId:nuevo.id,resueltaEn:todayStr()}):x; }));
     setAbierta(null); setPass("");
   }
@@ -6966,9 +7325,10 @@ function RegistroCfg({regSol, onSvRegSol, vendors, onSaveVendors, puedeAprobar})
                           <input autoFocus value={pass} onChange={function(e){setPass(e.target.value);}} placeholder="Mínimo 4 caracteres — se la compartes tú"
                             style={{width:"100%",boxSizing:"border-box",border:"1.5px solid "+C.gray,borderRadius:10,padding:"11px 13px",fontSize:13,fontFamily:"Montserrat,sans-serif",outline:"none",minHeight:46}}/>
                         </div>
+                        {noGuardo&&<div role="alert" style={{padding:"10px 13px",borderRadius:9,fontSize:12.5,fontWeight:600,background:"#F7E7E4",color:C.red,lineHeight:1.5,marginBottom:9}}>{noGuardo}</div>}
                         <div style={{display:"flex",gap:9,flexWrap:"wrap"}}>
-                          <button onClick={function(){crearUsuario(s);}} disabled={String(pass||"").trim().length<4} style={{flex:1,minWidth:150,padding:"12px",minHeight:46,borderRadius:"var(--sa-pill)",border:"none",background:String(pass||"").trim().length<4?C.gray:C.black,color:"#fff",fontSize:12.5,fontWeight:600,cursor:String(pass||"").trim().length<4?"default":"pointer"}}>Crear usuario</button>
-                          <button onClick={function(){setAbierta(null);setPass("");}} style={{padding:"12px 18px",minHeight:46,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:12.5,fontWeight:600,cursor:"pointer"}}>Cancelar</button>
+                          <button onClick={function(){crearUsuario(s);}} disabled={creando||String(pass||"").trim().length<4} style={{flex:1,minWidth:150,padding:"12px",minHeight:46,borderRadius:"var(--sa-pill)",border:"none",background:String(pass||"").trim().length<4?C.gray:C.black,color:"#fff",fontSize:12.5,fontWeight:600,cursor:String(pass||"").trim().length<4?"default":"pointer"}}>Crear usuario</button>
+                          <button onClick={function(){setAbierta(null);setPass("");setNoGuardo("");}} style={{padding:"12px 18px",minHeight:46,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:12.5,fontWeight:600,cursor:"pointer"}}>Cancelar</button>
                         </div>
                       </div>
                     ) : (
@@ -7018,15 +7378,46 @@ function VendorsCfg({vendors, extCats, onSave, onSaveExtCats, props:cfgProps, re
   const [editFld,  setEFld]     = useState(null);
   const [editVal,  setEVal]     = useState("");
 
-  function startEdit(id,fld,cur){setEditId(id);setEFld(fld);setEVal(fld==="password"?"":cur||"");}
-  function cancelEdit(){setEditId(null);setEFld(null);setEVal("");}
-  function confirmEdit(){
+  const [edErr,    setEdErr]    = useState("");
+  const [edVa,     setEdVa]     = useState(false);
+  const [alta,     setAlta]     = useState({id:"",va:false,err:""});
+  const listaV = useRef(vendors); listaV.current=vendors;   /* la lista de ahora, no la de antes de esperar al login */
+  const login = useRef({aceptado:"",duda:null});   /* cómo va el cambio de correo en el login (epiCambiarCorreo) */
+
+  function startEdit(id,fld,cur){if(edVa)return;login.current={aceptado:"",duda:null};setEdErr("");setEditId(id);setEFld(fld);setEVal(fld==="password"?"":cur||"");}
+  function cancelEdit(){if(edVa)return;cierraEdit();}
+  function cierraEdit(){setEdErr("");setEditId(null);setEFld(null);setEVal("");}
+  /* El correo pasa por el login, igual que en «Datos de contacto». Quien no tiene cuenta ahí solo cambia en la lista. */
+  async function confirmaCorreo(){
+    var id=editId, ne=editVal.trim(), v=vendors.find(function(x){return x.id===id;}), c=login.current;
+    if(edVa||!v) return;
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ne)){ setEdErr("Escribe un correo válido."); return; }
+    if(vendors.some(function(x){return x.id!==id&&epiCorreoIgual(x.email,ne);})){ setEdErr("Ese correo ya está en uso por otro usuario."); return; }
+    c.equipo=true; c.mia=epiFichaMia(id);
+    setEdErr(""); setEdVa(true);
+    try{
+      if(v.email&&(c.duda||!epiCorreoIgual(ne,c.aceptado||v.email))){
+        var mal=await epiCambiarCorreo(v.email, ne, c);
+        if(mal){ setEdErr(mal); return; }
+      }
+      var bien=await onSave(listaV.current.map(function(x){ return x.id===id?epiConCorreo(x,ne):x; }));
+      if(bien===false){ setEdErr("Faltó guardarlo en la lista del equipo. Toca OK otra vez."); return; }
+      cierraEdit();
+    }catch(x){ setEdErr(EPI_FALLO_CORREO); }
+    finally{ setEdVa(false); }
+  }
+  async function confirmEdit(){
+    if(edVa) return;
+    if(editFld==="email"&&editVal){ confirmaCorreo(); return; }
     if(editVal!==null&&editVal!==""){
       var val=NOM_NUMF[editFld]?(parseFloat(editVal)||0):editVal;
       var updated=vendors.map(function(v){if(v.id===editId){var u=Object.assign({},v);u[editFld]=val;u.name=vendorDisplay(u);return u;}return v;});
-      onSave(updated);
+      setEdErr(""); setEdVa(true);
+      var bien=false; try{ bien=await onSave(updated); }catch(_){}
+      setEdVa(false);
+      if(bien===false){ setEdErr(VENDORS_NO||"No se guardó. Intenta de nuevo."); return; }
     }
-    cancelEdit();
+    cierraEdit();
   }
 
   function addExtCat(){
@@ -7037,10 +7428,14 @@ function VendorsCfg({vendors, extCats, onSave, onSaveExtCats, props:cfgProps, re
     setNewExtCat("");
   }
 
-  function addVendor(){
-    if(!newV.primerNombre||!newV.primerApellido||!newV.email||!newV.password)return;
+  async function addVendor(){
+    if(alta.va||!newV.primerNombre||!newV.primerApellido||!newV.email||!newV.password)return;
     var name=[newV.primerNombre,newV.primerApellido].filter(Boolean).join(" ");
-    onSave(vendors.concat([Object.assign({},newV,{id:"v"+Date.now(),name:name,active:true,isAdmin:false,tarifaLimpieza:parseFloat(newV.tarifaLimpieza)||0})]));
+    var id=alta.id||"v"+Date.now(), bien=false;   /* si faltó guardarlo, al repetir no se crea otro */
+    setAlta({id:id,va:true,err:""});
+    try{ bien=await onSave(vendors.filter(function(x){return x.id!==id;}).concat([Object.assign({},newV,{id:id,name:name,active:true,isAdmin:false,tarifaLimpieza:parseFloat(newV.tarifaLimpieza)||0})])); }catch(_){}
+    if(bien===false){ setAlta({id:id,va:false,err:VENDORS_NO||"El usuario no se guardó. Intenta de nuevo."}); return; }
+    setAlta({id:"",va:false,err:""});
     setNewV(blankNew);
   }
 
@@ -7070,10 +7465,11 @@ function VendorsCfg({vendors, extCats, onSave, onSaveExtCats, props:cfgProps, re
             <div style={{display:"flex",alignItems:"center",gap:8}}>
               <span style={{fontSize:9.5,fontWeight:700,color:C.earth,letterSpacing:".1em",textTransform:"uppercase",minWidth:72}}>{label}</span>
               {isMe?(
-                <div style={{display:"flex",gap:6,alignItems:"center",flex:1}}>
-                  <input value={editVal} onChange={function(e){setEVal(e.target.value);}} type={type||"text"} style={{flex:1,maxWidth:200,border:"1.5px solid "+C.earth,borderRadius:6,padding:"4px 9px",fontSize:12,fontFamily:"Montserrat,sans-serif",outline:"none"}}/>
-                  <button onClick={confirmEdit} style={{fontSize:11,fontWeight:700,color:C.green,background:"#E8F2ED",border:"none",borderRadius:6,padding:"4px 9px",cursor:"pointer"}}>OK</button>
-                  <button onClick={cancelEdit}  style={{fontSize:11,color:C.earth,background:"none",border:"none",cursor:"pointer"}}>✕</button>
+                <div style={{display:"flex",gap:6,alignItems:"center",flex:1,flexWrap:"wrap"}}>
+                  <input value={editVal} disabled={edVa} onChange={function(e){setEVal(e.target.value);setEdErr("");}} type={type||"text"} style={{flex:1,minWidth:120,maxWidth:200,border:"1.5px solid "+C.earth,borderRadius:6,padding:"4px 9px",fontSize:12,fontFamily:"Montserrat,sans-serif",outline:"none"}}/>
+                  <button onClick={confirmEdit} disabled={edVa} style={{fontSize:11,fontWeight:700,color:C.green,background:"#E8F2ED",border:"none",borderRadius:6,padding:"4px 9px",cursor:"pointer"}}>{edVa?"Guardando…":"OK"}</button>
+                  <button onClick={cancelEdit} disabled={edVa} style={{fontSize:11,color:C.earth,background:"none",border:"none",cursor:"pointer"}}>✕</button>
+                  {(edErr||(field==="email"&&epiAvisoCorreo(v.email,editVal)))&&<div role="status" style={{flexBasis:"100%",fontSize:11.5,color:edErr?C.red:C.earth,lineHeight:1.5}}>{edErr||epiAvisoCorreo(v.email,editVal)}</div>}
                 </div>
               ):(
                 <div style={{display:"flex",gap:8,alignItems:"center",flex:1}}>
@@ -7165,7 +7561,7 @@ function VendorsCfg({vendors, extCats, onSave, onSaveExtCats, props:cfgProps, re
                     {v.isSupervisor?"Supervisión activa":"Sin supervisión"}
                   </button>
                   {v.isSupervisor&&<span style={{fontSize:10.5,color:C.taupe}}>Revisa limpiezas del equipo y clasifica daños</span>}
-                  {v.isAdmin&&(isAdminPrincipalVendor(v,vendors)
+                  {v.isAdmin&&(isAdminPrincipalVendor(v)
                     ? <span style={{fontSize:9,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",padding:"3px 9px",borderRadius:"var(--sa-pill)",background:C.black,color:"#fff"}}>Admin principal</span>
                     : <span style={{fontSize:9,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",padding:"3px 9px",borderRadius:"var(--sa-pill)",background:C.surfaceWarm,color:C.earth,border:"1px solid "+C.gray}}>Admin secundario</span>)}
                 </div>
@@ -7344,7 +7740,8 @@ function VendorsCfg({vendors, extCats, onSave, onSaveExtCats, props:cfgProps, re
             <F label="WhatsApp"><input placeholder="+502 9999 9999" value={newV.phone} onChange={function(e){setNewV(function(p){return Object.assign({},p,{phone:e.target.value});})}}/></F>
             <F label="Tarifa limpieza (Q)"><input type="number" placeholder="75" value={newV.tarifaLimpieza} onChange={function(e){setNewV(function(p){return Object.assign({},p,{tarifaLimpieza:e.target.value});})}}/></F>
           </div>
-          <button onClick={addVendor} style={{width:"100%",padding:"13px",borderRadius:8,border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:600,letterSpacing:".08em",textTransform:"uppercase",cursor:"pointer"}}>+ Agregar proveedor</button>
+          {alta.err&&<div role="alert" style={{padding:"10px 13px",borderRadius:9,fontSize:12.5,fontWeight:600,background:"#F7E7E4",color:C.red,lineHeight:1.5}}>{alta.err}</div>}
+          <button onClick={addVendor} disabled={alta.va} style={{width:"100%",padding:"13px",borderRadius:8,border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:600,letterSpacing:".08em",textTransform:"uppercase",cursor:"pointer"}}>+ Agregar proveedor</button>
         </div>
       </div>
     </div>
@@ -8178,6 +8575,30 @@ function CompanyCfg({company,onSave}) {
 }
 
 /* El PIN lo comprueba y lo guarda el servidor (cambiarPinEpi): el navegador ya no lo recibe. */
+/* Con qué papel ve el servidor a quien entró, preguntado al login en ese momento. */
+function MiPapelCfg() {
+  const [est,setEst] = useState(null);
+  function ver(){
+    setEst({va:true});
+    apiCall("miPapel",{},{tries:1,timeout:30000}).then(function(d){
+      var si={ok:true,t:"El servidor te ve como administrador principal"+(d&&d.por==="ficha"?" (por tu ficha).":" (por Control de usuarios).")};
+      setEst(d&&d.principal ? Object.assign({},si,{cuentas:{va:true}})
+        : {ok:false,t:"El servidor no te ve como administrador principal. Se cambia en el Hub, Control de usuarios, app Epi."});
+      /* Cuántas personas ya entran con su cuenta (accesos.js): solo números. Sin un número claro se dice, nunca se toma por cero. */
+      if(d&&d.principal) apiCall("cuentaAccesos",{},{tries:1,timeout:30000}).then(function(c){
+        setEst(Object.assign({},si,{cuentas:c&&!c.error&&typeof c.faltan==="number"&&c.activos>0?c:{error:"No se pudo contar cuántas personas entran con su cuenta. Intenta de nuevo."}}));
+      }).catch(function(){ setEst(Object.assign({},si,{cuentas:{error:"No se pudo contar cuántas personas entran con su cuenta. Intenta de nuevo."}})); });
+    }).catch(function(e){ var m=/^Error: ([\s\S]+)/.exec(String(e&&e.message||"")); setEst({ok:false,t:m?m[1].replace(" No se guardó nada.","").replace(" y no se guardó nada",""):"No se pudo conectar. Intenta de nuevo."}); });
+  }
+  return (
+    <Card title="Tu papel en Epi">
+      <div style={{fontSize:12.5,color:C.earth,lineHeight:1.65,marginBottom:14}}>El servidor decide qué puede guardar cada quien. Aquí ves cómo te ve a ti.</div>
+      {est&&est.t&&<div role="status" style={{padding:"10px 13px",borderRadius:9,fontSize:13,fontWeight:600,marginBottom:12,background:est.ok?"#E8F2ED":"#F7E7E4",color:est.ok?C.green:C.red,lineHeight:1.5}}>{est.t}</div>}
+      {est&&est.cuentas&&<div role="status" style={{padding:"10px 13px",borderRadius:9,fontSize:13,marginBottom:12,background:est.cuentas.faltan===0?"#E8F2ED":"#FEF0EC",color:C.black,lineHeight:1.6}}>{est.cuentas.va?"Contando cuántas personas entran con su cuenta…":est.cuentas.error?est.cuentas.error:est.cuentas.faltan===0?"Las "+est.cuentas.activos+" personas activas ya pueden entrar con su cuenta.":<><b>{est.cuentas.faltan} de {est.cuentas.activos} personas activas todavía no entran con su cuenta.</b><br/>Sin cuenta: {est.cuentas.sinCuenta} · Sin permiso de Epi: {est.cuentas.sinPermiso} · Suspendidas: {est.cuentas.suspendidos} · Solo con la contraseña anterior: {est.cuentas.sinClaveNueva}</>}</div>}
+      <BigBtn onClick={ver} dis={!!(est&&est.va)}>{est&&est.va?"Preguntando…":"Comprobar mi papel"}</BigBtn>
+    </Card>
+  );
+}
 function SecurityCfg({adminPin,onSave}) {
   const [cur,  setCur]  = useState("");
   const [np,   setNp]   = useState("");
@@ -8432,7 +8853,7 @@ function DetailModal(p) {
     <Overlay>
       <div style={{background:"#fff",borderRadius:16,padding:"28px 24px",width:"100%",maxWidth:420,display:"flex",flexDirection:"column",gap:14}}>
         <div className="sa-esq" aria-label="Cargando el detalle del reporte"><i className="t"/><i className="corta"/><i className="c"/><i className="g"/></div>
-        <button onClick={p.onClose} style={{alignSelf:"flex-start",padding:"9px 16px",minHeight:40,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12,fontWeight:700,cursor:"pointer"}}>Cerrar</button>
+        <button onClick={p.onClose} style={{alignSelf:"flex-start",padding:"9px 16px",minHeight:44,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12,fontWeight:700,cursor:"pointer"}}>Cerrar</button>
       </div>
     </Overlay>
   );
@@ -8648,7 +9069,7 @@ function DetailModalView({rep,vendors,props,onClose,onMarkPaid,onDelete,onSave,o
                   <div style={{fontSize:10,color:C.earth,fontWeight:700,letterSpacing:".14em",textTransform:"uppercase",marginBottom:10}}>Factura adjunta</div>
                   {rep.factura.type&&rep.factura.type.startsWith("image/")
                     ? <img src={rep.factura.data} alt="factura" style={{width:"100%",maxHeight:280,objectFit:"contain",borderRadius:10,border:"1px solid "+C.gray}}/>
-                    : <a href={rep.factura.data} download={rep.factura.name} style={{display:"inline-flex",alignItems:"center",gap:8,padding:"11px 16px",borderRadius:10,background:C.beige,border:"1px solid "+C.gray,color:C.black,fontSize:13,fontWeight:600,textDecoration:"none"}}>📄 {rep.factura.name}</a>}
+                    : <a href={epiEnlace(rep.factura.data)} download={rep.factura.name||"factura"} style={{display:"inline-flex",alignItems:"center",gap:8,padding:"11px 16px",borderRadius:10,background:C.beige,border:"1px solid "+C.gray,color:C.black,fontSize:13,fontWeight:600,textDecoration:"none"}}>📄 {rep.factura.name}</a>}
                 </div>
               ) : <div style={{fontSize:12,color:C.gray,padding:"10px 14px",borderRadius:9,border:"1px dashed "+C.gray,textAlign:"center"}}>Sin factura adjunta</div>}
               {isCleaning(rep.categoria)&&onQA&&<QASection rep={rep} onQA={onQA}/>}
@@ -8666,7 +9087,7 @@ function DetailModalView({rep,vendors,props,onClose,onMarkPaid,onDelete,onSave,o
                   <div style={{fontSize:10,color:C.earth,fontWeight:700,letterSpacing:".14em",textTransform:"uppercase",marginBottom:10}}>Estado de pago</div>
                   <div style={{display:"flex",gap:10,alignItems:"center",marginBottom:12}}>
                     <div style={{flex:1,padding:"11px 14px",borderRadius:10,background:rep.paid?"#E8F2ED":"#F8ECE9",fontSize:14,fontWeight:700,color:rep.paid?C.green:C.attentionText}}>{rep.paid?"✓ Pagado":"● Pendiente"}</div>
-                    <button onClick={function(){onMarkPaid(!rep.paid);}} style={{padding:"11px 16px",borderRadius:10,border:"1.5px solid "+C.gray,background:"#fff",fontSize:12.5,fontWeight:600,cursor:"pointer",color:C.black,whiteSpace:"nowrap"}}>{rep.paid?"Marcar pendiente":"Marcar pagado ✓"}</button>
+                    <button disabled={!!PAGANDO[String(rep.id)]} onClick={function(){onMarkPaid(!rep.paid);}} style={{padding:"11px 16px",borderRadius:10,border:"1.5px solid "+C.gray,background:"#fff",fontSize:12.5,fontWeight:600,cursor:"pointer",color:C.black,whiteSpace:"nowrap"}}>{PAGANDO[String(rep.id)]?"Guardando…":rep.paid?"Marcar pendiente":"Marcar pagado ✓"}</button>
                   </div>
                   <div style={{marginBottom:12}}>
                     <div style={{fontSize:10,color:C.earth,fontWeight:700,letterSpacing:".14em",textTransform:"uppercase",marginBottom:8}}>¿Quién paga este trabajo?</div>
@@ -8703,30 +9124,115 @@ function bounceCountFor(email){
   var n=0; for(var i=0;i<mine.length;i++){ if(mine[i].ok) break; n++; }
   return n;
 }
+/* El correo es del login unificado: se cambia allá primero (30 s de espera), y solo si la lista del equipo ya cargó y se puede
+   guardar después. Devuelve "" si quedó, o el motivo para la persona. `c.aceptado` es el último correo que el login aceptó y
+   `c.duda` el que se pidió sin saber cómo terminó: antes de repetir o de decir que no, se le pregunta al login de quién es. */
+function epiEsperar(p, ms){
+  return Promise.race([p, new Promise(function(s){ setTimeout(function(){ s({tarde:true}); },ms); })]).catch(function(){ return {tarde:true}; });
+}
+function epiCorreoIgual(a,b){ return String(a||"").trim().toLowerCase()===String(b||"").trim().toLowerCase(); }
+/* true: ese correo ya es de esa persona (user_id) · false: no lo es · null: el login no contestó */
+async function epiCorreoEsDe(correo, id){
+  if(!id) return null;
+  var r=await epiEsperar(window.SAAuth.profile(correo),15000), p=r&&r.ok&&r.profile;
+  if(p) return String(p.user_id||"")===id&&epiCorreoIgual(p.email,correo);
+  return r&&(r.error==="no_user"||r.error==="forbidden")?false:null;   /* el propio siempre contesta */
+}
+/* Antes de guardar: solo si cambia el correo con el que entró y puede cambiarlo (un administrador principal). */
+function epiAvisoCorreo(actual, nuevo){
+  var p=null; try{ p=window.SASesion&&window.SASesion.perfilRapido(); }catch(_){}
+  var a=(p&&p.apps)||{};
+  if(!p||!epiCorreoIgual(p.email,actual)||!String(nuevo||"").trim()||epiCorreoIgual(nuevo,actual)||!Object.keys(a).some(function(k){ return a[k]==="admin_principal"; })) return "";
+  return "Con el correo nuevo tendrás que activar Face ID otra vez. Si la conexión se corta al guardar, quizá también debas volver a entrar.";
+}
+async function epiIdDe(correo){
+  var p=null; try{ p=window.SASesion&&window.SASesion.perfilRapido(); }catch(_){}
+  if(!p||!epiCorreoIgual(p.email,correo)){ var r=await epiEsperar(window.SAAuth.profile(correo),15000); p=r&&r.ok&&r.profile; }
+  return String(p&&p.user_id||"");
+}
+/* ¿La ficha abierta es la de quien entró? En «Ver como» es la de otra persona. */
+function epiFichaMia(id){
+  try{ var s=JSON.parse(localStorage.getItem("sam_sess")||"null"); return !!(s&&s.vendor&&id!=null&&s.vendor.id===id); }catch(_){ return false; }
+}
+function epiCorreoSesion(){
+  try{ var p=window.SASesion&&window.SASesion.perfilRapido(); return String(p&&p.email||""); }catch(_){ return ""; }
+}
+/* La ficha con su correo nuevo. El anterior se conserva para no perder el historial de reportes. */
+function epiConCorreo(v, ne){
+  var prev=(v.prevEmails||[]).slice();
+  if(v.email&&!epiCorreoIgual(v.email,ne)&&prev.indexOf(v.email)<0) prev.push(v.email);
+  return Object.assign({},v,{email:ne,prevEmails:prev});
+}
+/* c: aceptado, duda (cómo va en el login) · mia: la ficha es la de quien entró · equipo: la edita un administrador en Usuarios */
+async function epiCambiarCorreo(enLista, nuevo, c){
+  if(!VENDORS_SAFE) return EPI_SIN_LISTA;
+  if(!window.SAAuth) return EPI_SIN_LOGIN;
+  var actual=c.aceptado||enLista, d=c.duda;
+  function quedo(correo){ c.aceptado=correo.toLowerCase(); c.duda=null; return ""; }
+  /* El login ya lo había aceptado, faltó la lista y se recargó: la sesión ya trae el correo nuevo. Solo falta la lista. */
+  if(!d&&c.mia&&!epiCorreoIgual(nuevo,actual)&&epiCorreoIgual(epiCorreoSesion(),nuevo)){
+    var otro=await epiEsperar(window.SAAuth.profile(actual),15000);
+    if(!(otro&&otro.ok&&otro.profile)) return quedo(nuevo);   /* el de antes ya no es de nadie */
+  }
+  var id=d&&d.id||await epiIdDe(actual);
+  if(d){
+    var ya=await epiCorreoEsDe(d.correo,id);
+    if(ya===null) return EPI_DUDA_CORREO;
+    if(ya){ quedo(d.correo); actual=d.correo; }
+  }
+  if(epiCorreoIgual(nuevo,actual)) return !c.duda||await epiCorreoEsDe(actual,id)?quedo(actual):EPI_DUDA_CORREO;
+  var r=await epiEsperar(window.SAAuth.setEmail(actual, nuevo),30000), e=r&&r.error;
+  if(r&&r.ok) return quedo(nuevo);
+  if(e==="bad_email") return "Escribe un correo válido.";
+  if(e==="no_user"&&c.equipo&&!d&&!id) return quedo(nuevo);   /* no tiene cuenta en el login con ese correo: solo está en la lista */
+  if(e==="session"||e==="token") return "Tu sesión terminó. Vuelve a entrar a Epi y revisa tu correo.";
+  var claro=["forbidden","email_taken","no_user"].indexOf(e)>=0, es=await epiCorreoEsDe(nuevo,id);
+  if(es) return quedo(nuevo);
+  if(!claro) c.duda={correo:nuevo,id:id};
+  if(e==="email_taken"&&es===false) return "Ese correo ya está en uso por otro usuario.";
+  if(c.duda||(es===null&&(id||e!=="no_user"))) return EPI_DUDA_CORREO;
+  if(e==="forbidden") return "El correo de acceso lo cambia un administrador. Pídeselo. No se guardó nada.";
+  if(e==="email_taken") return "Ese correo ya está en uso por otro usuario.";
+  return "No se pudo cambiar el correo. Vuelve a entrar a Epi e intenta de nuevo.";
+}
+var EPI_DUDA_CORREO="No sabemos si el correo ya cambió. Espera un momento y toca Guardar otra vez; si sigue igual, vuelve a abrir Epi.";
+var EPI_SIN_LOGIN="No se pudo abrir el servicio de acceso. Recarga Epi e intenta de nuevo. No se guardó nada.";
+var EPI_FALLO_CORREO="Algo falló al guardar. Recarga Epi y revisa tu correo antes de intentar otra vez.";
+var EPI_SIN_LISTA="La lista del equipo todavía no carga. Espera un momento e intenta de nuevo. No se guardó nada.";
+var EPI_FALTA_LISTA="Tu correo de acceso ya cambió, pero faltó guardarlo en la lista del equipo. Toca Guardar otra vez.";
 function BounceGate({vendor, allVendors, onSvV}){
   const [mode,setMode] = useState("ask");   /* ask | edit | done */
   const [nuevo,setNuevo] = useState("");
   const [err,setErr] = useState("");
   const [ack,setAck] = useState(false);
+  const [enviando,setEnviando] = useState(false);
+  const lista = useRef(allVendors); lista.current=allVendors;   /* la lista de ahora, no la de antes de esperar al login */
+  const login = useRef({aceptado:"",duda:null});   /* cómo va el cambio de correo en el login (epiCambiarCorreo) */
   var em=String(vendor&&vendor.email||"").toLowerCase().trim();
   var fallos=bounceCountFor(em);
   var ackKey="epi_bounce_ack_"+em+"_"+fallos;
   useEffect(function(){ try{ if(localStorage.getItem(ackKey)==="1") setAck(true); }catch(_){} },[ackKey]);
-  if(fallos<2 || ack) return null;
+  if(ack || (fallos<2 && mode==="ask")) return null;   /* al cambiar el correo la cuenta vuelve a cero: el aviso sigue hasta terminar */
   function confirmar(){ try{ localStorage.setItem(ackKey,"1"); }catch(_){} setAck(true); }
-  function guardar(){
+  async function guardar(){
+    if(enviando) return;
     var ne=nuevo.trim(); setErr("");
     if(!ne||ne.indexOf("@")<1){ setErr("Escribe un correo válido."); return; }
     var conflict=(allVendors||[]).find(function(v){return v.id!==vendor.id&&String(v.email||"").toLowerCase()===ne.toLowerCase();});
     if(conflict){ setErr("Ese correo ya está en uso por otro usuario."); return; }
-    onSvV&&onSvV((allVendors||[]).map(function(v){
-      if(v.id!==vendor.id) return v;
-      var prev=(v.prevEmails||[]).slice();
-      if(v.email&&String(v.email).toLowerCase()!==ne.toLowerCase()&&prev.indexOf(v.email)<0) prev.push(v.email);
-      return Object.assign({},v,{email:ne,prevEmails:prev});
-    }));
+    if(!VENDORS_SAFE){ setErr(EPI_SIN_LISTA); return; }
+    var c=login.current; c.mia=epiFichaMia(vendor.id);
+    setEnviando(true);
+    try{
+      if(c.duda||!epiCorreoIgual(ne,c.aceptado||em)){
+        var mal=await epiCambiarCorreo(em, ne, c);
+        if(mal){ if(mal!==EPI_DUDA_CORREO&&mal!==EPI_SIN_LOGIN) setNuevo(""); setErr(mal); return; }
+      }
+      var bien=await onSvV((lista.current||[]).map(function(v){ return v.id===vendor.id?epiConCorreo(v,ne):v; }));
+      if(bien===false){ setErr(c.aceptado&&c.aceptado!==em?EPI_FALTA_LISTA:"No se guardó. Intenta de nuevo en un momento."); return; }
+    }catch(x){ setErr(EPI_FALLO_CORREO); return; }
+    finally{ setEnviando(false); }
     vendor.email=ne;
-    try{ if(window.SAAuth) window.SAAuth.setEmail(em, ne); }catch(_){}
     try{ localStorage.setItem("epi_bounce_ack_"+ne.toLowerCase()+"_"+fallos,"1"); }catch(_){}
     setMode("done");
   }
@@ -8749,10 +9255,11 @@ function BounceGate({vendor, allVendors, onSvV}){
               <div style={{fontSize:13,color:C.earth,marginTop:10,lineHeight:1.7,textWrap:"pretty"}}>Escribe el correo correcto donde quieres recibir los avisos.</div>
               <input value={nuevo} onChange={function(e){setNuevo(e.target.value);setErr("");}} placeholder="tucorreo@ejemplo.com" inputMode="email" autoFocus
                 style={{width:"100%",boxSizing:"border-box",marginTop:14,border:"1.5px solid "+(err?C.red:C.gray),borderRadius:12,padding:"12px 14px",fontSize:14,fontFamily:"Montserrat,sans-serif",outline:"none",minHeight:48}}/>
+              {epiAvisoCorreo(login.current.aceptado||em,nuevo)&&<div role="status" style={{fontSize:12,color:C.earth,marginTop:7,lineHeight:1.6}}>{epiAvisoCorreo(login.current.aceptado||em,nuevo)}</div>}
               {err&&<div style={{fontSize:12,color:C.red,marginTop:7,fontWeight:600}}>{err}</div>}
               <div style={{display:"flex",gap:9,flexWrap:"wrap",marginTop:16}}>
-                <button onClick={guardar} style={{flex:1,minWidth:150,padding:"13px",minHeight:48,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Guardar correo</button>
-                <button onClick={function(){setMode("ask");}} style={{padding:"13px 18px",minHeight:48,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:C.surface,color:C.earth,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Atrás</button>
+                <button onClick={guardar} disabled={enviando} style={{flex:1,minWidth:150,padding:"13px",minHeight:48,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"Montserrat,sans-serif",opacity:enviando?.5:1}}>{enviando?"Guardando…":"Guardar correo"}</button>
+                <button onClick={function(){setMode("ask");}} disabled={enviando} style={{padding:"13px 18px",minHeight:48,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:C.surface,color:C.earth,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif",opacity:enviando?.5:1}}>Atrás</button>
               </div>
             </>
           : <>
@@ -8819,6 +9326,49 @@ function VinAnillo({hechas,total,size}){
     </svg>
   );
 }
+/* ─── Saludo de Navidad (Juan, 24-dic-2026): sale arriba del inicio el 24 y el 25 de diciembre, hora de Guatemala, y se
+   quita solo. Es un aviso dentro de Epi: no manda correos ni mensajes. */
+function esNavidadGT(hoy){ return /-12-2[45]$/.test(String(hoy||"")); }
+var NAV_RAMA=(function(){
+  var hojas=[], y=function(x){ var u=((x%240)/240)*2-1; return 30-22*u*u; };
+  for(var x=-4;x<=964;x+=5){
+    var b=y(x), i=Math.round(x/5);
+    [-1,1].forEach(function(l){ var a=((i*37)%17)-8, g=13+((i*53)%8); hojas.push("M"+x+" "+b.toFixed(1)+"l"+(a+6)+" "+(l*g)); });
+  }
+  return {claras:hojas.filter(function(_,i){return i%3===0;}).join(""), oscuras:hojas.filter(function(_,i){return i%3!==0;}).join("")};
+})();
+function SaludoNavidad({nombre}){
+  const [hoy,setHoy]=useState(SCHED.hoyGT());
+  useEffect(function(){
+    function ver(){ setHoy(SCHED.hoyGT()); }
+    var t=setInterval(ver,60000); document.addEventListener("visibilitychange",ver);
+    return function(){ clearInterval(t); document.removeEventListener("visibilitychange",ver); };
+  },[]);
+  if(!esNavidadGT(hoy)) return null;
+  var quien=String(nombre||"").trim();
+  return (
+    <section className="nav-c" aria-label={epiT("Saludo de Navidad","Christmas greeting")}>
+      <svg className="nav-rama" viewBox="0 0 960 120" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+        <path d={NAV_RAMA.oscuras} stroke="#5B8A70" strokeWidth="2.4" strokeLinecap="round" fill="none"/>
+        <path d={NAV_RAMA.claras} stroke="#A9C6B2" strokeWidth="1.8" strokeLinecap="round" fill="none"/>
+        {[[372,34,11,"#E9826A"],[438,64,14,"#F3E3D3"],[480,40,10,"#E9826A"],[534,58,12,"#D9B27C"],[588,30,11,"#F3E3D3"],[318,54,12,"#D9B27C"],[642,52,12,"#E9826A"],[264,34,10,"#F3E3D3"],[696,40,10,"#D9B27C"],[120,52,13,"#E9826A"],[840,56,13,"#F3E3D3"]].map(function(b,i){
+          var u=((b[0]%240)/240)*2-1, y0=30-22*u*u;
+          return <g key={i} className="nav-bola" style={{transformOrigin:b[0]+"px "+y0+"px",animationDelay:(-i*0.7)+"s"}}>
+            <path d={"M"+b[0]+" "+y0+"V"+(y0+b[1]-b[2])} stroke="rgba(250,250,250,.45)" strokeWidth="1"/>
+            <circle cx={b[0]} cy={y0+b[1]} r={b[2]} fill={b[3]}/>
+            <circle cx={b[0]-b[2]*0.32} cy={y0+b[1]-b[2]*0.35} r={b[2]*0.22} fill="rgba(255,255,255,.55)"/>
+          </g>;
+        })}
+      </svg>
+      {[8,19,31,44,57,69,81,92].map(function(x,i){ return <i key={x} className="nav-copo" aria-hidden="true" style={{left:x+"%",width:3+i%3,height:3+i%3,animationDuration:(11+(i*5)%7)+"s",animationDelay:(-i*2.3)+"s"}}/>; })}
+      <div className="nav-txt">
+        <h2>{epiT("Feliz Navidad","Merry Christmas")}{quien?", "+quien:""}</h2>
+        <p>{epiT("Gracias por el cariño que pones en cada espacio. Te deseamos lo mejor en estas fiestas: que Dios te bendiga y que las pases en familia.","Thank you for the care you put into every space. We wish you the very best this season: may God bless you, and may you spend it with your family.")}</p>
+        <span>{epiT("Con cariño, Spacio AM","With love, Spacio AM")}</span>
+      </div>
+    </section>
+  );
+}
 function VendorInicio({vendor, schedules, allSchedules, reps, pnd, allVendors, props, pendingCorrections, isInternal, onIr}){
   useEPIPrefs();
   var hoy=SCHED.hoyGT();
@@ -8854,6 +9404,7 @@ function VendorInicio({vendor, schedules, allSchedules, reps, pnd, allVendors, p
   }
   return (
     <div className="vin" style={{maxWidth:640,margin:"0 auto",padding:"22px 16px calc(120px + env(safe-area-inset-bottom))"}}>
+      <SaludoNavidad nombre={nombre}/>
       <div style={{padding:"0 4px 16px"}}>
         <div style={{fontSize:10.5,letterSpacing:".24em",textTransform:"uppercase",color:C.taupe}}>{fechaTxt}</div>
         <div style={{fontFamily:serif,fontSize:34,lineHeight:1.05,color:C.black,marginTop:6}}>{epiT("Hola","Hi")}, {nombre}.</div>
@@ -8935,21 +9486,37 @@ function VendorInicio({vendor, schedules, allSchedules, reps, pnd, allVendors, p
 }
 
 /* ═══ AVISOS PUSH Y OFERTAS DE MANTENIMIENTO (Epi como Oscar, paso 1; 23-dic-2026) ════════════════════════════
-   Spec: specs/2026-12-18-epi-oscar-paso1/spec.md. El técnico de mantenimiento instala Epi, activa los avisos y recibe
+   El técnico de mantenimiento instala Epi, activa los avisos y recibe
    cada trabajo como una oferta con reloj. Cómo se ve la oferta lo eligió Juan en el banco: C · Aviso compacto (una
    tarjeta baja, tipo notificación, con el reloj chico a la derecha; al tocarla se abre el detalle con las fotos).
-   El servidor es apps-script/mantoferta.js y apps-script/pushepi.js; todo queda apagado sin las llaves de OneSignal
-   de Epi y sin EPI_MANT_AUTO, así que antes de eso esta parte no dibuja nada. */
+   El servidor es apps-script/mantoferta.js y apps-script/pushepi.js: decide por la sesión quién ve y quién toma (aquí no se
+   manda de quién es la pantalla). Sin las llaves de OneSignal de Epi esta parte no dibuja nada, y sin EPI_MANT_AUTO no hay ofertas. */
+/* ¿Vale la pena preguntarle al servidor? La regla que manda es mantEsTecnico_ (mantoferta.js). */
 function epiEsMant(v){
   if(!v) return false;
   if(v.especialidad) return true;
   var cat=String(v.categoria||"").toLowerCase();
-  if(v.tipo==="externo") return cat.indexOf("fumig")<0;
-  return cat.indexOf("mantenimiento")>=0;
+  return cat.indexOf("mantenimiento")>=0||(v.tipo==="externo"&&!/fumig|limpieza|lavander/.test(cat));
 }
 function epiStandalone(){ try{ return (window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true; }catch(_){ return false; } }
 function epiIOS(){ return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1); }
-function epiAlias(id){ var s=String(id==null?"":id).replace(/[^A-Za-z0-9_-]/g,""); return s?"epi_"+s:""; }
+/* Una sola pregunta por entrada: { appId, alias, encendido }. Solo la hace quien entró con su cuenta y es de mantenimiento. */
+var EPI_AVISOS_CFG={ficha:"",p:null};
+function epiAvisosCfg(vendor){
+  var f=EPI_YO&&EPI_YO.ficha, nada={appId:"",alias:"",encendido:false};
+  if(!f||!vendor||String(vendor.id)!==f||!epiEsMant(vendor)) return Promise.resolve(nada);
+  if(EPI_AVISOS_CFG.p&&EPI_AVISOS_CFG.ficha===f) return EPI_AVISOS_CFG.p;
+  EPI_AVISOS_CFG={ficha:f, p:apiCall("pushConfig",{},{tries:2}).then(function(r){ return r&&r.ok?r:nada; }).catch(function(){ EPI_AVISOS_CFG={ficha:"",p:null}; return nada; })};
+  return EPI_AVISOS_CFG.p;
+}
+/* Epi como app instalable: el manifiesto entra solo cuando hay avisos que recibir; sin llaves la página queda como siempre. */
+function epiInstalable(){
+  if(document.querySelector('link[rel="manifest"]')) return;
+  var l=document.createElement("link"); l.rel="manifest"; l.href="manifest.json"; document.head.appendChild(l);
+  [["apple-mobile-web-app-capable","yes"],["mobile-web-app-capable","yes"],["apple-mobile-web-app-title","Epi"]].forEach(function(x){
+    var m=document.createElement("meta"); m.name=x[0]; m.content=x[1]; document.head.appendChild(m);
+  });
+}
 function epiPushEstado(appId){
   if(!appId) return "sin_config";
   if(epiIOS()&&!epiStandalone()) return "instalar";
@@ -8958,8 +9525,9 @@ function epiPushEstado(appId){
   if(Notification.permission==="granted") return "activo";
   return "soportado";
 }
+/* OneSignal, una sola vez por página. «epi:avisosEn» recuerda que este teléfono quedó a nombre de alguien. */
 var EPI_OS=null;
-function epiPushCargar(appId, vendorId){
+function epiPushSdk(appId){
   if(EPI_OS) return EPI_OS;
   EPI_OS=new Promise(function(ok,ko){
     window.OneSignalDeferred=window.OneSignalDeferred||[];
@@ -8967,26 +9535,44 @@ function epiPushCargar(appId, vendorId){
     s.onerror=function(e){ EPI_OS=null; ko(e); };
     document.head.appendChild(s);
     window.OneSignalDeferred.push(function(OS){
-      /* Un solo service worker: sw.js (caché sin red) importa el de OneSignal. */
-      OS.init({appId:appId, serviceWorkerPath:"sw.js", serviceWorkerParam:{scope:"./"}, notifyButton:{enable:false},
+      /* El de los avisos vive en su carpeta, con su propio alcance: sw.js (abrir sin señal) sigue igual. */
+      OS.init({appId:appId, serviceWorkerPath:"push/onesignal/OneSignalSDKWorker.js", serviceWorkerParam:{scope:"/push/onesignal/"}, notifyButton:{enable:false},
         notificationClickHandlerMatch:"origin", notificationClickHandlerAction:"navigate"})
-        .then(function(){ return OS.login(epiAlias(vendorId)).catch(function(){}); })
         .then(function(){ ok(OS); }, function(e){ EPI_OS=null; ko(e); });
     });
   });
   return EPI_OS;
 }
-function epiPushRegistrar(vendorId, estado){
-  var k="epi:avisos:"+vendorId;
-  try{ if(sessionStorage.getItem(k)===estado) return; sessionStorage.setItem(k,estado); }catch(_){}
-  apiCall("pushRegistrar",{vendorId:vendorId, estado:estado},{tries:1}).catch(function(){});
+function epiPushCargar(cfg){
+  var f=EPI_YO&&EPI_YO.ficha;
+  return epiPushSdk(cfg.appId).then(function(OS){
+    if(!f||!EPI_YO||EPI_YO.ficha!==f) throw new Error("salió");   /* cerró sesión mientras cargaba */
+    try{ localStorage.setItem("epi:avisosEn",cfg.appId); }catch(_){}
+    return OS.login(cfg.alias).then(function(){ return OS; });
+  });
 }
-/* Lo que el admin ve en Equipo y en el daño: ofertas vivas y quién tiene avisos (1 min en memoria). */
-var EPI_ADMIN_OF={t:0,p:null};
+/* Al cerrar sesión (y al abrir sin sesión, si la vez anterior no hubo señal): este teléfono deja de recibir los avisos de esa persona. */
+function epiPushSalir(){
+  var app=""; try{ app=localStorage.getItem("epi:avisosEn")||""; }catch(_){}
+  EPI_AVISOS_CFG={ficha:"",p:null}; EPI_ADMIN_OF={t:0,dura:0,p:null};
+  if(!app) return Promise.resolve();
+  return epiPushSdk(app).then(function(OS){ return OS.logout(); }).then(function(){ try{ if(!(EPI_YO&&EPI_YO.ficha)) localStorage.removeItem("epi:avisosEn"); }catch(_){} }).catch(function(){});   /* si ya entró otra persona, su marca se queda */
+}
+function epiPushRegistrar(estado){
+  var k="epi:avisos:"+((EPI_YO&&EPI_YO.ficha)||"");
+  try{ if(sessionStorage.getItem(k)===estado) return; sessionStorage.setItem(k,estado); }catch(_){}
+  apiCall("pushRegistrar",{estado:estado},{tries:1}).catch(function(){});
+}
+/* Lo que quien administra ve en Equipo y en el daño: trabajos vivos y avisos. En memoria 1 min; 10 si está apagado. */
+var EPI_ADMIN_OF={t:0,dura:0,p:null};
 function epiOfertasAdmin(forzar){
-  if(!forzar&&EPI_ADMIN_OF.p&&Date.now()-EPI_ADMIN_OF.t<60000) return EPI_ADMIN_OF.p;
-  EPI_ADMIN_OF.t=Date.now();
-  EPI_ADMIN_OF.p=apiCall("ofertasAdmin",{},{tries:2}).catch(function(){ EPI_ADMIN_OF.t=0; return {ofertas:[],avisos:{}}; });
+  if(!EPI_YO) return Promise.resolve({});
+  if(!forzar&&EPI_ADMIN_OF.p&&Date.now()-EPI_ADMIN_OF.t<EPI_ADMIN_OF.dura) return EPI_ADMIN_OF.p;
+  EPI_ADMIN_OF={t:Date.now(),dura:60000,p:apiCall("ofertasAdmin",{},{tries:2}).then(function(r){
+    if(!r||!r.ok){ EPI_ADMIN_OF.dura=600000; return {}; }
+    if(!r.llaves) EPI_ADMIN_OF.dura=600000;
+    return r;
+  }).catch(function(){ EPI_ADMIN_OF.t=0; return {}; })};
   return EPI_ADMIN_OF.p;
 }
 function epiReloj(ms){
@@ -8998,35 +9584,35 @@ function epiDiaCorto(f){ return schedDiaNombre(f).slice(0,3)+" "+fmtDate(f); }
 
 /* Pide instalar Epi y activar los avisos: una franja baja, una sola vez por estado; «Ahora no» la calla 3 días. */
 function EpiAvisosFranja({vendor}){
-  const [appId,setAppId]=useState("");
+  const [cfg,setCfg]=useState(null);
   const [est,setEst]=useState("");
   const [msg,setMsg]=useState("");
   const [oculta,setOculta]=useState(function(){ try{ return Number(localStorage.getItem("epi:avisosAhoraNo")||0)>Date.now(); }catch(_){ return false; } });
   useEffect(function(){
     var vivo=true;
-    apiCall("pushConfig",{},{tries:2}).then(function(r){
-      if(!vivo) return;
-      var id=(r&&r.appId)||""; setAppId(id);
-      var e=epiPushEstado(id); setEst(e);
-      if(id&&e!=="sin_config") epiPushRegistrar(vendor.id, e==="soportado"?"no":e);
-      if(e==="activo") epiPushCargar(id, vendor.id).catch(function(){});
-    }).catch(function(){});
+    epiAvisosCfg(vendor).then(function(r){
+      if(!vivo||!r.appId) return;
+      setCfg(r); epiInstalable();
+      var e=epiPushEstado(r.appId); setEst(e);
+      epiPushRegistrar(e==="soportado"?"no":e);
+      if(e==="activo") epiPushCargar(r).catch(function(){});
+    });
     return function(){ vivo=false; };
   },[vendor.id]);
   function activar(){
     /* En iPhone el permiso se pide en el mismo toque, antes de cualquier carga o llamada de red. */
     var pedido; try{ pedido=Notification.requestPermission(); }catch(_){ pedido=Promise.resolve(Notification.permission); }
     Promise.resolve(pedido).then(function(p){
-      if(p!=="granted"){ setEst(p==="denied"?"bloqueado":"soportado"); if(p==="denied") epiPushRegistrar(vendor.id,"bloqueado"); return; }
+      if(p!=="granted"){ setEst(p==="denied"?"bloqueado":"soportado"); if(p==="denied") epiPushRegistrar("bloqueado"); return; }
       setMsg("Activando…");
-      return epiPushCargar(appId, vendor.id).then(function(OS){
-        return Promise.resolve(OS.User.PushSubscription.optIn()).catch(function(){});
-      }).then(function(){ setEst("activo"); setMsg("Avisos activos"); epiPushRegistrar(vendor.id,"activo"); })
+      return epiPushCargar(cfg).then(function(OS){
+        return OS.User.PushSubscription.optIn();
+      }).then(function(){ setEst("activo"); setMsg("Avisos activos"); epiPushRegistrar("activo"); })
         .catch(function(){ setMsg("No se pudo activar. Prueba otra vez con buena señal."); });
     });
   }
   function ahoraNo(){ try{ localStorage.setItem("epi:avisosAhoraNo", String(Date.now()+3*86400000)); }catch(_){} setOculta(true); }
-  if(!appId||!est||oculta) return null;
+  if(!cfg||!est||oculta) return null;
   if(est==="activo"&&msg!=="Avisos activos") return null;
   var txt, sub, boton=null;
   if(est==="activo"){ txt="Avisos activos"; sub="Aquí te van a llegar los trabajos."; }
@@ -9056,23 +9642,27 @@ function EpiOfertas({vendor}){
   const [aviso,setAviso]=useState("");
   const [foto,setFoto]=useState("");
   const [ahora,setAhora]=useState(Date.now());
-  var esMant=epiEsMant(vendor);
+  const [hay,setHay]=useState(false);
   function cargar(){
-    if(!esMant) return;
-    apiCall("ofertasMias",{vendorId:vendor.id},{tries:2}).then(function(r){
+    apiCall("ofertasMias",{},{tries:2}).then(function(r){
       if(!r||!r.ok) return;
       setLista(r.ofertas||[]);
       if(r.ahora) setDesfase(r.ahora-Date.now());   // el reloj es el del servidor, no el del teléfono
     }).catch(function(){});
   }
   useEffect(function(){
-    if(!esMant) return;
+    var vivo=true;
+    epiAvisosCfg(vendor).then(function(r){ if(vivo) setHay(r.encendido===true); });
+    return function(){ vivo=false; };
+  },[vendor.id]);
+  useEffect(function(){
+    if(!hay) return;
     cargar();
     var iv=setInterval(function(){ if(document.visibilityState==="visible") cargar(); },60000);
     function vis(){ if(document.visibilityState==="visible") cargar(); }
     document.addEventListener("visibilitychange",vis);
     return function(){ clearInterval(iv); document.removeEventListener("visibilitychange",vis); };
-  },[vendor.id]);
+  },[hay]);
   var vivas=lista.filter(function(o){ return o.estado==="oferta"; });
   /* Un solo reloj por pantalla, y solo mientras hay una oferta viva. */
   useEffect(function(){
@@ -9080,10 +9670,10 @@ function EpiOfertas({vendor}){
     var t=setInterval(function(){ setAhora(Date.now()); },1000);
     return function(){ clearInterval(t); };
   },[vivas.length]);
-  if(!esMant||!lista.length) return null;
+  if(!hay||(!lista.length&&!aviso)) return null;
   function responder(o, decision, fecha){
     setOcupado(o.id); setAviso("");
-    apiCall("ofertaResponder",{id:o.id, vendorId:vendor.id, decision:decision, fecha:fecha||""},{tries:1}).then(function(r){
+    apiCall("ofertaResponder",{id:o.id, decision:decision, fecha:fecha||""},{tries:1}).then(function(r){
       setOcupado("");
       if(!r||!r.ok){
         var e=r&&r.error;
@@ -9123,11 +9713,11 @@ function EpiOfertas({vendor}){
                 </div>
                 {(o.danos||[]).map(function(d,i){
                   return (
-                    <div key={d.id||i} style={{borderTop:"1px solid "+C.line,paddingTop:8}}>
+                    <div key={i} style={{borderTop:"1px solid "+C.line,paddingTop:8}}>
                       <div style={{fontSize:12.5,color:C.black,lineHeight:1.5,textWrap:"pretty"}}>{d.desc}</div>
                       {(d.fotos||[]).length>0&&(
                         <div style={{display:"flex",gap:6,marginTop:6}}>
-                          {d.fotos.map(function(u){ return <button key={u} onClick={function(){setFoto(u);}} aria-label="Ver foto grande" style={{padding:0,border:"none",background:"none",cursor:"zoom-in"}}><img src={u} alt="Foto del daño" loading="lazy" style={{width:64,height:64,objectFit:"cover",borderRadius:8,display:"block"}}/></button>; })}
+                          {d.fotos.map(function(u){ return <button key={u} onClick={function(){setFoto(u);}} aria-label="Ver foto grande" style={{padding:0,border:"none",background:"none",cursor:"zoom-in"}}><img src={driveThumb(u,200)} alt="Foto del daño" loading="lazy" style={{width:64,height:64,objectFit:"cover",borderRadius:8,display:"block"}}/></button>; })}
                         </div>
                       )}
                     </div>
@@ -9157,7 +9747,7 @@ function EpiOfertas({vendor}){
       })}
       {foto&&(
         <div role="dialog" aria-label="Foto del daño" onClick={function(){setFoto("");}} style={{position:"fixed",inset:0,zIndex:9000,background:"rgba(20,20,20,.88)",display:"flex",alignItems:"center",justifyContent:"center",padding:16,cursor:"zoom-out"}}>
-          <img src={foto} alt="Foto del daño" style={{maxWidth:"100%",maxHeight:"100%",borderRadius:10}}/>
+          <img src={driveThumb(foto,1600)} alt="Foto del daño" style={{maxWidth:"100%",maxHeight:"100%",borderRadius:10}}/>
         </div>
       )}
     </div>
@@ -9169,13 +9759,15 @@ function EpiOfertas({vendor}){
 function EquipoAvisosFila({v, vendors, onSave}){
   const [info,setInfo]=useState(null);
   const [msg,setMsg]=useState("");
+  const [seguro,setSeguro]=useState(false);
   useEffect(function(){ var vivo=true; epiOfertasAdmin().then(function(r){ if(vivo) setInfo(r||{}); }); return function(){ vivo=false; }; },[]);
-  if(!epiEsMant(v)) return null;
-  var a=info&&info.avisos&&info.avisos[v.id];
+  /* Solo con las llaves puestas y para el administrador principal, que es quien guarda la lista del equipo. */
+  if(!info||!info.llaves||!(EPI_YO&&EPI_YO.principal)||(info.tecnicos||[]).indexOf(String(v.id))<0) return null;
+  var a=info.avisos&&info.avisos[v.id];
   var est=a?a.estado:"";
-  var etq=est==="activo"?"Activos":est==="bloqueado"?"Apagados en su teléfono":est==="instalar"?"Falta instalar Epi":est?"Sin activar":"Sin activar";
+  var etq=est==="activo"?"Activos":est==="bloqueado"?"Apagados en su teléfono":est==="instalar"?"Falta instalar Epi":"Sin activar";
   function prueba(){
-    setMsg("Enviando…");
+    setSeguro(false); setMsg("Enviando…");
     apiCall("pushPrueba",{vendorId:v.id},{tries:1}).then(function(r){
       setMsg(r&&r.ok?"Enviada: debería llegarle en menos de 1 min.":r&&r.error==="sin_llaves"?"Faltan las llaves de OneSignal de Epi.":r&&r.error==="espera_un_minuto"?"Espera un minuto para otra.":"No salió ("+((r&&r.error)||"error")+").");
     }).catch(function(){ setMsg("Sin conexión."); });
@@ -9186,13 +9778,13 @@ function EquipoAvisosFila({v, vendors, onSave}){
     <div style={{display:"flex",flexDirection:"column",gap:8,paddingBottom:8,borderBottom:"1px solid "+C.line}}>
       <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
         <span style={LBL}>Avisos</span>
-        <span style={{fontSize:12,color:est==="activo"?C.green:C.earth,fontWeight:600}}>{info?etq:"…"}</span>
-        {info&&info.llaves&&<button onClick={prueba} style={{minHeight:36,padding:"0 12px",borderRadius:"var(--sa-pill)",border:"1px solid "+C.gray,background:"#fff",color:C.black,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Mandar prueba</button>}
+        <span style={{fontSize:12,color:est==="activo"?C.green:C.earth,fontWeight:600}}>{etq}</span>
+        <button onClick={function(){ if(seguro) prueba(); else { setSeguro(true); setMsg("Le llega un aviso a su teléfono."); } }} style={{minHeight:44,padding:"0 12px",borderRadius:"var(--sa-pill)",border:"1px solid "+C.gray,background:"#fff",color:C.black,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>{seguro?"Sí, mandar":"Mandar prueba"}</button>
       </div>
       {msg&&<div style={{fontSize:11,color:C.earth}}>{msg}</div>}
       <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
         <span style={LBL}>Especialidad</span>
-        <select value={v.especialidad||""} onChange={function(e){setEsp(e.target.value);}} style={{minHeight:36,border:"1px solid "+C.gray,borderRadius:8,padding:"0 8px",fontSize:12,fontFamily:"Montserrat,sans-serif",background:"#fff",color:C.black}}>
+        <select aria-label="Especialidad" value={v.especialidad||""} onChange={function(e){setEsp(e.target.value);}} style={{minHeight:44,border:"1px solid "+C.gray,borderRadius:8,padding:"0 8px",fontSize:16,fontFamily:"Montserrat,sans-serif",background:"#fff",color:C.black}}>
           <option value="">General</option>
           <option value="aire">Aires acondicionados</option>
           <option value="refrigeradora">Refrigeradoras</option>
@@ -9207,6 +9799,7 @@ function EquipoAvisosFila({v, vendors, onSave}){
 function EpiOfertaDelDano({rep, vendors}){
   const [of,setOf]=useState(null);
   const [msg,setMsg]=useState("");
+  const [seguro,setSeguro]=useState(false);
   useEffect(function(){
     var vivo=true;
     epiOfertasAdmin().then(function(r){
@@ -9219,13 +9812,13 @@ function EpiOfertaDelDano({rep, vendors}){
   var quien=(vendors||[]).find(function(x){ return String(x.id)===String(of.tomadaPor||of.vendorId); });
   var txt=of.estado==="tomada"?"Tomado por "+(quien?vendorDisplay(quien):"un técnico"):of.estado==="oferta"?(of.vendorId==="*"?"Ofrecido a todos (urgente)":"Ofrecido a "+(quien?vendorDisplay(quien):"un técnico")):of.estado==="espera_proveedor"?"Espera proveedor de "+of.especialidad:"Nadie lo tomó";
   function urgente(){
-    setMsg("…");
-    apiCall("ofertaUrgente",{id:of.id},{tries:1}).then(function(r){ setMsg(r&&r.ok?"Ofrecido a todos.":"No se pudo."); epiOfertasAdmin(true); }).catch(function(){ setMsg("Sin conexión."); });
+    setSeguro(false); setMsg("…");
+    apiCall("ofertaUrgente",{id:of.id},{tries:1}).then(function(r){ setMsg(r&&r.ok?"Ofrecido a todos.":r&&r.error==="espera"?"Espera 10 min para volver a avisar.":"No se pudo."); epiOfertasAdmin(true); }).catch(function(){ setMsg("Sin conexión."); });
   }
   return (
     <div style={{background:C.surfaceWarm,border:"1px solid "+C.line,borderRadius:10,padding:"10px 12px",display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
       <div style={{flex:1,minWidth:0,fontSize:12,color:C.black}}><b>{txt}</b> · {epiDiaCorto(of.fecha)}, {of.hora} a {of.horaFin}{msg?" · "+msg:""}</div>
-      {(of.estado==="oferta"&&of.vendorId!=="*"||of.estado==="nadie")&&<button onClick={urgente} style={{minHeight:40,padding:"0 14px",borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>Urgente</button>}
+      {(of.estado==="oferta"&&of.vendorId!=="*"||of.estado==="nadie")&&<button onClick={function(){ if(seguro) urgente(); else { setSeguro(true); setMsg("les llega un aviso a todos los de mantenimiento"); } }} style={{minHeight:44,padding:"0 14px",borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>{seguro?"Sí, avisar a todos":"Urgente"}</button>}
     </div>
   );
 }
@@ -9319,6 +9912,7 @@ function VendorApp({vendor,allVendors,allReps,reps,props,company,schedules,codig
             })}
           </div>
         )}
+        {EPI_YO&&!EPI_YO.ficha&&<div role="status" style={{margin:"16px 16px 0",padding:"11px 14px",borderRadius:10,background:"#F7E7E4",color:C.red,fontSize:12.5,fontWeight:600,lineHeight:1.55}}>Tu correo de acceso no es el de tu ficha y por eso no aparecen tus pagos. Pídele al administrador principal que lo ponga igual en Configuración, Equipo.</div>}
         <div style={{display:(!isInternalVendor(vendor)||pagTab==="hist")?"block":"none"}}><PagosHistory pagos={pagos} vendors={allVendors} company={company} isAdmin={false} meEmails={vendorEmailSet(vendor)} meNames={[vendorDisplay(vendor),vendor.name]}/></div>
         {isInternalVendor(vendor)&&<div style={{display:pagTab==="adv"?"block":"none"}}><AdvanceRequest vendor={vendor} reps={reps} adelantos={adelantos} onSvAdelantos={onSvAdelantos}/></div>}
       </div>
@@ -9353,7 +9947,7 @@ function VendorJobsView({reps, tot, cob, pnd, adelantos, pendingCorrections, onN
   var shown  = showAll ? fReps : fReps.slice(0,15);
   var actF   = [fCat!=="Todos",fStatus!=="Todos",!!fDesde,!!fHasta].filter(Boolean).length;
 
-  var IS  = {border:"1px solid "+C.gray,borderRadius:6,padding:"7px 10px",fontSize:12.5,fontFamily:"Montserrat,sans-serif",outline:"none",background:"#fff",color:C.black,width:"100%",minHeight:40};
+  var IS  = {border:"1px solid "+C.gray,borderRadius:6,padding:"7px 10px",fontSize:12.5,fontFamily:"Montserrat,sans-serif",outline:"none",background:"#fff",color:C.black,width:"100%",minHeight:44};
   var ISA = Object.assign({},IS,{border:"1.5px solid "+C.black,fontWeight:600});
   var LBL = {fontSize:9,fontWeight:600,color:C.earth,letterSpacing:".2em",textTransform:"uppercase",display:"block",marginBottom:5};
 
@@ -9441,10 +10035,10 @@ function VendorJobsView({reps, tot, cob, pnd, adelantos, pendingCorrections, onN
         {fReps.length===0&&(
           <div style={{textAlign:"center",padding:"48px 20px",color:C.earth,fontSize:13}}>
             Sin resultados.{actF>0&&<><br/><button onClick={reset} style={{marginTop:12,padding:"9px 20px",borderRadius:6,border:"1px solid "+C.gray,background:"#fff",color:C.black,fontSize:12.5,fontWeight:600,cursor:"pointer"}}>Limpiar filtros</button></>}
-            {!actF&&reps.length===0&&<><br/><button onClick={onNew} style={{marginTop:14,padding:"10px 24px",borderRadius:6,border:"none",background:C.black,color:"#fff",fontSize:13,fontWeight:600,cursor:"pointer"}}>Crear primer reporte →</button>
+            {!actF&&reps.length===0&&<><br/><button onClick={onNew} style={{marginTop:14,padding:"10px 24px",minHeight:44,borderRadius:6,border:"none",background:C.black,color:"#fff",fontSize:13,fontWeight:600,cursor:"pointer"}}>Crear primer reporte →</button>
             <div style={{marginTop:22,paddingTop:18,borderTop:"1px solid "+C.line,maxWidth:380,marginLeft:"auto",marginRight:"auto"}}>
               <div style={{fontSize:12.5,color:C.earth,lineHeight:1.6,marginBottom:10}}>¿Cambiaste de correo hace poco? Tus reportes anteriores pueden estar ligados a tu correo viejo.</div>
-              {onGoAccount&&<button onClick={onGoAccount} style={{padding:"9px 18px",borderRadius:8,border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:12.5,fontWeight:600,cursor:"pointer"}}>Recuperar mis registros →</button>}
+              {onGoAccount&&<button onClick={onGoAccount} style={{padding:"9px 18px",minHeight:44,borderRadius:8,border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:12.5,fontWeight:600,cursor:"pointer"}}>Recuperar mis registros →</button>}
             </div></>}
           </div>
         )}
@@ -9816,6 +10410,9 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
   const [phone,   setPhone]   = useState(vendor.phone||"");
   const [email,   setEmail]   = useState(vendor.email||"");
   const [ctMsg,   setCtMsg]   = useState(null);
+  const [enviando,setEnviando]= useState(false);
+  const lista = useRef(allVendors); lista.current=allVendors;   /* la lista de ahora, no la de antes de esperar al login */
+  const login = useRef({aceptado:"",duda:null});   /* cómo va el cambio de correo en el login (epiCambiarCorreo) */
 
   /* Password change */
   const [cur,  setCur]  = useState("");
@@ -9829,9 +10426,10 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
   const [fotoMsg,setFotoMsg] = useState(null);
   const photoRef = useRef(null);
   function saMirror(fn,a,b){ try{ if(typeof window!=="undefined"&&window.SAAuth){ var m=(vendor.email||vendor.notifEmail||""); if(m) window.SAAuth[fn](m,a,b); } }catch(_){} }
-  function saveFoto(data){
-    setFoto(data);
-    onSvV(allVendors.map(function(v){ return v.id===vendor.id?Object.assign({},v,{foto:data}):v; }));
+  async function saveFoto(data){
+    var antes=foto; setFoto(data);
+    var bien=false; try{ bien=await onSvV(allVendors.map(function(v){ return v.id===vendor.id?Object.assign({},v,{foto:data}):v; })); }catch(_){}
+    if(bien===false){ setFoto(antes); setFotoMsg({ok:false,t:"La foto no se guardó. Intenta de nuevo."}); return; }
     saMirror("setPhoto", data||"");
     vendor.foto=data;
     setFotoMsg({ok:true,t:data?"✓ Foto actualizada.":"✓ Foto quitada."}); setTimeout(function(){setFotoMsg(null);},3000);
@@ -9856,21 +10454,26 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
     e.target.value="";
   }
 
-  function saveContact() {
+  async function saveContact() {
+    if (enviando) return;
     if (!email.trim()) { setCtMsg({ok:false,t:"El correo no puede estar vacío."}); return; }
     /* Check email not used by another vendor */
     var conflict = allVendors.find(function(v){return v.id!==vendor.id&&v.email.toLowerCase()===email.toLowerCase().trim();});
     if (conflict) { setCtMsg({ok:false,t:"Ese correo ya está en uso por otro usuario."}); return; }
-    onSvV(allVendors.map(function(v){
-      if(v.id!==vendor.id) return v;
-      var ne=email.trim();
-      /* Conservar el correo anterior para no perder el historial de reportes */
-      var prev=(v.prevEmails||[]).slice();
-      if(v.email&&String(v.email).toLowerCase()!==ne.toLowerCase()&&prev.indexOf(v.email)<0) prev.push(v.email);
-      return Object.assign({},v,{phone:phone.trim(),email:ne,prevEmails:prev});
-    }));
+    var enLista=String(vendor.email||vendor.notifEmail||"").trim(), c=login.current, actual=c.aceptado||enLista;
+    if (!VENDORS_SAFE) { setCtMsg({ok:false,t:EPI_SIN_LISTA}); return; }
+    c.mia=epiFichaMia(vendor.id);
+    setCtMsg(null); setEnviando(true);
+    try {
+      if (actual && (c.duda || !epiCorreoIgual(actual,email))) {
+        var mal=await epiCambiarCorreo(enLista, email.trim(), c);
+        if (mal) { if(mal!==EPI_DUDA_CORREO&&mal!==EPI_SIN_LOGIN) setEmail(c.aceptado||enLista); setCtMsg({ok:false,t:mal}); return; }
+      }
+      var bien=await onSvV(lista.current.map(function(v){ return v.id===vendor.id?Object.assign(epiConCorreo(v,email.trim()),{phone:phone.trim()}):v; }));
+      if (bien===false) { setCtMsg({ok:false,t:c.aceptado&&c.aceptado!==enLista.toLowerCase()?EPI_FALTA_LISTA:"No se guardó. Intenta de nuevo en un momento."}); return; }
+    } catch(x) { setCtMsg({ok:false,t:EPI_FALLO_CORREO}); return; }
+    finally { setEnviando(false); }
     vendor.phone=phone.trim(); vendor.email=email.trim();
-    saMirror("setEmail", email.trim());
     setCtMsg({ok:true,t:"✓ Datos de contacto actualizados."}); setTimeout(function(){setCtMsg(null);},3000);
   }
 
@@ -9918,11 +10521,12 @@ function VendorAccount({vendor,allVendors,allReps,onSvV}) {
           <F label="Correo electrónico">
             <input type="email" placeholder="tu@correo.com" value={email} onChange={function(e){setEmail(e.target.value);}}/>
           </F>
+          {epiAvisoCorreo(login.current.aceptado||vendor.email,email)&&<div role="status" style={{fontSize:12,color:C.earth,marginTop:7,lineHeight:1.6}}>{epiAvisoCorreo(login.current.aceptado||vendor.email,email)}</div>}
           <F label="WhatsApp / Teléfono">
             <input type="tel" placeholder="+502 9999 9999" value={phone} onChange={function(e){setPhone(e.target.value);}}/>
           </F>
           {ctMsg&&<div style={{padding:"10px 13px",borderRadius:8,fontSize:13,fontWeight:600,background:ctMsg.ok?"#E8F2ED":"#F7E7E4",color:ctMsg.ok?C.green:C.red}}>{ctMsg.t}</div>}
-          <BigBtn onClick={saveContact} dis={!email.trim()}>Guardar datos de contacto →</BigBtn>
+          <BigBtn onClick={saveContact} dis={!email.trim()||enviando}>{enviando?"Guardando…":"Guardar datos de contacto →"}</BigBtn>
         </div>
       </Card>
 
@@ -9950,8 +10554,10 @@ function LinkPrevEmail({vendor,allVendors,allReps,onSvV}) {
   const [open,setOpen] = useState(false);
   const [val,setVal]   = useState("");
   const [msg,setMsg]   = useState(null);
+  const [va,setVa]     = useState(false);
   var already = vendorEmailSet(vendor);
-  function link(){
+  async function link(){
+    if(va) return;
     var e=(val||"").toLowerCase().trim();
     if(!e||e.indexOf("@")<1){ setMsg({ok:false,t:"Escribe un correo válido."}); return; }
     if(already.indexOf(e)>=0){ setMsg({ok:false,t:"Ese correo ya está ligado a tu cuenta."}); return; }
@@ -9961,7 +10567,10 @@ function LinkPrevEmail({vendor,allVendors,allReps,onSvV}) {
     var hits=(allReps||[]).filter(function(r){return (r.reportadoPor||"").toLowerCase().trim()===e;}).length;
     if(hits===0){ setMsg({ok:false,t:"No encontramos registros con ese correo. Revisa que esté bien escrito."}); return; }
     var prev=(vendor.prevEmails||[]).slice(); if(prev.indexOf(val.trim())<0) prev.push(val.trim());
-    onSvV((allVendors||[]).map(function(v){ return v.id===vendor.id ? Object.assign({},v,{prevEmails:prev}) : v; }));
+    setVa(true);
+    var bien=false; try{ bien=await onSvV((allVendors||[]).map(function(v){ return v.id===vendor.id ? Object.assign({},v,{prevEmails:prev}) : v; })); }catch(_){}
+    setVa(false);
+    if(bien===false){ setMsg({ok:false,t:"No se vinculó. Pídele al administrador principal que lo haga en Configuración, Equipo."}); return; }
     vendor.prevEmails=prev;
     setMsg({ok:true,t:"✓ Listo — vinculamos "+hits+" registro"+(hits===1?"":"s")+". Ya aparecen en “Mis trabajos”."});
     setVal("");
@@ -9976,7 +10585,7 @@ function LinkPrevEmail({vendor,allVendors,allReps,onSvV}) {
         ? <div style={{display:"flex",flexDirection:"column",gap:12}}>
             <F label="Tu correo anterior"><input type="email" placeholder="correo.anterior@ejemplo.com" value={val} onChange={function(e){setVal(e.target.value);setMsg(null);}} onKeyDown={function(e){if(e.key==="Enter")link();}}/></F>
             {msg&&<div style={{padding:"10px 13px",borderRadius:8,fontSize:12.5,fontWeight:600,background:msg.ok?"#E8F2ED":"#F7E7E4",color:msg.ok?C.green:C.red,lineHeight:1.5}}>{msg.t}</div>}
-            <BigBtn onClick={link} dis={!val.trim()}>Vincular y recuperar →</BigBtn>
+            <BigBtn onClick={link} dis={va||!val.trim()}>{va?"Guardando…":"Vincular y recuperar →"}</BigBtn>
           </div>
         : <div style={{marginTop:14}}><button onClick={function(){setOpen(true);}} style={{width:"100%",padding:"12px",borderRadius:12,border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:13,fontWeight:600,cursor:"pointer"}}>Vincular un correo anterior</button></div>
       }
@@ -10134,7 +10743,7 @@ function PillFilter({value,options,onChange,icon,minWidth,multi,searchable,place
   pop[align]=0;
   return (
     <div ref={ref} style={{position:"relative"}}>
-      <button onClick={function(){setOpen(function(o){return !o;});}} style={{display:"inline-flex",alignItems:"center",gap:9,cursor:"pointer",width:"100%",boxSizing:"border-box",justifyContent:"space-between",background:activeTrigger?C.black:"#fff",border:"1px solid "+(activeTrigger?C.black:C.gray),borderRadius:"var(--sa-pill)",padding:"9px 13px",minHeight:40,fontFamily:"Montserrat,sans-serif",fontSize:12,letterSpacing:".02em",color:activeTrigger?"#fff":C.black}}>
+      <button onClick={function(){setOpen(function(o){return !o;});}} style={{display:"inline-flex",alignItems:"center",gap:9,cursor:"pointer",width:"100%",boxSizing:"border-box",justifyContent:"space-between",background:activeTrigger?C.black:"#fff",border:"1px solid "+(activeTrigger?C.black:C.gray),borderRadius:"var(--sa-pill)",padding:"9px 13px",minHeight:44,fontFamily:"Montserrat,sans-serif",fontSize:12,letterSpacing:".02em",color:activeTrigger?"#fff":C.black}}>
         <span style={{display:"inline-flex",alignItems:"center",gap:8,minWidth:0}}>
           {icon&&<Icon name={icon} size={14} stroke={activeTrigger?"#fff":C.taupe}/>}
           <span style={{fontWeight:500,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{triggerLabel}</span>
@@ -10263,7 +10872,7 @@ function DateRangePicker({from,to,onChange,activeStyle,baseStyle}){
   /* Si el calendario no cabe hacia la derecha (filtro en la columna derecha del teléfono), se abre alineado a la derecha. */
   var alDerecha = open && ref.current && (ref.current.getBoundingClientRect().left + 268 > window.innerWidth - 8);
   var active=!!(from||to);
-  var btnStyle = {display:"inline-flex",alignItems:"center",gap:9,cursor:"pointer",width:"100%",boxSizing:"border-box",justifyContent:"space-between",background:active?C.black:"#fff",border:"1px solid "+(active?C.black:C.gray),borderRadius:"var(--sa-pill)",padding:"9px 13px",minHeight:40,fontFamily:"Montserrat,sans-serif",fontSize:12,letterSpacing:".02em",color:active?"#fff":C.black};
+  var btnStyle = {display:"inline-flex",alignItems:"center",gap:9,cursor:"pointer",width:"100%",boxSizing:"border-box",justifyContent:"space-between",background:active?C.black:"#fff",border:"1px solid "+(active?C.black:C.gray),borderRadius:"var(--sa-pill)",padding:"9px 13px",minHeight:44,fontFamily:"Montserrat,sans-serif",fontSize:12,letterSpacing:".02em",color:active?"#fff":C.black};
   return (
     <div ref={ref} style={{position:"relative"}}>
       <button onClick={function(){setOpen(function(p){return !p;});}} style={btnStyle}>
@@ -10276,9 +10885,9 @@ function DateRangePicker({from,to,onChange,activeStyle,baseStyle}){
       {open&&(
         <div style={{position:"absolute",top:"calc(100% + 8px)",left:alDerecha?"auto":0,right:alDerecha?0:"auto",zIndex:80,background:"#fff",border:"1px solid "+C.line,borderRadius:16,boxShadow:"var(--sa-shadow-md)",padding:14,width:268}}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
-            <button onClick={function(){setMonth(new Date(yr,mo-1,1));}} style={{background:C.surfaceWarm,border:"none",borderRadius:8,width:30,height:30,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="chevronLeft" size={16} stroke={C.black}/></button>
+            <button onClick={function(){setMonth(new Date(yr,mo-1,1));}} aria-label="Mes anterior" className="toque44" style={{background:C.surfaceWarm,border:"none",borderRadius:8,width:30,height:30,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="chevronLeft" size={16} stroke={C.black}/></button>
             <span style={{fontSize:12.5,fontWeight:600,color:C.black,textTransform:"capitalize"}}>{month.toLocaleDateString("es-GT",{month:"long",year:"numeric"})}</span>
-            <button onClick={function(){setMonth(new Date(yr,mo+1,1));}} style={{background:C.surfaceWarm,border:"none",borderRadius:8,width:30,height:30,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="chevronRight" size={16} stroke={C.black}/></button>
+            <button onClick={function(){setMonth(new Date(yr,mo+1,1));}} aria-label="Mes siguiente" className="toque44" style={{background:C.surfaceWarm,border:"none",borderRadius:8,width:30,height:30,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="chevronRight" size={16} stroke={C.black}/></button>
           </div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:2,marginBottom:4}}>
             {["L","M","M","J","V","S","D"].map(function(w,i){return <div key={i} style={{textAlign:"center",fontSize:9.5,fontWeight:700,color:C.earth,padding:"3px 0"}}>{w}</div>;})}
@@ -10905,7 +11514,11 @@ function TipsPlayer({items, mobile, forced, onClose}){
   function prev(){ if(i>0) setI(i-1); }
   return (
     <div style={{position:"fixed",inset:0,zIndex:9800,background:"rgba(62,63,63,.55)",backdropFilter:"blur(4px)",WebkitBackdropFilter:"blur(4px)",display:"flex",alignItems:mobile?"flex-end":"center",justifyContent:"center",padding:mobile?0:16,fontFamily:"Montserrat,sans-serif"}}>
-      <div style={{width:"100%",maxWidth:mobile?"none":440,background:C.surface,borderRadius:mobile?"28px 28px 0 0":28,padding:"22px 22px 20px",boxShadow:"var(--sa-shadow-lg)",maxHeight:"94vh",overflowY:"auto"}}>
+      {/* Los botones (Atrás · Siguiente) quedan siempre a la vista: antes iban al final de una hoja que se desplazaba
+          entera y en el iPhone SE quedaban debajo del borde y de la roca (ronda Epi, 25-dic-2026). Ahora solo se desplaza
+          el contenido y, en el teléfono, el pie deja libre el espacio de la roca, que siempre está visible. */}
+      <div style={{width:"100%",maxWidth:mobile?"none":440,background:C.surface,borderRadius:mobile?"28px 28px 0 0":28,padding:mobile?"22px 0 calc(92px + env(safe-area-inset-bottom))":"22px 0 20px",boxShadow:"var(--sa-shadow-lg)",maxHeight:"94vh",display:"flex",flexDirection:"column",overflow:"hidden",boxSizing:"border-box"}}>
+        <div key={"c"+i} className="epi-tips-cuerpo" style={{flex:1,minHeight:0,overflowY:"auto",WebkitOverflowScrolling:"touch",overscrollBehavior:"contain",padding:"0 22px 4px"}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
           <span style={{fontSize:9.5,fontWeight:700,color:C.earth,letterSpacing:".2em",textTransform:"uppercase",display:"flex",alignItems:"center",gap:7}}><span style={{width:7,height:7,borderRadius:"50%",background:C.peach}}/>{forced?"Novedades":"Cómo se hace"}</span>
           <button onClick={function(){ if(forced) markTipsSeen(); onClose(); }} aria-label="Cerrar" style={{width:44,height:44,borderRadius:"50%",border:"none",background:C.beige,color:C.earth,fontSize:16,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",lineHeight:1}}>✕</button>
@@ -10928,7 +11541,8 @@ function TipsPlayer({items, mobile, forced, onClose}){
             <span style={{fontSize:12.5,color:C.earth,lineHeight:1.6,textWrap:"pretty"}}>¿Quieres verlos otra vez? Toca el botón <b style={{color:C.black}}>?</b> del costado derecho — ahí viven estos y más tutoriales.</span>
           </div>
         )}
-        <div style={{display:"flex",alignItems:"center",gap:12,marginTop:18}}>
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:12,paddingTop:14,margin:"0 22px",flexShrink:0,borderTop:"1px solid "+C.line}}>
           <div style={{display:"flex",gap:6,flex:1}}>
             {items.map(function(_,k){ return <span key={k} style={{width:k===i?18:7,height:7,borderRadius:"var(--sa-pill)",background:k===i?C.peach:C.gray,transition:"width .18s"}}/>; })}
           </div>
@@ -11624,11 +12238,9 @@ function airbnbClaimPDF(rep, vendors){
   var danios = (rep.danios||[]).filter(function(d){return d&&(d.desc||d.tipo||d.origen);});
   var cat = EN_CAT[rep.categoria]||rep.categoria;
   var caseRef = "SAM-"+String(rep.id||Date.now()).slice(-6)+"-"+String(rep.fecha||"").replace(/-/g,"");
-  function isP(v){return v&&typeof v==="string"&&(v.startsWith("http")||v.startsWith("data:"));}
-  function thumb(src){var d=src,m=src.match(/[?&/]id=([a-zA-Z0-9_-]{20,})/)||src.match(/\/d\/([a-zA-Z0-9_-]{20,})\//);if(m)d="https://drive.google.com/thumbnail?id="+m[1]+"&sz=w600";return d;}
-  function esc(t){return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
-  function row(l,v){return "<tr><td style='padding:7px 0;color:#8C8C8A;font-size:12px;width:38%;vertical-align:top;border-bottom:1px solid #F0EDE8'>"+l+"</td><td style='padding:7px 0;font-size:13px;vertical-align:top;border-bottom:1px solid #F0EDE8'>"+v+"</td></tr>";}
-  function h2(n,t){return "<h2 style='font-size:11px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:#3E3F3F;margin:30px 0 10px;padding-bottom:6px;border-bottom:1px solid #D8D4CE'>"+n+". "+t+"</h2>";}
+  function isP(v){return !!epiEnlace(v);}
+  function row(l,v){return epiH`<tr><td style='padding:7px 0;color:#8C8C8A;font-size:12px;width:38%;vertical-align:top;border-bottom:1px solid #F0EDE8'>${l}</td><td style='padding:7px 0;font-size:13px;vertical-align:top;border-bottom:1px solid #F0EDE8'>${v}</td></tr>`;}
+  function h2(n,t){return epiH`<h2 style='font-size:11px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:#3E3F3F;margin:30px 0 10px;padding-bottom:6px;border-bottom:1px solid #D8D4CE'>${n}. ${t}</h2>`;}
 
   var photos=[];
   function push(src,cap){ if(isP(src)) photos.push({src:src,cap:cap}); }
@@ -11642,107 +12254,88 @@ function airbnbClaimPDF(rep, vendors){
   if(isP(rep.fotoUniforme)) push(rep.fotoUniforme,"Spacio AM technician on site, in uniform, at the time of the inspection");
 
   var amount = rep.total?"GTQ "+rep.total:"To be confirmed";
+  var estilos=epiH`<style>body{font-family:Helvetica,Arial,sans-serif;max-width:760px;margin:34px auto;color:#3E3F3F;line-height:1.65;padding:0 22px}table{width:100%;border-collapse:collapse}p{font-size:13px;margin:0 0 10px}li{font-size:12.5px;margin-bottom:6px}@media print{body{margin:12px}.nb{page-break-inside:avoid}}</style>`;
   var L=[
-    "<html><head><meta charset='UTF-8'><title>Airbnb claim — "+esc(rep.propiedad)+"</title><style>",
-    "body{font-family:Helvetica,Arial,sans-serif;max-width:760px;margin:34px auto;color:#3E3F3F;line-height:1.65;padding:0 22px}",
-    "table{width:100%;border-collapse:collapse}",
-    "p{font-size:13px;margin:0 0 10px}",
-    "li{font-size:12.5px;margin-bottom:6px}",
-    "@media print{body{margin:12px}.nb{page-break-inside:avoid}}",
-    "</style></head><body>",
-    "<div style='display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #3E3F3F;padding-bottom:12px'>",
-      "<div><div style='font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:#938B8A'>Spacio AM · Property Management · Guatemala</div>",
-      "<h1 style='font-size:22px;font-weight:600;margin:8px 0 0'>Damage &amp; incident claim report</h1>",
-      "<div style='font-size:12.5px;color:#938B8A;margin-top:4px'>Prepared for Airbnb Support · Resolution Centre</div></div>",
-      "<div style='text-align:right;font-size:11px;color:#938B8A;white-space:nowrap'>Case ref.<br/><strong style='font-size:13px;color:#3E3F3F'>"+caseRef+"</strong><br/>Issued "+new Date().toLocaleDateString("en-US",{year:"numeric",month:"short",day:"numeric"})+"</div>",
-    "</div>",
+    epiH`<div style='display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #3E3F3F;padding-bottom:12px'>`,
+      epiH`<div><div style='font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:#938B8A'>Spacio AM · Property Management · Guatemala</div>`,
+      epiH`<h1 style='font-size:22px;font-weight:600;margin:8px 0 0'>Damage &amp; incident claim report</h1>`,
+      epiH`<div style='font-size:12.5px;color:#938B8A;margin-top:4px'>Prepared for Airbnb Support · Resolution Centre</div></div>`,
+      epiH`<div style='text-align:right;font-size:11px;color:#938B8A;white-space:nowrap'>Case ref.<br/><strong style='font-size:13px;color:#3E3F3F'>${caseRef}</strong><br/>Issued ${new Date().toLocaleDateString("en-US",{year:"numeric",month:"short",day:"numeric"})}</div>`,
+    epiH`</div>`,
     h2(1,"Case at a glance"),
-    "<table>"+
-      row("Listing / unit", esc(rep.propiedad))+
-      row("Date of incident", enDate(rep.fecha))+
-      row("Detected during", cat)+
-      row("Reported by", esc(vn)+" — Spacio AM on-site technician")+
-      row("Report filed", rep.createdAt?new Date(rep.createdAt).toLocaleString("en-US"):enDate(rep.fecha))+
-      row("Items claimed", danios.length?String(danios.length):"1")+
-      row("Amount claimed", "<strong>"+amount+"</strong>")+
-      row("Supporting invoice", rep.factura?"Attached":"Not applicable")+
-      row("Photographic evidence", photos.length+" image"+(photos.length===1?"":"s")+" (indexed in section 5)")+
-    "</table>",
+    epiH`<table>${[
+      row("Listing / unit", rep.propiedad),
+      row("Date of incident", enDate(rep.fecha)),
+      row("Detected during", cat),
+      row("Reported by", vn+" — Spacio AM on-site technician"),
+      row("Report filed", rep.createdAt?new Date(rep.createdAt).toLocaleString("en-US"):enDate(rep.fecha)),
+      row("Items claimed", danios.length?String(danios.length):"1"),
+      row("Amount claimed", epiH`<strong>${amount}</strong>`),
+      row("Supporting invoice", rep.factura?"Attached":"Not applicable"),
+      row("Photographic evidence", photos.length+" image"+(photos.length===1?"":"s")+" (indexed in section 5)")
+    ]}</table>`,
     h2(2,"What happened"),
-    "<p>On "+enDate(rep.fecha)+", during the "+cat.toLowerCase()+" of "+esc(rep.propiedad)+", the Spacio AM technician "+esc(vn)+" inspected the unit and documented the situation described below. The unit is photographed at every turnover, so the condition of the apartment immediately before and after the stay is on record.</p>",
-    rep.descripcion?"<p style='background:#F5F3F0;border-left:3px solid #E9826A;padding:12px 14px;margin:14px 0'><strong>Technician's report (translated):</strong><br/>"+esc(trEN(rep.descripcion))+"</p>":"",
-    rep.comentarios?"<p><strong>Additional notes (translated):</strong> "+esc(trEN(rep.comentarios))+"</p>":""
+    epiH`<p>On ${enDate(rep.fecha)}, during the ${String(cat||"").toLowerCase()} of ${rep.propiedad}, the Spacio AM technician ${vn} inspected the unit and documented the situation described below. The unit is photographed at every turnover, so the condition of the apartment immediately before and after the stay is on record.</p>`,
+    rep.descripcion?epiH`<p style='background:#F5F3F0;border-left:3px solid #E9826A;padding:12px 14px;margin:14px 0'><strong>Technician's report (translated):</strong><br/>${trEN(rep.descripcion)}</p>`:"",
+    rep.comentarios?epiH`<p><strong>Additional notes (translated):</strong> ${trEN(rep.comentarios)}</p>`:""
   ];
 
-  var items="";
+  var items;
   if(danios.length){
-    danios.forEach(function(d,i){
-      items+="<div class='nb' style='border:1px solid #D8D4CE;border-radius:8px;padding:14px 16px;margin-bottom:12px'>";
-      items+="<div style='font-size:14px;font-weight:700;margin-bottom:8px'>Item "+(i+1)+" — "+esc(trEN(d.desc||d.tipo||"Damage reported"))+"</div><table>";
-      if(d.origen)      items+=row("Cause / origin", esc(trEN(d.origen)));
-      if(d.reparacion)  items+=row("Repair action", esc(trEN(d.reparacion)));
-      if(d.quienPaga)   items+=row("Party held responsible", esc(EN_PARTY[d.quienPaga]||trEN(d.quienPaga)));
-      if(d.costo)       items+=row("Documented cost", "GTQ "+esc(d.costo));
-      if(d.comentarios) items+=row("Notes", esc(trEN(d.comentarios)));
-      items+=row("Original wording (Spanish)", "<em style='color:#938B8A'>"+esc([d.desc,d.origen,d.reparacion,d.comentarios].filter(Boolean).join(" · "))+"</em>");
-      items+="</table></div>";
+    items=danios.map(function(d,i){
+      return epiH`<div class='nb' style='border:1px solid #D8D4CE;border-radius:8px;padding:14px 16px;margin-bottom:12px'><div style='font-size:14px;font-weight:700;margin-bottom:8px'>Item ${i+1} — ${trEN(d.desc||d.tipo||"Damage reported")}</div><table>${[
+        d.origen?row("Cause / origin", trEN(d.origen)):"",
+        d.reparacion?row("Repair action", trEN(d.reparacion)):"",
+        d.quienPaga?row("Party held responsible", EN_PARTY[d.quienPaga]||trEN(d.quienPaga)):"",
+        d.costo?row("Documented cost", "GTQ "+d.costo):"",
+        d.comentarios?row("Notes", trEN(d.comentarios)):"",
+        row("Original wording (Spanish)", epiH`<em style='color:#938B8A'>${[d.desc,d.origen,d.reparacion,d.comentarios].filter(Boolean).join(" · ")}</em>`)
+      ]}</table></div>`;
     });
   } else {
-    items+="<div class='nb' style='border:1px solid #D8D4CE;border-radius:8px;padding:14px 16px'><table>"+
-      row("Work performed / issue", esc(trEN(rep.descripcion||"—")))+
-      row("Party held responsible", esc(EN_PARTY[rep.pagadoPor]||"To be determined"))+
-      row("Documented cost", amount)+
-    "</table></div>";
+    items=epiH`<div class='nb' style='border:1px solid #D8D4CE;border-radius:8px;padding:14px 16px'><table>${[
+      row("Work performed / issue", trEN(rep.descripcion||"—")),
+      row("Party held responsible", EN_PARTY[rep.pagadoPor]||"To be determined"),
+      row("Documented cost", amount)
+    ]}</table></div>`;
   }
   L.push(h2(3, danios.length?"Itemised damages":"Work performed"), items);
 
   L.push(h2(4,"Costs claimed"),
-    "<table>"+
-      row("Service / repair carried out", esc(trEN(rep.descripcion||cat)))+
-      row("Executed by", esc(vn))+
-      row("Invoice on file", rep.factura?"Yes — attached to this claim":"No separate invoice; cost recorded in the management system")+
-      row("<strong>Total claimed</strong>", "<strong style='font-size:15px'>"+amount+"</strong>")+
-    "</table>"+
-    "<p style='font-size:11.5px;color:#938B8A;margin-top:8px'>Amounts are in Guatemalan Quetzales (GTQ), the currency in which the repair was paid locally.</p>"
+    epiH`<table>${[
+      row("Service / repair carried out", trEN(rep.descripcion||cat)),
+      row("Executed by", vn),
+      row("Invoice on file", rep.factura?"Yes — attached to this claim":"No separate invoice; cost recorded in the management system"),
+      row(epiH`<strong>Total claimed</strong>`, epiH`<strong style='font-size:15px'>${amount}</strong>`)
+    ]}</table><p style='font-size:11.5px;color:#938B8A;margin-top:8px'>Amounts are in Guatemalan Quetzales (GTQ), the currency in which the repair was paid locally.</p>`
   );
 
-  var ev="";
-  if(photos.length){
-    photos.forEach(function(p,i){
-      ev+="<div class='nb' style='display:inline-block;width:31%;margin:0 1% 16px 0;vertical-align:top'>"+
-        "<img src='"+thumb(p.src)+"' style='width:100%;height:150px;object-fit:cover;border-radius:6px;border:1px solid #D8D4CE'/>"+
-        "<div style='font-size:10.5px;color:#938B8A;margin-top:5px;line-height:1.45'><strong style='color:#3E3F3F'>Photo "+(i+1)+".</strong> "+esc(p.cap)+"</div></div>";
-    });
-  } else ev="<p style='color:#938B8A'>No photographic evidence was attached to this record.</p>";
+  var ev=photos.length
+    ? photos.map(function(p,i){
+        return epiH`<div class='nb' style='display:inline-block;width:31%;margin:0 1% 16px 0;vertical-align:top'><img src='${driveThumb(p.src,600)}' style='width:100%;height:150px;object-fit:cover;border-radius:6px;border:1px solid #D8D4CE'/><div style='font-size:10.5px;color:#938B8A;margin-top:5px;line-height:1.45'><strong style='color:#3E3F3F'>Photo ${i+1}.</strong> ${p.cap}</div></div>`;
+      })
+    : epiH`<p style='color:#938B8A'>No photographic evidence was attached to this record.</p>`;
   L.push(h2(5,"Evidence index"), ev);
 
   L.push(h2(6,"How this evidence was collected"),
-    "<ul style='padding-left:18px;margin:0'>"+
-    "<li>Every unit managed by Spacio AM is inspected and photographed by a uniformed technician at each turnover, before and after every stay.</li>"+
-    "<li>Photographs are captured on site with the technician's device and uploaded immediately to Spacio AM's operations system, where each record is stored with its date, the unit and the technician who filed it.</li>"+
-    "<li>The turnover immediately preceding this stay was documented in the same way, which establishes the condition of the apartment before the guest's arrival.</li>"+
-    "<li>The text in section 8 is the technician's original statement in Spanish, reproduced exactly as filed; the English text in this report is a translation of that statement.</li>"+
-    "</ul>"
+    epiH`<ul style='padding-left:18px;margin:0'><li>Every unit managed by Spacio AM is inspected and photographed by a uniformed technician at each turnover, before and after every stay.</li><li>Photographs are captured on site with the technician's device and uploaded immediately to Spacio AM's operations system, where each record is stored with its date, the unit and the technician who filed it.</li><li>The turnover immediately preceding this stay was documented in the same way, which establishes the condition of the apartment before the guest's arrival.</li><li>The text in section 8 is the technician's original statement in Spanish, reproduced exactly as filed; the English text in this report is a translation of that statement.</li></ul>`
   );
 
   L.push(h2(7,"Resolution requested"),
-    "<p>We respectfully request reimbursement of <strong>"+amount+"</strong> for the damage and remediation work described above, in accordance with Airbnb's Host Damage Protection. The unit was returned to a guest-ready condition at the host's cost so that the following reservation would not be affected.</p>"+
-    "<p>We remain available to provide additional photographs, the original invoice, or a statement from the technician who attended the property.</p>"
+    epiH`<p>We respectfully request reimbursement of <strong>${amount}</strong> for the damage and remediation work described above, in accordance with Airbnb's Host Damage Protection. The unit was returned to a guest-ready condition at the host's cost so that the following reservation would not be affected.</p><p>We remain available to provide additional photographs, the original invoice, or a statement from the technician who attended the property.</p>`
   );
 
   L.push(h2(8,"Original statement (Spanish, verbatim)"),
-    "<div style='background:#FAFAFA;border:1px solid #EAE6E0;border-radius:8px;padding:14px 16px;font-size:12.5px;color:#3E3F3F;white-space:pre-wrap'>"+
-    esc([rep.propiedad, fmtDate(rep.fecha), rep.categoria, rep.descripcion, rep.comentarios].filter(Boolean).join("\n")+
-      (danios.length?"\n\n"+danios.map(function(d,i){return "Daño "+(i+1)+": "+[d.desc,d.origen?"Origen: "+d.origen:"",d.reparacion?"Reparación: "+d.reparacion:"",d.quienPaga?"Cubre: "+d.quienPaga:"",d.comentarios].filter(Boolean).join(" · ");}).join("\n"):""))+
-    "</div>"
+    epiH`<div style='background:#FAFAFA;border:1px solid #EAE6E0;border-radius:8px;padding:14px 16px;font-size:12.5px;color:#3E3F3F;white-space:pre-wrap'>${
+    [rep.propiedad, fmtDate(rep.fecha), rep.categoria, rep.descripcion, rep.comentarios].filter(Boolean).join("\n")+
+      (danios.length?"\n\n"+danios.map(function(d,i){return "Daño "+(i+1)+": "+[d.desc,d.origen?"Origen: "+d.origen:"",d.reparacion?"Reparación: "+d.reparacion:"",d.quienPaga?"Cubre: "+d.quienPaga:"",d.comentarios].filter(Boolean).join(" · ");}).join("\n"):"")
+    }</div>`
   );
 
-  L.push("<div style='margin-top:34px;padding-top:12px;border-top:1px solid #D8D4CE;font-size:11px;color:#938B8A;text-align:center'>Spacio AM · Property management, Guatemala · hola@spacioam.com · +502 5690 9499<br/>Case "+caseRef+" · generated "+new Date().toLocaleString("en-US")+"</div></body></html>");
+  L.push(epiH`<div style='margin-top:34px;padding-top:12px;border-top:1px solid #D8D4CE;font-size:11px;color:#938B8A;text-align:center'>Spacio AM · Property management, Guatemala · hola@spacioam.com · +502 5690 9499<br/>Case ${caseRef} · generated ${new Date().toLocaleString("en-US")}</div>`);
 
-  var w=window.open("","_blank","width=900,height=780");
+  var w=epiVentana({titulo:"Airbnb claim — "+(rep.propiedad||""), estilos:estilos, cuerpo:L}, "width=900,height=780");
   if(!w){ alert("Permite las ventanas emergentes para generar el reporte."); return; }
-  w.document.write(L.join(""));
-  w.document.close();
   setTimeout(function(){w.print();},900);
 }
 
@@ -11775,116 +12368,97 @@ function ExecSummary({rep, vendors}) {
   if(!esDanio&&rep.total&&!rep.paid) fichaRows.push(["Pendiente desde", daysSince(rep.createdAt||rep.id)+" día"+(daysSince(rep.createdAt||rep.id)===1?"":"s")]);
 
   function exportPDF() {
-    function isP(v){return v&&typeof v==="string"&&(v.startsWith("http")||v.startsWith("data:"));}
+    function isP(v){return !!epiEnlace(v);}
     /* Las fotos salían una debajo de otra y diminutas: el PDF se volvía
        kilométrico y no se podía leer nada. Van en una rejilla de tres por fila,
        más grandes, con su rótulo y sin cortarse entre páginas. */
-    function imgUrl(src){
-      var dSrc=src;
-      var fm=src.match(/[?&/]id=([a-zA-Z0-9_-]{20,})/);
-      if(!fm)fm=src.match(/\/d\/([a-zA-Z0-9_-]{20,})\//);
-      if(fm)dSrc="https://drive.google.com/thumbnail?id="+fm[1]+"&sz=w800";
-      return dSrc;
-    }
     function cell(src,cap){
       if(!isP(src)) return "";
-      return "<figure class='ph'><img src='"+imgUrl(src)+"'/>"+(cap?"<figcaption>"+cap+"</figcaption>":"")+"</figure>";
+      return epiH`<figure class='ph'><img src='${driveThumb(src,800)}'/>${cap?epiH`<figcaption>${cap}</figcaption>`:""}</figure>`;
     }
-    function gallery(cells){ return cells?"<div class='grid'>"+cells+"</div>":""; }
-    function sec(title,html){return "<h2 style='font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:#8C8C8A;margin:24px 0 8px;border-bottom:1px solid #E2E2E0;padding-bottom:5px'>"+title+"</h2>"+html;}
-    function row(label,val){return "<div style='display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #F4F4F2;font-size:13px'><span style='color:#8C8C8A'>"+label+"</span><span>"+val+"</span></div>";}
-    function badge(txt,green){return "<span style='padding:2px 10px;border-radius:100px;font-size:11px;font-weight:600;background:"+(green?"#E8F2ED":"#F7E7E4")+";color:"+(green?"#3d6b52":"#C0392B")+"'>"+txt+"</span>";}
-    function photoRow(arr,cap){if(!arr||!arr.length)return "";return gallery(arr.map(function(x,i){return cell(x,(cap||"")+((cap&&arr.length>1)?(" "+(i+1)):""));}).join(""));}
+    function gallery(cells){ return cells.length?epiH`<div class='grid'>${cells}</div>`:""; }
+    function sec(title,html){return epiH`<h2 style='font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:#8C8C8A;margin:24px 0 8px;border-bottom:1px solid #E2E2E0;padding-bottom:5px'>${title}</h2>${html}`;}
+    function row(label,val){return epiH`<div style='display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #F4F4F2;font-size:13px'><span style='color:#8C8C8A'>${label}</span><span>${val}</span></div>`;}
+    function badge(txt,green){return epiH`<span style='padding:2px 10px;border-radius:100px;font-size:11px;font-weight:600;background:${green?"#E8F2ED":"#F7E7E4"};color:${green?"#3d6b52":"#C0392B"}'>${txt}</span>`;}
+    function photoRow(arr,cap){if(!arr||!arr.length)return "";return gallery(arr.map(function(x,i){return cell(x,(cap||"")+((cap&&arr.length>1)?(" "+(i+1)):""));}));}
     /* Devuelve CELDAS, no un bloque: así todas las fotos del reporte caen en una
        sola rejilla continua en vez de abrir una fila nueva por cada rótulo. */
-    function cleanSlot(title, val, isArr){var p=isArr?(Array.isArray(val)?val.filter(isP):[]):(isP(val)?[val]:[]);return p.map(function(x,i){return cell(x,title+(p.length>1?(" "+(i+1)):""));}).join("");}
+    function cleanSlot(title, val, isArr){var p=isArr?(Array.isArray(val)?val.filter(isP):[]):(isP(val)?[val]:[]);return p.map(function(x,i){return cell(x,title+(p.length>1?(" "+(i+1)):""));});}
 
+    var estilos=epiH`<style>body{font-family:Georgia,serif;max-width:800px;margin:30px auto;color:#1E1E1E;line-height:1.6}h1{font-size:24px;font-weight:400;margin:0 0 4px}.sub{font-size:11px;color:#8C8C8A;letter-spacing:.2em;text-transform:uppercase;margin-bottom:24px}@media print{body{margin:15px}.no-break{page-break-inside:avoid}}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:8px}.ph{margin:0;break-inside:avoid;page-break-inside:avoid}.ph img{width:100%;height:155px;object-fit:cover;border-radius:6px;border:1px solid #E2E2E0;display:block}.ph figcaption{font-family:Helvetica,Arial,sans-serif;font-size:8.5px;color:#8C8C8A;letter-spacing:.08em;text-transform:uppercase;margin-top:4px;line-height:1.35}</style>`;
     var L = [
-      "<html><head><meta charset='UTF-8'><style>",
-      "body{font-family:Georgia,serif;max-width:800px;margin:30px auto;color:#1E1E1E;line-height:1.6}",
-      "h1{font-size:24px;font-weight:400;margin:0 0 4px}",
-      ".sub{font-size:11px;color:#8C8C8A;letter-spacing:.2em;text-transform:uppercase;margin-bottom:24px}",
-      "@media print{body{margin:15px}.no-break{page-break-inside:avoid}}",
-      ".grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:8px}",
-      ".ph{margin:0;break-inside:avoid;page-break-inside:avoid}",
-      ".ph img{width:100%;height:155px;object-fit:cover;border-radius:6px;border:1px solid #E2E2E0;display:block}",
-      ".ph figcaption{font-family:Helvetica,Arial,sans-serif;font-size:8.5px;color:#8C8C8A;letter-spacing:.08em;text-transform:uppercase;margin-top:4px;line-height:1.35}",
-      "</style><title>"+rep.propiedad+"</title></head><body>",
-      "<h1>"+rep.propiedad+"</h1>",
-      "<div class='sub'>"+rep.categoria+" · "+fmtDate(rep.fecha)+"</div>",
-      sec("Resumen general",
-        row("Técnico", vn)+
-        row("Fecha", fmtDate(rep.fecha))+
-        row("Total", rep.total?"Q"+rep.total:"Sin tarifa")+
-        row("Estado de pago", badge(rep.paid?"✓ Pagado":"● Pendiente", rep.paid))+
-        (rep.pagadoPor?row("Pagador", rep.pagadoPor):"")+
-        (rep.comentarios?row("Notas", rep.comentarios):"")
-      ),
-      rep.descripcion?sec("Trabajo realizado","<p style='font-size:13px;margin:0'>"+rep.descripcion+"</p>"):"",
+      epiH`<h1>${rep.propiedad}</h1>`,
+      epiH`<div class='sub'>${rep.categoria} · ${fmtDate(rep.fecha)}</div>`,
+      sec("Resumen general",[
+        row("Técnico", vn),
+        row("Fecha", fmtDate(rep.fecha)),
+        row("Total", rep.total?"Q"+rep.total:"Sin tarifa"),
+        row("Estado de pago", badge(rep.paid?"✓ Pagado":"● Pendiente", rep.paid)),
+        rep.pagadoPor?row("Pagador", rep.pagadoPor):"",
+        rep.comentarios?row("Notas", rep.comentarios):""
+      ]),
+      rep.descripcion?sec("Trabajo realizado",epiH`<p style='font-size:13px;margin:0'>${rep.descripcion}</p>`):"",
     ];
 
     /* QA */
     var qaLabels={pendiente:"En revisión",aprobada:"✓ Aprobada",correccion:"⚠ Corrección requerida",corregido:"✓ Corregida",futuro:"→ Tomado en cuenta"};
     if(rep.qaStatus){
-      L.push(sec("Control de calidad",
-        row("Estado", qaLabels[rep.qaStatus]||rep.qaStatus)+
-        (rep.qaComentario?row("Comentario admin", rep.qaComentario):"")+
-        (rep.qaRespuesta?row("Respuesta técnico", rep.qaRespuesta):"")
-      ));
+      L.push(sec("Control de calidad",[
+        row("Estado", qaLabels[rep.qaStatus]||rep.qaStatus),
+        rep.qaComentario?row("Comentario admin", rep.qaComentario):"",
+        rep.qaRespuesta?row("Respuesta técnico", rep.qaRespuesta):""
+      ]));
     }
 
     /* Inventario */
     if(isCl&&inv.length>0){
-      var invHtml="";
+      var invHtml=[];
       inv.forEach(function(x){
         var ok=x.estado==="ok";
-        invHtml+=row(x.name,"<span style='color:"+(ok?"#3d6b52":"#C0392B")+";font-weight:600'>"+(ok?"✓ OK":"✗ Falta")+(x.cantidad>0?" ("+x.cantidad+")":"")+"</span>");
-        if(isP(x.foto))invHtml+=photoRow([x.foto],x.name);
+        invHtml.push(row(x.name,epiH`<span style='color:${ok?"#3d6b52":"#C0392B"};font-weight:600'>${(ok?"✓ OK":"✗ Falta")+(x.cantidad>0?" ("+x.cantidad+")":"")}</span>`));
+        if(isP(x.foto))invHtml.push(photoRow([x.foto],x.name));
       });
       L.push(sec("Inventario ("+inv.length+" ítems)",invHtml));
     }
 
     /* Daños */
     if(isCl&&rep.hayDanios&&danios.length>0){
-      var dmgHtml="";
-      danios.forEach(function(d,i){
-        dmgHtml+="<div class='no-break' style='background:#FFF5F5;border:1px solid #e8d0d0;border-radius:6px;padding:12px;margin-bottom:10px'>";
-        dmgHtml+="<div style='color:#C0392B;font-weight:700;margin-bottom:4px'>Daño "+(i+1)+": "+d.desc+"</div>";
-        if(d.origen)dmgHtml+=row("Origen",d.origen);
-        if(d.reparacion)dmgHtml+=row("Reparación",d.reparacion);
-        if(d.quienPaga)dmgHtml+=row("Cubre",d.quienPaga);
-        if(d.comentarios)dmgHtml+=row("Notas",d.comentarios);
-        var allFotos=(d.fotos||[]).concat(d.fotos2||[]).filter(isP);
-        if(allFotos.length)dmgHtml+=photoRow(allFotos,"Daño "+(i+1));
-        dmgHtml+="</div>";
+      var dmgHtml=danios.map(function(d,i){
+        return epiH`<div class='no-break' style='background:#FFF5F5;border:1px solid #e8d0d0;border-radius:6px;padding:12px;margin-bottom:10px'><div style='color:#C0392B;font-weight:700;margin-bottom:4px'>Daño ${i+1}: ${d.desc}</div>${[
+          d.origen?row("Origen",d.origen):"",
+          d.reparacion?row("Reparación",d.reparacion):"",
+          d.quienPaga?row("Cubre",d.quienPaga):"",
+          d.comentarios?row("Notas",d.comentarios):"",
+          photoRow((d.fotos||[]).concat(d.fotos2||[]).filter(isP),"Daño "+(i+1))
+        ]}</div>`;
       });
       L.push(sec("Daños reportados ("+danios.length+")",dmgHtml));
     }
-    if(isCl&&!rep.hayDanios) L.push(sec("Daños","<p style='color:#3d6b52;font-weight:600;font-size:13px;margin:0'>✓ Sin daños reportados</p>"));
+    if(isCl&&!rep.hayDanios) L.push(sec("Daños",epiH`<p style='color:#3d6b52;font-weight:600;font-size:13px;margin:0'>✓ Sin daños reportados</p>`));
 
     /* All cleaning photos */
     if(isCl){
-      var photoHtml="";
-      photoHtml+=cleanSlot("Foto en uniforme", rep.fotoUniforme, false);
-      photoHtml+=cleanSlot("Piso general", rep.fotoPisoGeneral, false);
-      if(rep.fotosHabitaciones)rep.fotosHabitaciones.forEach(function(f,i){photoHtml+=cleanSlot("Cuarto "+(i+1),f,false);});
-      if(rep.fotosBanos)rep.fotosBanos.forEach(function(b,i){if(b){photoHtml+=cleanSlot("Baño "+(i+1)+" – Ducha",b.ducha,false);photoHtml+=cleanSlot("Baño "+(i+1)+" – Inodoro",b.inodoro,false);}});
+      var photoHtml=[];
+      photoHtml.push(cleanSlot("Foto en uniforme", rep.fotoUniforme, false));
+      photoHtml.push(cleanSlot("Piso general", rep.fotoPisoGeneral, false));
+      if(rep.fotosHabitaciones)rep.fotosHabitaciones.forEach(function(f,i){photoHtml.push(cleanSlot("Cuarto "+(i+1),f,false));});
+      if(rep.fotosBanos)rep.fotosBanos.forEach(function(b,i){if(b){photoHtml.push(cleanSlot("Baño "+(i+1)+" – Ducha",b.ducha,false));photoHtml.push(cleanSlot("Baño "+(i+1)+" – Inodoro",b.inodoro,false));}});
       ["fotosMicroondas","fotosCafetera","fotosEcofiltro","fotosLavatrastos","fotosRefrigerador","fotosEstufa","fotosTv","fotosSillon","fotosInsumos","fotosDebajoCama","fotosCloset","fotosRegadera","fotosDucha","fotosMicroondas2","fotosPlatos","fotosDetrasElect"].forEach(function(k){
         var lbl={"fotosMicroondas":"Microondas","fotosCafetera":"Cafetera","fotosEcofiltro":"Ecofiltro","fotosLavatrastos":"Lavatrastos","fotosRefrigerador":"Refrigerador","fotosEstufa":"Estufa","fotosTv":"Televisor","fotosSillon":"Sillón","fotosInsumos":"Insumos de cortesía","fotosDebajoCama":"Debajo de la cama","fotosCloset":"Clóset / Blancos","fotosRegadera":"Regadera","fotosDucha":"Ducha / Mampara","fotosMicroondas2":"Microondas interior","fotosPlatos":"Platos y cubiertos","fotosDetrasElect":"Detrás electrodomésticos"}[k]||k;
-        photoHtml+=cleanSlot(lbl,rep[k],false);
+        photoHtml.push(cleanSlot(lbl,rep[k],false));
       });
-      if(rep.fotosVentanas)photoHtml+=cleanSlot("Ventanas",rep.fotosVentanas,true);
-      if(rep.fotosGavetas)photoHtml+=cleanSlot("Gavetas",rep.fotosGavetas,true);
-      if(rep.fotosDrenajes)rep.fotosDrenajes.forEach(function(f,i){photoHtml+=cleanSlot("Drenaje baño "+(i+1),f,false);});
-      if(rep.fotosDetalle)photoHtml+=cleanSlot("Detalle extra",rep.fotosDetalle,true);
-      if(photoHtml) L.push(sec("Evidencia fotográfica de limpieza",gallery(photoHtml)));
+      if(rep.fotosVentanas)photoHtml.push(cleanSlot("Ventanas",rep.fotosVentanas,true));
+      if(rep.fotosGavetas)photoHtml.push(cleanSlot("Gavetas",rep.fotosGavetas,true));
+      if(rep.fotosDrenajes)rep.fotosDrenajes.forEach(function(f,i){photoHtml.push(cleanSlot("Drenaje baño "+(i+1),f,false));});
+      if(rep.fotosDetalle)photoHtml.push(cleanSlot("Detalle extra",rep.fotosDetalle,true));
+      fotosDeMas(rep).filter(function(x){ return x.k!=="fotosTarjetas"; }).forEach(function(x){ photoHtml.push(cleanSlot(x.t,x.v,Array.isArray(x.v))); });
+      photoHtml=photoHtml.filter(function(c){ return c.length; });
+      if(photoHtml.length) L.push(sec("Evidencia fotográfica de limpieza",gallery(photoHtml)));
     }
 
-    L.push("<div style='margin-top:36px;padding-top:10px;border-top:1px solid #E2E2E0;font-size:10px;color:#aaa;text-align:center'>Spacio AM · Generado "+new Date().toLocaleString("es-GT")+"</div></body></html>");
-    var w=window.open("","_blank","width=900,height=750");
+    L.push(epiH`<div style='margin-top:36px;padding-top:10px;border-top:1px solid #E2E2E0;font-size:10px;color:#aaa;text-align:center'>Spacio AM · Generado ${new Date().toLocaleString("es-GT")}</div>`);
+    var w=epiVentana({titulo:rep.propiedad, estilos:estilos, cuerpo:L}, "width=900,height=750");
     if(!w) return;
-    w.document.write(L.join(""));
-    w.document.close();
     setTimeout(function(){w.print();},700);
   }
 
@@ -12016,6 +12590,8 @@ function CleaningPhotoGallery({rep}) {
   /* Detail */
   slot("Debajo de la cama",      rep.fotosDebajoCama,    false);
   slot("Clóset / Blancos",       rep.fotosCloset,        false);
+
+  fotosDeMas(rep).forEach(function(x){ slot(x.t, x.v, Array.isArray(x.v)); });
 
   /* Prof-only */
   slot("Regadera",               rep.fotosRegadera,      false);
@@ -12777,7 +13353,7 @@ function VerComoCfg({vendors, onVerComo}){
         {lista.map(function(v){
           return (
             <button key={v.id} onClick={function(){ onVerComo(v.id); try{window.scrollTo(0,0);}catch(_){} }}
-              style={{padding:"8px 14px",minHeight:40,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif",display:"flex",alignItems:"center",gap:7}}>
+              style={{padding:"8px 14px",minHeight:44,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif",display:"flex",alignItems:"center",gap:7}}>
               {vendorDisplay(v)}
               {v.isAdmin&&<span style={{fontSize:8.5,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",color:C.taupe}}>Admin</span>}
             </button>
@@ -14258,7 +14834,7 @@ function ConciliacionGate({reservas, schedules, props, vendors, adminVendor, hoy
     setRes(Object.assign({}, hospConciliar(lista, schedules, reservas, fecha), {leidos:lista.length}));
   }
   var IN={width:"100%",boxSizing:"border-box",border:"1.5px solid "+C.gray,borderRadius:12,padding:"11px 13px",fontSize:12.5,fontFamily:"Montserrat,sans-serif",outline:"none",background:"#fff",color:C.black,resize:"vertical"};
-  var tabBtn=function(on){ return {flex:1,padding:"9px 12px",minHeight:40,borderRadius:"var(--sa-pill)",border:"1.5px solid "+(on?C.black:C.gray),background:on?C.black:"#fff",color:on?"#fff":C.earth,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}; };
+  var tabBtn=function(on){ return {flex:1,padding:"9px 12px",minHeight:44,borderRadius:"var(--sa-pill)",border:"1.5px solid "+(on?C.black:C.gray),background:on?C.black:"#fff",color:on?"#fff":C.earth,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}; };
 
   return (
     <Overlay>
@@ -15807,7 +16383,7 @@ function ProgramacionAdmin({activo, schedVers, schedules, onSvSchedules, vendors
                 {faltantes.length} checkout{faltantes.length===1?"":"s"} sin limpieza programada
               </div>
             </div>
-            {resto.length>0&&<button onClick={function(){proponer(false, !tarde&&deHoy.length>0);}} disabled={busy==="gen"} style={{padding:"9px 15px",minHeight:40,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:11.5,fontWeight:700,cursor:busy==="gen"?"wait":"pointer",fontFamily:"Montserrat,sans-serif",flexShrink:0}}>{busy==="gen"?"Calculando…":"Repartir "+resto.length}</button>}
+            {resto.length>0&&<button onClick={function(){proponer(false, !tarde&&deHoy.length>0);}} disabled={busy==="gen"} style={{padding:"9px 15px",minHeight:44,borderRadius:"var(--sa-pill)",border:"none",background:C.black,color:"#fff",fontSize:11.5,fontWeight:700,cursor:busy==="gen"?"wait":"pointer",fontFamily:"Montserrat,sans-serif",flexShrink:0}}>{busy==="gen"?"Calculando…":"Repartir "+resto.length}</button>}
           </div>
 
           {/* Los de hoy, pasada la hora de corte */}
@@ -17761,6 +18337,8 @@ function repSlots(r){
   add("closet","Clóset y blancos",r.fotosCloset);
   add("ventanas","Ventanas",r.fotosVentanas);
   add("detalle","Detalle extra",r.fotosDetalle);
+  var SITIO={fotosDebajoCamaArr:"cama",fotosPisoComun:"piso",fotosFregadero:"lavatrastos"};
+  fotosDeMas(r).forEach(function(x){ add(SITIO[x.k]||"otras",x.t,x.v); });
   return out;
 }
 /* Qué foto sirve para juzgar cada tipo de falla. */
@@ -18832,7 +19410,7 @@ function PhotoLightbox({photos, initialIdx, onClose}) {
         {total>1&&<button onClick={next} style={{position:"absolute",right:-48,background:"rgba(255,255,255,.15)",border:"none",color:"#fff",fontSize:28,width:40,height:40,borderRadius:"50%",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",zIndex:2}}>›</button>}
       </div>
       <div style={{color:"rgba(255,255,255,.6)",fontSize:12,letterSpacing:".1em"}}>{idx+1} / {total}</div>
-      <a href={src} target="_blank" rel="noopener noreferrer" onClick={function(e){e.stopPropagation();}} style={{color:"rgba(255,255,255,.5)",fontSize:11,textDecoration:"none",display:"inline-flex",alignItems:"center",gap:5}}><Icon name="arrowUpRight" size={13} stroke="rgba(255,255,255,.5)"/>Abrir en Drive</a>
+      <a href={epiEnlace(src)} target="_blank" rel="noopener noreferrer" onClick={function(e){e.stopPropagation();}} style={{color:"rgba(255,255,255,.5)",fontSize:11,textDecoration:"none",display:"inline-flex",alignItems:"center",gap:5}}><Icon name="arrowUpRight" size={13} stroke="rgba(255,255,255,.5)"/>Abrir en Drive</a>
     </div>
   );
 }
@@ -18847,17 +19425,34 @@ function adv_load(){ try{var v=localStorage.getItem("sam_adelantos");return v?JS
    el 25-oct una carga sin adelantos sembró la lista de arranque encima y se perdió un adelanto activo. */
 var ADV_LEIDOS=false;
 function adv_avisar(msg){ try{ apiCall("logEvento",{tipo:"error",detalle:msg,usuario:"app"}).catch(function(){}); }catch(_){} }
-/* opts.borrar = [ids] que se quitan a propósito. El servidor rechaza cualquier otro adelanto sin pagar que desaparezca. */
-function adv_persist(list, opts){
+/* El mismo adelanto con el mismo contrato va una sola vez (al reintentar puede venir también en la lista recién leída). */
+function adv_sinRepetir(list){
+  if(!Array.isArray(list)) return list;
+  var ya={}; return list.filter(function(a){ var k=a&&a.docs&&a.docs.id?a.id+"|"+a.docs.id:""; if(!k) return true; if(ya[k]) return false; ya[k]=1; return true; });
+}
+/* opts.borrar = [ids] que se quitan a propósito. El servidor rechaza cualquier otro adelanto sin pagar que desaparezca.
+   Devuelve (cuando el servidor contesta) si se guardó: true, false, o la respuesta con lo que no quedó (adv_quedo). En el teléfono no queda copia. */
+async function adv_persist(list, opts){
   if(!Array.isArray(list)) return false;
-  try{ localStorage.setItem("sam_adelantos", JSON.stringify(list)); }catch(e){}
-  if(IS_CLAUDE_SANDBOX) return true;
+  if(IS_CLAUDE_SANDBOX){ try{ localStorage.setItem("sam_adelantos", JSON.stringify(list)); }catch(e){} return true; }
   if(!ADV_LEIDOS){ adv_avisar("Se evitó guardar adelantos: todavía no se habían leído del servidor ("+list.length+" en el teléfono)."); return false; }
   var body={key:"adelantos",value:list};
   var borrar=(opts&&Array.isArray(opts.borrar))?opts.borrar.filter(function(x){return x!=null;}):[];
   if(borrar.length) body.borrar=borrar;
-  try{ apiCall("saveConfig",body).catch(function(e){ adv_avisar("El servidor no guardó los adelantos: "+((e&&e.message)||e)); }); }catch(e){}
-  return true;
+  try{ var r=await apiCall("saveConfig",body); return r&&r.descartados?r:true; }
+  catch(e){ adv_avisar("El servidor no guardó los adelantos: "+((e&&e.message)||e)); return false; }
+}
+/* ¿Quedó guardado lo que esta persona cambió? Si el servidor no tomó algo (r.descartados), en la pantalla queda lo que él
+   tiene (r.vivos). Un adelanto que ya había cambiado en otra pantalla se pone al día sin avisar. */
+function adv_quedo(r, lista, antes, set, opts){
+  if(!r||!r.descartados) return !!r;
+  var vivos={}, no={}, era=antes||[]; (r.vivos||[]).forEach(function(a){ vivos[String(a.id)]=a; }); r.descartados.forEach(function(id){ no[String(id)]=1; });
+  var mal=lista.some(function(a){ return no[String(a.id)]&&era.indexOf(a)<0; })||era.some(function(a){ return no[String(a.id)]&&!lista.some(function(x){ return x.id===a.id; }); });
+  if(!mal&&opts&&opts.confirmar) set(lista);
+  set(function(prev){ var hay={}; (prev||[]).forEach(function(a){ hay[String(a.id)]=1; });
+    return (prev||[]).filter(function(a){ return !no[String(a.id)]||vivos[String(a.id)]; }).map(function(a){ return vivos[String(a.id)]||a; }).concat((r.vivos||[]).filter(function(a){ return !hay[String(a.id)]; })); });
+  if(mal&&!(opts&&(opts.solo||opts.confirmar))){ try{ alert(r.motivo||V_FUERA); }catch(_){} }
+  return !mal;
 }
 /* Lo que llegó en la carga → lista lista para usar, o null si los adelantos NO llegaron.
    Solo una lista real (o la confirmación del servidor de que la clave no existe) habilita guardar. */
@@ -18867,6 +19462,7 @@ function adv_desdeCarga(d, vendors){
   else if(d && d.adelantosExiste===false) base=[];
   if(!base) return null;
   ADV_LEIDOS=true;
+  if(!(EPI_YO&&EPI_YO.principal)&&!IS_CLAUDE_SANDBOX) return {list:base.map(function(a){ return Array.isArray(a.pausas)?a:Object.assign({},a,{pausas:[]}); }), changed:false};   /* su parte de la lista no se corrige aquí */
   return adv_migrate(base, vendors);
 }
 function normNm(s){ return (s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim(); }
@@ -19275,22 +19871,23 @@ function printContract(adv){
   var cons = advContracts(adv);
   function depHtml(dep){
     if(!dep) return "";
-    var src=dep.url?dep.url:dep.data;
-    if((dep.type||"").indexOf("image/")===0) return "<div class='dep'><div class='dep-t'>Comprobante de depósito</div><img src='"+driveThumb(src,1000)+"'/></div>";
-    return "<div class='dep'><div class='dep-t'>Comprobante de depósito</div><div class='dep-f'>"+String(dep.name||"Documento adjunto").replace(/</g,"&lt;")+(dep.url?" · <a href='"+driveOpen(dep.url)+"'>abrir</a>":"")+"</div></div>";
+    var src=dep.url?dep.url:dep.data, abre=dep.url?driveOpen(dep.url):"";
+    if((dep.type||"").indexOf("image/")===0) return epiH`<div class='dep'><div class='dep-t'>Comprobante de depósito</div><img src='${driveThumb(src,1000)}'/></div>`;
+    return epiH`<div class='dep'><div class='dep-t'>Comprobante de depósito</div><div class='dep-f'>${dep.name||"Documento adjunto"}${abre?epiH` · <a href='${abre}'>abrir</a>`:""}</div></div>`;
   }
   var sections = cons.map(function(c,i){
     var av=Object.assign({vendorName:adv.vendorName},c);
-    var txt=c.contractText||buildContractText(av);
-    var body=txt.split("\n").map(function(l){ return l.trim()? "<p style='margin:0 0 10px'>"+l.replace(/</g,"&lt;")+"</p>" : "<div style='height:8px'></div>"; }).join("");
-    var head=cons.length>1?"<div class='cn'>Contrato "+(i+1)+" · Q"+(c.monto||0).toLocaleString("es-GT")+"</div>":"";
-    var firma=c.firma?"<img class='fsig' src='"+driveThumb(c.firma,800)+"'/>":"";
-    return "<section class='c'>"+head+"<h1>SOLICITUD Y RECIBO DE ADELANTO DE PAGO</h1>"+body+firma+"<div class='sig'>"+(adv.vendorName||"")+"</div>"+depHtml(c.comprobanteDeposito)+"</section>";
-  }).join("<div class='pb'></div>");
-  var html = "<html><head><meta charset='UTF-8'><title>Adelanto — "+(adv.vendorName||"")+"</title>"
-    + "<style>body{font-family:Georgia,serif;max-width:720px;margin:40px auto;padding:0 28px;color:#3E3F3F;line-height:1.65}h1{font-size:22px;font-weight:400;letter-spacing:.04em;text-align:center;margin:0 0 30px}p{font-size:14px}.cn{font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:#E9826A;font-weight:700;margin-bottom:14px}.fsig{max-height:60px;display:block;margin:54px 0 2px}.sig{margin-top:6px;border-top:1px solid #3E3F3F;width:300px;padding-top:6px;font-size:13px}.dep{margin-top:28px;border-top:1px solid #D8D4CE;padding-top:14px}.dep-t{font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:#938B8A;font-weight:700;margin-bottom:10px}.dep img{max-width:100%;border:1px solid #D8D4CE;border-radius:8px}.dep-f{font-size:13px;background:#F5F3F0;border:1px solid #D8D4CE;border-radius:8px;padding:12px 14px}.pb{page-break-after:always}@media print{body{margin:20px}}</style>"
-    + "</head><body>"+sections+"</body></html>";
-  var w=window.open("","_blank","width=820,height=900"); if(!w) return; w.document.write(html); w.document.close();
+    var txt=String(c.contractText||buildContractText(av));
+    var body=txt.split("\n").map(function(l){ return l.trim()? epiH`<p style='margin:0 0 10px'>${l}</p>` : epiH`<div style='height:8px'></div>`; });
+    var head=cons.length>1?epiH`<div class='cn'>Contrato ${i+1} · Q${(c.monto||0).toLocaleString("es-GT")}</div>`:"";
+    var firma=c.firma?epiH`<img class='fsig' src='${driveThumb(c.firma,800)}'/>`:"";
+    return epiH`${i?epiH`<div class='pb'></div>`:""}<section class='c'>${head}<h1>SOLICITUD Y RECIBO DE ADELANTO DE PAGO</h1>${body}${firma}<div class='sig'>${adv.vendorName||""}</div>${depHtml(c.comprobanteDeposito)}</section>`;
+  });
+  epiVentana({
+    titulo:"Adelanto — "+(adv.vendorName||""),
+    estilos:epiH`<style>body{font-family:Georgia,serif;max-width:720px;margin:40px auto;padding:0 28px;color:#3E3F3F;line-height:1.65}h1{font-size:22px;font-weight:400;letter-spacing:.04em;text-align:center;margin:0 0 30px}p{font-size:14px}.cn{font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:#E9826A;font-weight:700;margin-bottom:14px}.fsig{max-height:60px;display:block;margin:54px 0 2px}.sig{margin-top:6px;border-top:1px solid #3E3F3F;width:300px;padding-top:6px;font-size:13px}.dep{margin-top:28px;border-top:1px solid #D8D4CE;padding-top:14px}.dep-t{font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:#938B8A;font-weight:700;margin-bottom:10px}.dep img{max-width:100%;border:1px solid #D8D4CE;border-radius:8px}.dep-f{font-size:13px;background:#F5F3F0;border:1px solid #D8D4CE;border-radius:8px;padding:12px 14px}.pb{page-break-after:always}@media print{body{margin:20px}}</style>`,
+    cuerpo:sections
+  }, "width=820,height=900");
 }
 
 /* ═════════════════════════════════════════════════════════════════
@@ -19308,6 +19905,11 @@ function pg_load(){
     return arr;
   }catch(e){ return null; }
 }
+/* La copia de este navegador es solo el rescate de lo que aún no llega a la hoja: con todo guardado, no queda nada. */
+function pg_guardarLocal(list){
+  try{ if(list&&list.length) localStorage.setItem("sam_pagos", JSON.stringify(list)); else localStorage.removeItem("sam_pagos"); }catch(e){}
+}
+function pg_sinLlegar(list){ return (list||[]).filter(function(p){ return p&&p.id!=null&&!PG_IDS[String(p.id)]; }); }
 /* Cuántos comprobantes se han visto de verdad, y si la última lectura del Sheet
    trajo todos los campos que decía traer. */
 var PG_SEEN_MAX=0;
@@ -19328,6 +19930,54 @@ function pgClave(p){
   if(p.id!=null&&p.id!=="") return "id:"+p.id;
   return p.folio?"f:"+p.folio:"";
 }
+/* Un trabajo va en un solo comprobante (el servidor lo cuida: pggRepetidos_ en pagosguardar.js). PAGANDO: los trabajos cuyo
+   pago se está guardando. PG_PAGA: quien entró puede pagar. */
+var PAGANDO={}, PG_PAGA=IS_CLAUDE_SANDBOX, pgUsarLeida=null;
+/* Dos listas de este navegador. «espera»: los comprobantes que se están pagando, hasta que sus trabajos quedan como pagados
+   ({p, avisado, faltan}). «fuera»: los que Epi no guardó ({p, motivo, en}), solo de copia: no se mandan otra vez. */
+var PG_MEM={};
+function pg_lee(k){ if(PG_MEM[k]) return PG_MEM[k]; try{ var l=JSON.parse(localStorage.getItem("sam_pagos_"+k)||"[]"); return Array.isArray(l)?l:[]; }catch(_){ return []; } }
+function pg_pone(k,l){ try{ if(l.length) localStorage.setItem("sam_pagos_"+k,JSON.stringify(l)); else localStorage.removeItem("sam_pagos_"+k); delete PG_MEM[k]; }catch(_){ PG_MEM[k]=l; } }
+function pg_yaNoEspera(ids){ pg_pone("espera", pg_lee("espera").filter(function(e){ return !ids[String(e.p.id)]; })); }
+function pg_esperar(mios){
+  var hay=pg_lee("espera"); pg_pone("espera", hay.concat(mios.filter(function(p){ return !hay.some(function(e){ return String(e.p.id)===String(p.id); }); }).map(function(p){ return {p:p}; })));
+}
+/* Lo que se le dice a quien paga cuando un comprobante no entró, con los trabajos que quedaron sin ninguno. */
+function pgDiceFuera(r){
+  if(!r||!r.descartados||!((r.caidos||[]).length||r.descartados.some(function(id){ return PG_IDS[String(id)]; }))) return "";
+  var van={}, sin=[]; (r.caidos||[]).forEach(function(p){ (p.tecnicos||[]).forEach(function(t){ (t.trabajos||[]).forEach(function(w){
+    var id=String(w.repId==null?"":w.repId); if(!id||van[id]||pgComprobanteDe(r.lista,id)) return; van[id]=1;
+    sin.push("· "+(w.propiedad||"—")+" · "+fmtDate(w.fecha)+" · "+pgMoney(w.monto||0));
+  }); }); });
+  return (r.motivo||V_FUERA)+(sin.length?"\n\nQued"+(sin.length===1?"ó un trabajo":"aron "+sin.length+" trabajos")+" sin comprobante y sin pagar. Págal"+(sin.length===1?"o":"os")+" otra vez:\n"+sin.slice(0,12).join("\n")+(sin.length>12?"\n· y "+(sin.length-12)+" más":""):"");
+}
+/* Los pagos como están en la hoja, más los de aquí que no han llegado. null si no se pudo leer entera. */
+async function pgReleer(pagos){
+  if(IS_CLAUDE_SANDBOX) return pagos;
+  try{
+    var l=pg_merge(await apiCall("getConfig")||{}); if(!Array.isArray(l)||!PG_COMPLETE) return null;
+    var todo=pgSinAnulados(l.concat(pg_sinLlegar(pagos))).sort(function(a,b){ return (b.createdAt||0)-(a.createdAt||0); });
+    PG_SEEN_MAX=todo.length; if(pgUsarLeida) pgUsarLeida(todo); return todo;
+  }catch(_){ return null; }
+}
+/* Los que sí quedaron de una lista que se mandó a guardar, y lo que se dice de los que no. */
+function pgQuedaron(r, nuevos){ var no={}; ((r&&r.descartados)||[]).forEach(function(id){ no[String(id)]=1; }); return nuevos.filter(function(p){ return !no[String(p.id)]; }); }
+function pgNoEntraron(n){ return n?" "+n+" no se "+(n===1?"guardó: sus trabajos ya están":"guardaron: sus trabajos ya están")+" en otro comprobante.":""; }
+/* Avisa por correo a cada persona incluida en el comprobante. */
+function pgAvisar(pago, vendors){
+  try{
+    var _sem=(pago.rangoDesde||pago.rangoHasta)?(fmtDate(pago.rangoDesde)+(pago.rangoHasta&&pago.rangoHasta!==pago.rangoDesde?" al "+fmtDate(pago.rangoHasta):"")):"";
+    (pago.tecnicos||[]).forEach(function(t){
+      if(!t.vendorEmail) return;
+      notifyTemplate(resolveNotifRecipients("comprobantePago", vendors, [t.vendorEmail]), "comprobantePago", {tecnico:t.vendorName, semana:_sem, trabajos:(t.trabajos?t.trabajos.length:0)+" trabajos", subtotal:"Q"+(t.subtotal||0).toLocaleString(), descuento:"− Q"+(t.adelanto||0).toLocaleString(), total:"Q"+(t.neto||0).toLocaleString(), folio:pago.folio});
+    });
+  }catch(_){}
+}
+function pgTrabajos(p){
+  var ids=[]; ((p&&p.tecnicos)||[]).forEach(function(t){ ((t&&t.trabajos)||[]).forEach(function(w){ if(w&&w.repId!=null&&w.repId!=="") ids.push(String(w.repId)); }); });
+  return ids;
+}
+function pgComprobanteDe(pagos, repId){ return pgSinAnulados(pagos||[]).find(function(p){ return pgTrabajos(p).indexOf(String(repId))>=0; })||null; }
 /* Los ids que este app sabe que están guardados: con «permitirBorrar», lo que falta de aquí se pide quitar. */
 var PG_IDS={};
 function pgRecordarIds(list){ PG_IDS={}; (list||[]).forEach(function(p){ if(p&&p.id!=null) PG_IDS[String(p.id)]=1; }); }
@@ -19405,7 +20055,8 @@ function pg_persist(list, opts){
     return false;
   }
   PG_SEEN_MAX=Math.max(PG_SEEN_MAX,n);
-  try{ localStorage.setItem("sam_pagos", JSON.stringify(list)); }catch(e){}
+  pg_guardarLocal(IS_CLAUDE_SANDBOX?list:pg_sinLlegar(list));
+  if(IS_CLAUDE_SANDBOX) pgRecordarIds(list);
   if(IS_CLAUDE_SANDBOX) return {ok:true, lista:list, cambios:false, folios:{}};
   /* Una sola llamada: el servidor une esta lista con la del Sheet con su candado (pagosguardar.js). Lo que otra
      pantalla guardó y esta no tiene se conserva; un folio repetido recibe el siguiente libre. Nunca mandamos el
@@ -19413,13 +20064,18 @@ function pg_persist(list, opts){
   var borrar=[];
   if(permitido){ var ahora={}; list.forEach(function(p){ if(p&&p.id!=null) ahora[String(p.id)]=1; }); borrar=Object.keys(PG_IDS).filter(function(id){ return !ahora[id]; }); }
   var quitarSoporte=(opts&&opts.quitarSoporte)||[];
-  return apiCall("guardarPagos",{lista:pg_lean(list), borrar:borrar, quitarSoporte:quitarSoporte},{timeout:60000}).then(function(r){
+  var porPagar=pg_lee("espera").map(function(e){ return String(e.p.id); });   /* sus trabajos se marcan pagados cuando esto conteste (pggRepetidos_) */
+  return apiCall("guardarPagos",{lista:pg_lean(list), borrar:borrar, quitarSoporte:quitarSoporte, porPagar:porPagar},{timeout:60000}).then(function(r){
     r=r||{};
     var ren={}, sop={}, folios={};
     (r.renumerados||[]).forEach(function(x){ if(x&&x.id!=null){ ren[String(x.id)]=x.a; } });
     (r.soportes||[]).forEach(function(x){ if(x&&x.id!=null) sop[String(x.id)]=x.soporte; });
-    var cambios=!!((r.recuperados||[]).length||Object.keys(ren).length||Object.keys(sop).length);
-    var fin=list.map(function(p){
+    /* Uno que esta pantalla hizo y no quedó sale de la lista; lo que ya estaba guardado se queda. */
+    var fuera={}; (r.descartados||[]).forEach(function(id){ if(!PG_IDS[String(id)]) fuera[String(id)]=1; });
+    var guardadas=pg_lee("fuera"), caidos=list.filter(function(p){ return p&&p.id!=null&&fuera[String(p.id)]&&!guardadas.some(function(e){ return String(e.p.id)===String(p.id); }); });
+    if(caidos.length){ pg_pone("fuera", guardadas.concat(pg_lean(caidos).map(function(p){ return {p:p, motivo:r.motivo||"", en:Date.now()}; })).slice(-50)); pg_yaNoEspera(fuera); }
+    var cambios=!!((r.recuperados||[]).length||Object.keys(ren).length||Object.keys(sop).length||Object.keys(fuera).length);
+    var fin=list.filter(function(p){ return !(p&&p.id!=null&&fuera[String(p.id)]); }).map(function(p){
       if(!p||p.id==null) return p;
       var k=String(p.id), q=p;
       if(ren[k]) q=Object.assign({},q,{folio:ren[k],folioRepetido:p.folio});
@@ -19427,14 +20083,14 @@ function pg_persist(list, opts){
       return q;
     }).concat(pgSinAnulados(r.recuperados||[])).sort(function(a,b){ return (b.createdAt||0)-(a.createdAt||0); });
     fin.forEach(function(p){ if(p&&p.id!=null) folios[String(p.id)]=p.folio; });
-    PG_SEEN_MAX=Math.max(PG_SEEN_MAX,fin.length);
+    PG_SEEN_MAX=Object.keys(fuera).length?fin.length:Math.max(PG_SEEN_MAX,fin.length);
     pgRecordarIds(fin);
-    if(cambios){ try{ localStorage.setItem("sam_pagos", JSON.stringify(fin)); }catch(e){} }
-    return {ok:true, lista:fin, cambios:cambios, folios:folios};
+    pg_guardarLocal([]);
+    return {ok:true, lista:fin, cambios:cambios, folios:folios, descartados:r.descartados, motivo:r.motivo, caidos:caidos};
   }).catch(function(e){
     /* No llegó al Sheet: queda la copia de este navegador y vuelve sola al abrir Epi otra vez. */
     try{ apiCall("logEvento",{tipo:"error",detalle:"No se pudo guardar el historial de pagos: "+((e&&e.message)||"sin conexión")+" · queda la copia de este navegador",usuario:"app"}).catch(function(){}); }catch(_){}
-    return {ok:true, lista:list, cambios:false, folios:{}, remoto:false, error:(e&&e.message)||"sin conexión"};
+    return {ok:true, lista:list, cambios:false, folios:{}, remoto:false, contesto:!!(e&&e.contesto), error:(e&&e.message)||"sin conexión"};
   });
 }
 function pgMoney(n){ return epiMoney(n); }
@@ -19489,7 +20145,7 @@ function buildComprobante(repsPaid, opts){
   var totalBruto=tecnicos.reduce(function(s,t){return s+t.subtotal;},0);
   var totalDesc =tecnicos.reduce(function(s,t){return s+t.adelanto;},0);
   return {
-    id:"pg_"+Date.now()+"_"+Math.floor(Math.random()*1000),
+    id:"pg_"+Date.now()+"_"+Math.floor(Math.random()*1e6),
     folio: opts.folio||("CP-"+Date.now().toString(36).toUpperCase().slice(-6)),
     createdAt: Date.now(),
     fechaPago: todayStr(),
@@ -19526,7 +20182,6 @@ function pgFocusTechs(pago, focus){
 /* Recibo imprimible / PDF (window.print). focusEmail limita a un solo técnico. */
 function printComprobante(pago, company, focusEmail){
   if(!pago) return;
-  function esc(s){ return String(s==null?"":s).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c];}); }
   var coName=(company&&company.name)?company.name:"Spacio AM S.A.";
   var coNit =(company&&company.nit)?company.nit:"118287796";
   var techs=pgFocusTechs(pago, focusEmail);
@@ -19539,74 +20194,55 @@ function printComprobante(pago, company, focusEmail){
     : "—";
   var sections=techs.map(function(t){
     var rows=t.trabajos.map(function(w){
-      return "<tr><td class='dt'>"+fmtDate(w.fecha)+"</td><td>"+esc(w.propiedad)+"<div class='cat'>"+esc(w.categoria)+"</div></td><td class='num'>"+pgMoney(w.monto)+"</td></tr>";
-    }).join("");
-    var descRow=t.adelanto>0?"<tr class='disc'><td colspan='2'>Descuento — adelanto (cuota semanal)</td><td class='num'>−"+pgMoney(t.adelanto)+"</td></tr>":"";
-    return "<section class='grp'>"
-      + (multi?"<h2>"+esc(t.vendorName)+"</h2>":"")
-      + "<table><thead><tr><th>Fecha</th><th>Trabajo</th><th class='num'>Monto</th></tr></thead><tbody>"+rows+"</tbody>"
-      + "<tfoot>"
-      + "<tr class='sub'><td colspan='2'>Subtotal</td><td class='num'>"+pgMoney(t.subtotal)+"</td></tr>"
-      + descRow
-      + "<tr class='net'><td colspan='2'>Neto a pagar</td><td class='num'>"+pgMoney(t.neto)+"</td></tr>"
-      + "</tfoot></table></section>";
-  }).join("");
-  var grand = multi ? "<div class='grand'>"
-      + "<div class='gr'><span>Total bruto</span><b>"+pgMoney(gBruto)+"</b></div>"
-      + (gDesc>0?"<div class='gr disc'><span>Descuentos por adelanto</span><b>−"+pgMoney(gDesc)+"</b></div>":"")
-      + "<div class='gr net'><span>Total neto pagado</span><b>"+pgMoney(gNeto)+"</b></div>"
-      + "</div>" : "";
+      return epiH`<tr><td class='dt'>${fmtDate(w.fecha)}</td><td>${w.propiedad}<div class='cat'>${w.categoria}</div></td><td class='num'>${pgMoney(w.monto)}</td></tr>`;
+    });
+    var descRow=t.adelanto>0?epiH`<tr class='disc'><td colspan='2'>Descuento — adelanto (cuota semanal)</td><td class='num'>−${pgMoney(t.adelanto)}</td></tr>`:"";
+    return epiH`<section class='grp'>${multi?epiH`<h2>${t.vendorName}</h2>`:""}<table><thead><tr><th>Fecha</th><th>Trabajo</th><th class='num'>Monto</th></tr></thead><tbody>${rows}</tbody><tfoot><tr class='sub'><td colspan='2'>Subtotal</td><td class='num'>${pgMoney(t.subtotal)}</td></tr>${descRow}<tr class='net'><td colspan='2'>Neto a pagar</td><td class='num'>${pgMoney(t.neto)}</td></tr></tfoot></table></section>`;
+  });
+  var grand = multi ? epiH`<div class='grand'><div class='gr'><span>Total bruto</span><b>${pgMoney(gBruto)}</b></div>${gDesc>0?epiH`<div class='gr disc'><span>Descuentos por adelanto</span><b>−${pgMoney(gDesc)}</b></div>`:""}<div class='gr net'><span>Total neto pagado</span><b>${pgMoney(gNeto)}</b></div></div>` : "";
   var soporte="";
   if(pago.soporte&&(pago.soporte.url||pago.soporte.data)){
-    var sopSrc=pago.soporte.url?driveThumb(pago.soporte.url,1400):pago.soporte.data;
-    if((pago.soporte.type||"").indexOf("image/")===0){
-      soporte="<div class='sop'><div class='sop-t'>Comprobante de transferencia</div><img src='"+sopSrc+"' alt='soporte'/></div>";
-    } else {
-      soporte="<div class='sop'><div class='sop-t'>Comprobante de transferencia</div><div class='sop-f'>📄 "+esc(pago.soporte.name||"Documento adjunto (PDF)")+"</div></div>";
-    }
+    soporte=epiH`<div class='sop'><div class='sop-t'>Comprobante de transferencia</div>${(pago.soporte.type||"").indexOf("image/")===0
+      ? epiH`<img src='${driveThumb(pago.soporte.url||pago.soporte.data,1400)}' alt='soporte'/>`
+      : epiH`<div class='sop-f'>📄 ${pago.soporte.name||"Documento adjunto (PDF)"}</div>`}</div>`;
   }
-  var css="*{box-sizing:border-box}body{font-family:'Montserrat',-apple-system,Segoe UI,Roboto,sans-serif;color:#3E3F3F;max-width:760px;margin:32px auto;padding:0 34px;-webkit-font-smoothing:antialiased}"
-    +".hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #D8D4CE;padding-bottom:20px;margin-bottom:22px}"
-    +".hd img{height:56px;width:auto}"
-    +".co{text-align:right;font-size:11px;color:#938B8A;line-height:1.7;letter-spacing:.04em}.co b{color:#3E3F3F;font-size:13px;letter-spacing:.02em}"
-    +"h1{font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:26px;letter-spacing:.01em;margin:0 0 2px}"
-    +".elig{font-size:9.5px;letter-spacing:.28em;text-transform:uppercase;color:#E9826A;font-weight:700;margin-bottom:10px}"
-    +".meta{display:flex;flex-wrap:wrap;gap:26px;margin:0 0 26px;font-size:11px}"
-    +".meta div span{display:block;font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;color:#938B8A;font-weight:700;margin-bottom:3px}"
-    +".meta div b{font-size:13px;font-weight:600;color:#3E3F3F}"
-    +".grp{margin-bottom:22px}.grp h2{font-family:Georgia,serif;font-weight:400;font-size:17px;margin:0 0 8px;color:#3E3F3F}"
-    +"table{width:100%;border-collapse:collapse;font-size:12px}"
-    +"thead th{text-align:left;font-size:8.5px;letter-spacing:.16em;text-transform:uppercase;color:#938B8A;font-weight:700;padding:0 0 7px;border-bottom:1px solid #D8D4CE}"
-    +"tbody td{padding:9px 0;border-bottom:1px solid #EAE6E0;vertical-align:top}"
-    +".dt{color:#938B8A;white-space:nowrap;width:78px}.cat{font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:#938B8A;margin-top:3px}"
-    +".num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}"
-    +"tfoot td{padding:7px 0;font-size:12px}tfoot .sub td{color:#938B8A;padding-top:11px}"
-    +"tfoot .disc td{color:#E9826A}tfoot .net td{font-weight:700;font-size:13.5px;border-top:1.5px solid #3E3F3F;padding-top:9px}"
-    +".grand{margin-top:8px;border-top:2px solid #3E3F3F;padding-top:12px}"
-    +".grand .gr{display:flex;justify-content:space-between;font-size:12.5px;padding:4px 0;color:#938B8A}.grand .gr b{color:#3E3F3F;font-variant-numeric:tabular-nums}"
-    +".grand .disc b{color:#E9826A}.grand .net{font-size:15px;color:#3E3F3F;font-weight:700}.grand .net b{color:#3d6b52}"
-    +".sop{margin-top:28px;border-top:1px solid #D8D4CE;padding-top:16px}.sop-t{font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;color:#938B8A;font-weight:700;margin-bottom:10px}"
-    +".sop img{max-width:100%;border:1px solid #D8D4CE;border-radius:10px}.sop-f{font-size:12px;color:#3E3F3F;background:#F5F3F0;border:1px solid #D8D4CE;border-radius:8px;padding:12px 14px}"
-    +".ft{margin-top:36px;border-top:1px solid #EAE6E0;padding-top:12px;font-size:9.5px;color:#B8B2AC;text-align:center;letter-spacing:.04em}"
-    +"@media print{body{margin:0;padding:20px 26px}@page{margin:14mm}}";
-  var html="<html><head><meta charset='UTF-8'><title>Comprobante "+esc(pago.folio)+"</title>"
-    + "<link href='https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap' rel='stylesheet'>"
-    + "<style>"+css+"</style></head><body>"
-    + "<div class='hd'><img src='"+LOGO_STAMP+"' alt='Spacio AM'/><div class='co'><b>"+esc(coName)+"</b><br>NIT: "+esc(coNit)+"</div></div>"
-    + "<div class='elig'>Comprobante de pago · "+pgTipoLabel(pago.tipo)+"</div>"
-    + "<h1>"+(((focusEmail||techs.length===1)&&techs[0])?esc(techs[0].vendorName):"Pago a técnicos")+"</h1>"
-    + "<div class='meta'>"
-    +   "<div><span>Folio</span><b>"+esc(pago.folio)+"</b></div>"
-    +   "<div><span>Fecha de pago</span><b>"+fmtDate(pago.fechaPago)+"</b></div>"
-    +   "<div><span>Período</span><b>"+rango+"</b></div>"
-    +   "<div><span>Trabajos</span><b>"+techs.reduce(function(s,t){return s+t.trabajos.length;},0)+"</b></div>"
-    + "</div>"
-    + sections
-    + grand
-    + soporte
-    + "<div class='ft'>Spacio AM · Comprobante generado el "+new Date().toLocaleString("es-GT")+" · Hay espacios donde despertar se siente como un sueño.</div>"
-    + "</body></html>";
-  var w=window.open("","_blank","width=860,height=920"); if(!w) return; w.document.write(html); w.document.close();
+  var css=epiH`*{box-sizing:border-box}body{font-family:'Montserrat',-apple-system,Segoe UI,Roboto,sans-serif;color:#3E3F3F;max-width:760px;margin:32px auto;padding:0 34px;-webkit-font-smoothing:antialiased}
+    .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #D8D4CE;padding-bottom:20px;margin-bottom:22px}
+    .hd img{height:56px;width:auto}
+    .co{text-align:right;font-size:11px;color:#938B8A;line-height:1.7;letter-spacing:.04em}.co b{color:#3E3F3F;font-size:13px;letter-spacing:.02em}
+    h1{font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:26px;letter-spacing:.01em;margin:0 0 2px}
+    .elig{font-size:9.5px;letter-spacing:.28em;text-transform:uppercase;color:#E9826A;font-weight:700;margin-bottom:10px}
+    .meta{display:flex;flex-wrap:wrap;gap:26px;margin:0 0 26px;font-size:11px}
+    .meta div span{display:block;font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;color:#938B8A;font-weight:700;margin-bottom:3px}
+    .meta div b{font-size:13px;font-weight:600;color:#3E3F3F}
+    .grp{margin-bottom:22px}.grp h2{font-family:Georgia,serif;font-weight:400;font-size:17px;margin:0 0 8px;color:#3E3F3F}
+    table{width:100%;border-collapse:collapse;font-size:12px}
+    thead th{text-align:left;font-size:8.5px;letter-spacing:.16em;text-transform:uppercase;color:#938B8A;font-weight:700;padding:0 0 7px;border-bottom:1px solid #D8D4CE}
+    tbody td{padding:9px 0;border-bottom:1px solid #EAE6E0;vertical-align:top}
+    .dt{color:#938B8A;white-space:nowrap;width:78px}.cat{font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:#938B8A;margin-top:3px}
+    .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+    tfoot td{padding:7px 0;font-size:12px}tfoot .sub td{color:#938B8A;padding-top:11px}
+    tfoot .disc td{color:#E9826A}tfoot .net td{font-weight:700;font-size:13.5px;border-top:1.5px solid #3E3F3F;padding-top:9px}
+    .grand{margin-top:8px;border-top:2px solid #3E3F3F;padding-top:12px}
+    .grand .gr{display:flex;justify-content:space-between;font-size:12.5px;padding:4px 0;color:#938B8A}.grand .gr b{color:#3E3F3F;font-variant-numeric:tabular-nums}
+    .grand .disc b{color:#E9826A}.grand .net{font-size:15px;color:#3E3F3F;font-weight:700}.grand .net b{color:#3d6b52}
+    .sop{margin-top:28px;border-top:1px solid #D8D4CE;padding-top:16px}.sop-t{font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;color:#938B8A;font-weight:700;margin-bottom:10px}
+    .sop img{max-width:100%;border:1px solid #D8D4CE;border-radius:10px}.sop-f{font-size:12px;color:#3E3F3F;background:#F5F3F0;border:1px solid #D8D4CE;border-radius:8px;padding:12px 14px}
+    .ft{margin-top:36px;border-top:1px solid #EAE6E0;padding-top:12px;font-size:9.5px;color:#B8B2AC;text-align:center;letter-spacing:.04em}
+    @media print{body{margin:0;padding:20px 26px}@page{margin:14mm}}`;
+  var w=epiVentana({
+    titulo:"Comprobante "+(pago.folio||""),
+    estilos:epiH`<link href='https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap' rel='stylesheet'><style>${css}</style>`,
+    cuerpo:[
+      epiH`<div class='hd'><img src='${LOGO_STAMP}' alt='Spacio AM'/><div class='co'><b>${coName}</b><br>NIT: ${coNit}</div></div>`,
+      epiH`<div class='elig'>Comprobante de pago · ${pgTipoLabel(pago.tipo)}</div>`,
+      epiH`<h1>${((focusEmail||techs.length===1)&&techs[0])?techs[0].vendorName:"Pago a técnicos"}</h1>`,
+      epiH`<div class='meta'><div><span>Folio</span><b>${pago.folio}</b></div><div><span>Fecha de pago</span><b>${fmtDate(pago.fechaPago)}</b></div><div><span>Período</span><b>${rango}</b></div><div><span>Trabajos</span><b>${techs.reduce(function(s,t){return s+t.trabajos.length;},0)}</b></div></div>`,
+      sections, grand, soporte,
+      epiH`<div class='ft'>Spacio AM · Comprobante generado el ${new Date().toLocaleString("es-GT")} · Hay espacios donde despertar se siente como un sueño.</div>`
+    ]
+  }, "width=860,height=920");
+  if(!w) return;
   setTimeout(function(){ try{ w.focus(); }catch(_){} }, 200);
 }
 
@@ -19804,6 +20440,7 @@ function nomGenerarPendientes(o){
 /* Semilla de datos reales conocidos (no se persiste sola: solo rellena lo que falte). */
 function nom_seed(list){
   return (list||[]).map(function(v){
+    if(v&&v._r) return v;   /* ficha de otra persona, sin sus datos de planilla */
     /* Saldo y cuota viven en el módulo de Adelantos — se descartan del usuario. */
     if(v && (v.advSaldo!=null || v.advCuota!=null)){
       v=Object.assign({},v); delete v.advSaldo; delete v.advCuota;
@@ -19822,9 +20459,9 @@ function nom_seed(list){
     return v;
   });
 }
-function pgTipoLabel(t){ return t==="nomina"?"Planilla":t==="bono14"?"Bono 14":t==="aguinaldo"?"Aguinaldo":t==="individual"?"Individual":"Lote"; }
-function pgTipoBg(t){ return t==="nomina"?"#EFEAF3":t==="bono14"||t==="aguinaldo"?"#FBEDE8":t==="individual"?"#EDEAE3":"#E8F2ED"; }
-function pgTipoFg(t){ return t==="nomina"?"#5d4b78":t==="bono14"||t==="aguinaldo"?"#b25a3c":t==="individual"?"#7a7050":C.green; }
+function pgTipoLabel(t){ return t==="nomina"?"Planilla":t==="bono14"?"Bono 14":t==="aguinaldo"?"Aguinaldo":t==="individual"?"Individual":t==="bono"?"Bono navideño":"Lote"; }
+function pgTipoBg(t){ return t==="nomina"?"#EFEAF3":t==="bono14"||t==="aguinaldo"||t==="bono"?"#FBEDE8":t==="individual"?"#EDEAE3":"#E8F2ED"; }
+function pgTipoFg(t){ return t==="nomina"?"#5d4b78":t==="bono14"||t==="aguinaldo"||t==="bono"?"#b25a3c":t==="individual"?"#7a7050":C.green; }
 
 /* Campo numérico editable en línea (planilla) */
 function NomCampo({label, value, onSave}){
@@ -19910,7 +20547,9 @@ function NominaAdmin({vendors, pagos, adelantos, onSvPagos, ajustes, onSvAjustes
   /* Edita un campo del colaborador desde la planilla misma. */
   function setCampo(v, field, val){
     if(!onSvV) return;
-    onSvV((vendors||[]).map(function(x){ return x.id===v.id?Object.assign({},x,(function(){var o={};o[field]=val;return o;})()):x; }));
+    Promise.resolve(onSvV((vendors||[]).map(function(x){ return x.id===v.id?Object.assign({},x,(function(){var o={};o[field]=val;return o;})()):x; }))).catch(function(){ return false; }).then(function(bien){
+      if(bien===false&&!VENDORS_NO&&VENDORS_SAFE) alert("No se guardó el cambio de "+vendorDisplay(v)+". Revisa tu conexión e intenta de nuevo.");
+    });
   }
   /* Genera un comprobante antes de su fecha de pago (p. ej. se paga el 29 en vez del 30). */
   function generarAhora(v, per){
@@ -20158,12 +20797,14 @@ function RecuperarPagos({pagos, onSvPagos}){
         setMsg("Se encontraron "+extra.length+" comprobante"+(extra.length===1?"":"s")+", pero no se pudieron guardar: la lectura del Sheet llegó incompleta. Recarga la página y vuelve a intentarlo.");
         setBusy(false); return;
       }
+      var van=pgQuedaron(ok,extra).length, no=extra.length-van;
+      if(!van){ setMsg("No se recuperó ninguno."+pgNoEntraron(no)); setBusy(false); return; }
       setMsg("Se encontraron "+extra.length+" comprobante"+(extra.length===1?"":"s")+". Confirmando que quedaron en Google Sheets…");
-      var enSheet=await pgVerificar(full.length);
-      setMsg("Se recuperaron "+extra.length+" comprobante"+(extra.length===1?"":"s")+"."
+      var enSheet=await pgVerificar(full.length-no);
+      setMsg("Se recuperaron "+van+" comprobante"+(van===1?"":"s")+"."+pgNoEntraron(no)
         + (enSheet.ok
             ? " Confirmado en Google Sheets: "+enSheet.n+" comprobantes guardados."
-            : " ATENCIÓN: en Google Sheets solo se leen "+enSheet.n+" de "+full.length+". NO borres los datos de este navegador — es la única copia. Espera unos segundos y vuelve a presionar el botón; si sigue igual, avísame."));
+            : " ATENCIÓN: en Google Sheets solo se leen "+enSheet.n+" de "+(full.length-no)+". NO borres los datos de este navegador — es la única copia. Espera unos segundos y vuelve a presionar el botón; si sigue igual, avísame."));
     }catch(e){ setMsg("No se pudo leer el respaldo: "+((e&&e.message)||"sin conexión")); }
     setBusy(false);
   }
@@ -20255,10 +20896,12 @@ function ReconstruirPagos({reps, vendors, pagos, onSvPagos}){
         setMsg("Se armaron "+nuevos.length+" comprobantes, pero no se pudieron guardar: la lectura del Sheet llegó incompleta. Recarga la página y vuelve a intentarlo — nada quedó a medias.");
         setBusy(false); return;
       }
-      setMsg("Se reconstruyeron "+nuevos.length+" comprobantes con "+prev.reps+" trabajos pagados. Confirmando que quedaron en Google Sheets…");
+      var van=pgQuedaron(ok,nuevos), no=nuevos.length-van.length, trabs=van.reduce(function(s,p){ return s+pgTrabajos(p).length; },0);
+      if(!van.length){ setMsg("No se reconstruyó ninguno."+pgNoEntraron(no)); setPrev(null); setBusy(false); return; }
+      setMsg("Se reconstruyeron "+van.length+" comprobantes con "+trabs+" trabajos pagados. Confirmando que quedaron en Google Sheets…");
       setPrev(null);
-      var enSheet=await pgVerificar(total);
-      setMsg("Se reconstruyeron "+nuevos.length+" comprobantes con "+prev.reps+" trabajos pagados, sin el descuento de adelanto del original."
+      total-=no; var enSheet=await pgVerificar(total);
+      setMsg("Se reconstruyeron "+van.length+" comprobantes con "+trabs+" trabajos pagados, sin el descuento de adelanto del original."+pgNoEntraron(no)
         + (enSheet.ok
             ? " Confirmado en Google Sheets: "+enSheet.n+" comprobantes guardados."
             : " ATENCIÓN: en Google Sheets solo se leen "+enSheet.n+" de "+total+". No cierres esta pestaña — espera unos segundos y vuelve a presionar «Revisar qué se puede reconstruir» para confirmar. Si sigue igual, avísame: el guardado al Sheet está fallando."));
@@ -20370,10 +21013,12 @@ function RestaurarPagos({pagos, onSvPagos}){
       setMsg("No se pudieron guardar: la lectura del Sheet llegó incompleta. Recarga la página y vuelve a pegar el texto.");
       setBusy(false); return;
     }
+    var no=cuantos-pgQuedaron(ok,prev.nuevos).length; cuantos-=no; total-=no;
+    if(!cuantos){ setMsg("No se restauró ninguno."+pgNoEntraron(no)); setBusy(false); return; }
     setMsg("Restaurados "+cuantos+" comprobantes. Confirmando que quedaron en Google Sheets…");
     setPrev(null); setTxt("");
     var enSheet=await pgVerificar(total);
-    setMsg("Restaurados "+cuantos+" comprobantes con su folio y su descuento originales."
+    setMsg("Restaurados "+cuantos+" comprobantes con su folio y su descuento originales."+pgNoEntraron(no)
       + (enSheet.ok
           ? " Confirmado en Google Sheets: "+enSheet.n+" comprobantes guardados."
           : " ATENCIÓN: en Google Sheets solo se leen "+enSheet.n+" de "+total+". No cierres esta pestaña: espera unos segundos y vuelve a pegar el texto para confirmar."));
@@ -20581,7 +21226,6 @@ function PagosHistory({pagos, vendors, company, isAdmin, meEmails, meNames, reps
    Se rehace un "card" limpio y autocontenido y se rasteriza con html2canvas.
    El adjunto de transferencia NO se incluye aquí (evita imágenes de Drive
    que ensucian el canvas por CORS); ese soporte se comparte por separado. */
-function pgEsc(s){ return String(s==null?"":s).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c];}); }
 function pgComprobanteCardHTML(pago, company, focusEmail){
   var coName=(company&&company.name)?company.name:"Spacio AM S.A.";
   var coNit =(company&&company.nit)?company.nit:"118287796";
@@ -20592,46 +21236,24 @@ function pgComprobanteCardHTML(pago, company, focusEmail){
   var gNeto =techs.reduce(function(s,t){return s+t.neto;},0);
   var rango=(pago.rangoDesde||pago.rangoHasta)?(fmtDate(pago.rangoDesde)+(pago.rangoHasta&&pago.rangoHasta!==pago.rangoDesde?" — "+fmtDate(pago.rangoHasta):"")):"—";
   var title=((focusEmail||techs.length===1)&&techs[0])?techs[0].vendorName:"Pago a técnicos";
-  var meta=[["Folio",pago.folio],["Fecha de pago",fmtDate(pago.fechaPago)],["Período",rango],["Tipo",pago.tipo==="individual"?"Individual":"Lote"]];
-  var metaHtml=meta.map(function(m){return "<div><div style=\"font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#938B8A;margin-bottom:3px\">"+pgEsc(m[0])+"</div><div style=\"font-size:13px;font-weight:600;color:#3E3F3F\">"+pgEsc(m[1])+"</div></div>";}).join("");
+  var meta=[["Folio",pago.folio],["Fecha de pago",fmtDate(pago.fechaPago)],["Período",rango],["Tipo",pgTipoLabel(pago.tipo)]];
+  var metaHtml=meta.map(function(m){return epiH`<div><div style="font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#938B8A;margin-bottom:3px">${m[0]}</div><div style="font-size:13px;font-weight:600;color:#3E3F3F">${m[1]}</div></div>`;});
   var groups=techs.map(function(t){
     var rows=t.trabajos.map(function(w){
-      return "<div style=\"display:flex;justify-content:space-between;gap:12px;padding:9px 14px;border-bottom:1px solid #EFEBE5\"><div><div style=\"font-size:12.5px;font-weight:600;color:#3E3F3F\">"+pgEsc(w.propiedad)+"</div><div style=\"font-size:10px;color:#938B8A;margin-top:2px\">"+fmtDate(w.fecha)+" · "+pgEsc(w.categoria)+"</div></div><div style=\"font-size:12.5px;font-weight:600;color:#3E3F3F;white-space:nowrap\">"+pgMoney(w.monto)+"</div></div>";
-    }).join("");
-    var desc=t.adelanto>0?"<div style=\"display:flex;justify-content:space-between;font-size:11.5px;color:#E9826A;padding:2px 0\"><span>Descuento — adelanto</span><b>−"+pgMoney(t.adelanto)+"</b></div>":"";
-    return "<div style=\"margin-bottom:16px\">"
-      +(multi?"<div style=\"font-size:15px;font-weight:600;color:#3E3F3F;font-family:Georgia,serif;margin-bottom:6px\">"+pgEsc(t.vendorName)+"</div>":"")
-      +"<div style=\"border:1px solid #E4DFD8;border-radius:12px;overflow:hidden\">"+rows
-      +"<div style=\"padding:10px 14px;background:#F7F5F1\">"
-      +"<div style=\"display:flex;justify-content:space-between;font-size:11.5px;color:#938B8A;padding:2px 0\"><span>Subtotal</span><b style=\"color:#3E3F3F\">"+pgMoney(t.subtotal)+"</b></div>"
-      +desc
-      +"<div style=\"display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:#3E3F3F;padding:6px 0 0;margin-top:4px;border-top:1.5px solid #E4DFD8\"><span>Neto a pagar</span><b style=\"color:#3d6b52\">"+pgMoney(t.neto)+"</b></div>"
-      +"</div></div></div>";
-  }).join("");
-  var grand=multi?"<div style=\"border-top:2px solid #3E3F3F;padding-top:12px;margin-top:4px\">"
-      +"<div style=\"display:flex;justify-content:space-between;font-size:12px;color:#938B8A;padding:3px 0\"><span>Total bruto</span><b style=\"color:#3E3F3F\">"+pgMoney(gBruto)+"</b></div>"
-      +(gDesc>0?"<div style=\"display:flex;justify-content:space-between;font-size:12px;color:#E9826A;padding:3px 0\"><span>Descuentos por adelanto</span><b>−"+pgMoney(gDesc)+"</b></div>":"")
-      +"<div style=\"display:flex;justify-content:space-between;font-size:16px;font-weight:700;color:#3E3F3F;padding:6px 0 0\"><span>Total neto pagado</span><b style=\"color:#3d6b52\">"+pgMoney(gNeto)+"</b></div>"
-      +"</div>":"";
-  return "<div style=\"width:760px;box-sizing:border-box;background:#fff;padding:40px 44px;font-family:Montserrat,Helvetica,Arial,sans-serif;color:#3E3F3F\">"
-    +"<div style=\"display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #E4DFD8;padding-bottom:20px;margin-bottom:22px\">"
-    +"<img src=\""+LOGO_STAMP+"\" style=\"width:54px;height:54px;object-fit:contain\"/>"
-    +"<div style=\"text-align:right;font-size:10.5px;line-height:1.6;color:#938B8A\"><b style=\"color:#3E3F3F;font-size:12px\">"+pgEsc(coName)+"</b><br>NIT: "+pgEsc(coNit)+"</div>"
-    +"</div>"
-    +"<div style=\"font-size:9.5px;font-weight:700;letter-spacing:.26em;text-transform:uppercase;color:#E9826A;margin-bottom:8px\">Comprobante de pago · "+pgTipoLabel(pago.tipo)+"</div>"
-    +"<div style=\"font-size:26px;font-weight:600;font-family:Georgia,serif;margin-bottom:4px\">"+pgEsc(title)+"</div>"
-    +"<div style=\"font-size:12px;color:#938B8A;margin-bottom:22px\">"+pgEsc(pago.folio)+" · "+fmtDate(pago.fechaPago)+"</div>"
-    +"<div style=\"display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px\">"+metaHtml+"</div>"
-    +groups+grand
-    +"<div style=\"margin-top:26px;border-top:1px solid #E4DFD8;padding-top:12px;font-size:9px;color:#B8B2AC;text-align:center;letter-spacing:.04em\">Spacio AM · Generado el "+new Date().toLocaleString("es-GT")+" · Hay espacios en donde sueñas con volver a despertar.</div>"
-    +"</div>";
+      return epiH`<div style="display:flex;justify-content:space-between;gap:12px;padding:9px 14px;border-bottom:1px solid #EFEBE5"><div><div style="font-size:12.5px;font-weight:600;color:#3E3F3F">${w.propiedad}</div><div style="font-size:10px;color:#938B8A;margin-top:2px">${fmtDate(w.fecha)} · ${w.categoria}</div></div><div style="font-size:12.5px;font-weight:600;color:#3E3F3F;white-space:nowrap">${pgMoney(w.monto)}</div></div>`;
+    });
+    var desc=t.adelanto>0?epiH`<div style="display:flex;justify-content:space-between;font-size:11.5px;color:#E9826A;padding:2px 0"><span>Descuento — adelanto</span><b>−${pgMoney(t.adelanto)}</b></div>`:"";
+    return epiH`<div style="margin-bottom:16px">${multi?epiH`<div style="font-size:15px;font-weight:600;color:#3E3F3F;font-family:Georgia,serif;margin-bottom:6px">${t.vendorName}</div>`:""}<div style="border:1px solid #E4DFD8;border-radius:12px;overflow:hidden">${rows}<div style="padding:10px 14px;background:#F7F5F1"><div style="display:flex;justify-content:space-between;font-size:11.5px;color:#938B8A;padding:2px 0"><span>Subtotal</span><b style="color:#3E3F3F">${pgMoney(t.subtotal)}</b></div>${desc}<div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:#3E3F3F;padding:6px 0 0;margin-top:4px;border-top:1.5px solid #E4DFD8"><span>Neto a pagar</span><b style="color:#3d6b52">${pgMoney(t.neto)}</b></div></div></div></div>`;
+  });
+  var grand=multi?epiH`<div style="border-top:2px solid #3E3F3F;padding-top:12px;margin-top:4px"><div style="display:flex;justify-content:space-between;font-size:12px;color:#938B8A;padding:3px 0"><span>Total bruto</span><b style="color:#3E3F3F">${pgMoney(gBruto)}</b></div>${gDesc>0?epiH`<div style="display:flex;justify-content:space-between;font-size:12px;color:#E9826A;padding:3px 0"><span>Descuentos por adelanto</span><b>−${pgMoney(gDesc)}</b></div>`:""}<div style="display:flex;justify-content:space-between;font-size:16px;font-weight:700;color:#3E3F3F;padding:6px 0 0"><span>Total neto pagado</span><b style="color:#3d6b52">${pgMoney(gNeto)}</b></div></div>`:"";
+  return epiH`<div style="width:760px;box-sizing:border-box;background:#fff;padding:40px 44px;font-family:Montserrat,Helvetica,Arial,sans-serif;color:#3E3F3F"><div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #E4DFD8;padding-bottom:20px;margin-bottom:22px"><img src="${LOGO_STAMP}" style="width:54px;height:54px;object-fit:contain"/><div style="text-align:right;font-size:10.5px;line-height:1.6;color:#938B8A"><b style="color:#3E3F3F;font-size:12px">${coName}</b><br>NIT: ${coNit}</div></div><div style="font-size:9.5px;font-weight:700;letter-spacing:.26em;text-transform:uppercase;color:#E9826A;margin-bottom:8px">Comprobante de pago · ${pgTipoLabel(pago.tipo)}</div><div style="font-size:26px;font-weight:600;font-family:Georgia,serif;margin-bottom:4px">${title}</div><div style="font-size:12px;color:#938B8A;margin-bottom:22px">${pago.folio} · ${fmtDate(pago.fechaPago)}</div><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px">${metaHtml}</div>${groups}${grand}<div style="margin-top:26px;border-top:1px solid #E4DFD8;padding-top:12px;font-size:9px;color:#B8B2AC;text-align:center;letter-spacing:.04em">Spacio AM · Generado el ${new Date().toLocaleString("es-GT")} · Hay espacios en donde sueñas con volver a despertar.</div></div>`;
 }
 async function pgRenderCanvas(pago, company, focusEmail){
   if(window.EpiLibs) await window.EpiLibs.cargar("html2canvas");   // se baja la primera vez (index.html)
   if(!window.html2canvas) throw new Error("No cargó la librería de imagen. Recarga la página e intenta de nuevo.");
   var host=document.createElement("div");
   host.style.cssText="position:fixed;left:-10000px;top:0;z-index:-1;background:#fff";
-  host.innerHTML=pgComprobanteCardHTML(pago, company, focusEmail);
+  host.innerHTML=pgComprobanteCardHTML(pago, company, focusEmail).t;
   document.body.appendChild(host);
   var card=host.firstChild;
   await new Promise(function(r){setTimeout(r,90);});
@@ -20727,7 +21349,7 @@ function PagoComprobanteModal({pago, company, isAdmin, focusEmail, onClose, onSv
     r.readAsDataURL(file);
   }
 
-  var META=[["Folio",pago.folio],["Fecha de pago",fmtDate(pago.fechaPago)],["Período",rango],["Tipo",pago.tipo==="individual"?"Individual":"Lote"]];
+  var META=[["Folio",pago.folio],["Fecha de pago",fmtDate(pago.fechaPago)],["Período",rango],["Tipo",pgTipoLabel(pago.tipo)]];
 
   return (
     <Overlay onClick={onClose}>
@@ -20799,7 +21421,7 @@ function PagoComprobanteModal({pago, company, isAdmin, focusEmail, onClose, onSv
                 {okMsg&&<div style={{padding:"9px 13px",borderRadius:8,background:"#E8F2ED",color:C.green,fontSize:12.5,fontWeight:600}}>✓ Comprobante subido con éxito.</div>}
                 {(soporte.type||"").indexOf("image/")===0
                   ? <img src={soporte.url?driveThumb(soporte.url,1200):soporte.data} alt="soporte" loading="lazy" style={{maxWidth:"100%",borderRadius:10,border:"1px solid "+C.gray,background:"#f0f0f0"}} onError={function(e){var raw=soporte.url||soporte.data;if(raw&&e.target.src!==raw)e.target.src=raw;}}/>
-                  : <a href={soporte.url||soporte.data} target="_blank" rel="noopener" download={soporte.url?undefined:soporte.name} style={{display:"flex",alignItems:"center",gap:10,background:C.surfaceWarm,border:"1px solid "+C.gray,borderRadius:8,padding:"12px 14px",fontSize:13,color:C.black,textDecoration:"none",fontWeight:600}}><span style={{fontSize:18}}>📄</span>{soporte.name||"Documento adjunto"}<span style={{marginLeft:"auto",fontSize:11,color:C.earth}}>{soporte.url?"Ver":"Descargar"}</span></a>}
+                  : <a href={epiEnlace(soporte.url||soporte.data)} target="_blank" rel="noopener" download={soporte.url?undefined:soporte.name} style={{display:"flex",alignItems:"center",gap:10,background:C.surfaceWarm,border:"1px solid "+C.gray,borderRadius:8,padding:"12px 14px",fontSize:13,color:C.black,textDecoration:"none",fontWeight:600}}><span style={{fontSize:18}}>📄</span>{soporte.name||"Documento adjunto"}<span style={{marginLeft:"auto",fontSize:11,color:C.earth}}>{soporte.url?"Ver":"Descargar"}</span></a>}
                 {isAdmin&&<button onClick={function(){saveSoporte(null);}} style={{alignSelf:"flex-start",background:"none",border:"none",color:C.red,fontSize:11.5,fontWeight:600,cursor:"pointer",padding:0}}>Quitar soporte</button>}
               </div>
             ):(
@@ -20864,9 +21486,34 @@ function docsCuerpoAdelanto(adv){
   }).join("\n");
 }
 function docsLinkFirma(id){ return DOCS_HOST+"index.html?firmar="+encodeURIComponent(id); }
-/* Crea el contrato en Docs y manda la solicitud de firma. Devuelve el vínculo
-   que se guarda en el adelanto. Si Docs no confirma que guardó el documento,
-   falla: un enlace de firma que no abre es peor que no mandar nada. */
+/* Por qué Docs no pudo, en palabras de quien lo lee. que: "crear" (o nada), "cancelar" o "recordar". */
+function docsPorque(r, que){
+  var e=String((r&&r.error)||"");
+  if(e==="sin_permiso"&&que==="cancelar") return "Este contrato solo lo cancela administración.";
+  if(e==="sin_permiso"&&que==="recordar") return "Este recordatorio solo lo manda administración.";
+  if(e==="tope_dia") return "Ya se crearon los contratos permitidos por hoy. Intenta mañana.";
+  if(e==="sin_permiso") return "Docs pide que el contrato vaya al mismo correo con el que entraste. Pídele a administración que lo cree.";
+  if(e==="session") return "Tu sesión terminó. Vuelve a entrar e intenta de nuevo.";
+  return "Revisa la conexión e intenta de nuevo.";
+}
+/* Contratos que Docs no confirmó, por correo del técnico. Solo en memoria: el siguiente intento pregunta primero por ellos. */
+var docsEnDuda={};
+var DOCS_YA_EN_LISTA="El adelanto anterior sí quedó guardado y ya está en la lista. No se creó otro. Revísalo antes de pedir uno distinto.";
+/* ¿Epi tiene guardado un adelanto con este contrato? Se lo pregunta al servidor; si lo tiene, la pantalla usa esa lista.
+   leido:false = no contestó, así que no se sabe. */
+var advUsarLeida=null;
+async function docsEnEpi(id){
+  var d=null; try{ d=await apiCall("getConfig",{slim:1},{timeout:45000,tries:2}); }catch(_){}
+  var l=d&&Array.isArray(d.adelantos)?d.adelantos:(d&&d.adelantosExiste===false?[]:null);
+  if(!l) return {leido:false, lista:[], adv:null};
+  var a=l.filter(function(x){ return x&&x.docs&&x.docs.id===id; })[0]||null;
+  if(a&&advUsarLeida) try{ advUsarLeida(d); }catch(_){}
+  return {leido:true, lista:l, adv:a};
+}
+/* Crea el contrato en Docs, sin correo todavía. Devuelve el documento y el
+   vínculo (docs) que se guarda en el adelanto. Si Docs no confirma que guardó el documento, falla: un enlace de
+   firma que no abre es peor que no mandar nada. Si la respuesta se perdió, se
+   pregunta por ese documento; nunca se manda a crear dos veces. */
 async function docsCrearAdelanto(adv){
   await docsLib();
   var D=window.Docs, S=window.SpacioSync;
@@ -20874,7 +21521,7 @@ async function docsCrearAdelanto(adv){
   if(!nombre||!email) throw new Error("Falta el nombre o el correo del técnico.");
   if(!String(adv.dpiNumber||"").trim()) throw new Error("Falta el número de DPI: el contrato lo necesita.");
   var cuota=advCuota(adv);
-  var doc=D.create({
+  var doc=D.nuevo({
     tipo:"emp_adelanto", origen:"epi",
     firmantes:[{nombre:nombre, email:email}],
     data:{ fecha:todayStr(), empNombre:nombre, empDPI:String(adv.dpiNumber||"").trim(),
@@ -20884,14 +21531,62 @@ async function docsCrearAdelanto(adv){
   });
   /* Folio propio de EPI: el contador de Docs vive en cada navegador y el de EPI
      empezaría desde cero — chocaría con un folio real y pisaría su fila. */
-  doc=D.update(doc.id,function(d){ d.folio="SAM-E"+Date.now().toString(36).toUpperCase(); d.epiAdelantoId=adv.id; return d; })||doc;
-  var w=await S.push("crear",doc);
-  if(!(w&&w.doc&&w.doc.ok)) throw new Error("Docs no confirmó que guardó el contrato. Revisa la conexión e intenta de nuevo.");
-  var m=await S.correo("solicitudFirma",doc);
-  var ok=!!(m&&m.ok);
-  doc=D.update(doc.id,function(d){ return D.log(d, ok?"Solicitud de firma enviada desde EPI a "+email:"El correo de firma no salió desde EPI"+(m&&m.error?" ("+m.error+")":"")); })||doc;
-  try{ S.push("actualizar",doc); }catch(_){}
-  return {id:doc.id, folio:doc.folio, url:docsLinkFirma(doc.id), estado:doc.estado, enviadoEn:Date.now(), correo:ok, correoError:ok?"":((m&&m.error)||"sin respuesta")};
+  doc.folio="SAM-E"+Date.now().toString(36).toUpperCase(); doc.epiAdelantoId=adv.id;
+  var mismo=JSON.stringify([doc.firmantes[0].nombre,doc.data,doc.edits]), duda=docsEnDuda[email], hecho=null, enEpi=null;
+  if(duda&&duda.epi){
+    var ya=await docsEnEpi(duda.id);
+    if(!ya.leido) throw new Error("Todavía no sabemos si Epi guardó el adelanto anterior. No se creó otro. Revisa la conexión e intenta de nuevo.");
+    /* Ese contrato ya es de otro adelanto. Si este es nuevo, es el mismo pedido otra vez; si ya estaba en la lista, lleva su propio contrato. */
+    if(ya.adv&&ya.adv.id!==adv.id){
+      if(ya.lista.some(function(x){ return x&&x.id===adv.id; })){ delete docsEnDuda[email]; duda=null; }
+      else if(duda.mismo===mismo) enEpi=ya.adv;
+      else { delete docsEnDuda[email]; throw new Error(DOCS_YA_EN_LISTA); }
+    }
+  }
+  if(duda){
+    var g=await S.getDoc(duda.id);
+    if(g&&g.ok&&g.doc){
+      if(duda.mismo===mismo&&g.doc.estado==="enviado") hecho=g.doc;
+      else if(enEpi){ delete docsEnDuda[email]; throw new Error(DOCS_YA_EN_LISTA); }
+      else if(g.doc.estado!=="cancelado"&&await docsCancelar({docs:{id:duda.id}}, "Se reemplazó por otro", true)==="firmado") throw new Error("El contrato anterior de este técnico ya está firmado. Revísalo en Docs antes de crear otro.");
+    } else if(!(g&&g.noExiste)) throw new Error("No sabemos si el contrato anterior quedó guardado. "+docsPorque(g));
+    delete docsEnDuda[email];
+  }
+  if(!hecho){
+    docsEnDuda[email]={id:doc.id, mismo:mismo};
+    var w=await S.crear(doc), e=String((w&&w.error)||"");
+    if(w&&w.ok&&w.doc) hecho=w.doc;
+    else if(e==="sin_permiso"||e==="session") delete docsEnDuda[email];
+    else { var q=await S.getDoc(doc.id); if(q&&q.ok&&q.doc) hecho=q.doc; }
+    if(!hecho) throw new Error("Docs no confirmó que guardó el contrato. "+docsPorque(w));
+    delete docsEnDuda[email];
+  }
+  return {mismo:mismo, enEpi:enEpi, doc:hecho, docs:{id:hecho.id, folio:hecho.folio, url:docsLinkFirma(hecho.id), estado:hecho.estado, enviadoEn:Date.now()}};
+}
+/* Un adelanto con su contrato, en orden: Docs crea el contrato, Epi guarda el adelanto (guardar devuelve true) y solo
+   entonces sale el correo de firma. Si Epi no lo guardó, el contrato se cancela: no queda uno suelto que se pueda firmar. */
+async function docsAdelanto(adv, guardar){
+  var c=await docsCrearAdelanto(adv), docs=adv.docs=c.docs, ok=false;
+  if(c.enEpi){ Object.assign(adv, c.enEpi, {docs:docs}); ok=true; }   /* ya estaba guardado: solo falta el correo */
+  else try{ ok=(await guardar(adv))===true; }catch(_){}
+  if(!ok){
+    /* Que no lo confirme no quiere decir que no lo guardó: se lee la lista antes de cancelar. */
+    var ya=await docsEnEpi(docs.id);
+    if(!ya.leido){
+      docsEnDuda[String(adv.vendorEmail||"").trim().toLowerCase()]={id:docs.id, mismo:c.mismo, epi:true};
+      throw new Error("No sabemos si Epi guardó el adelanto. El contrato sigue en Docs y no salió ningún correo. Revisa la conexión e intenta de nuevo: primero vemos si ya quedó.");
+    }
+    ok=!!ya.adv;
+  }
+  if(!ok){
+    var fuera=false; try{ fuera=(await docsCancelar(adv, "Epi no guardó el adelanto", true))!=="firmado"; }catch(_){}
+    if(!fuera) docsEnDuda[String(adv.vendorEmail||"").trim().toLowerCase()]={id:docs.id, mismo:c.mismo, epi:true};
+    throw new Error("Epi no pudo guardar el adelanto y no salió ningún correo. "+(fuera?"El contrato quedó cancelado. ":"")+"Revisa la conexión e intenta de nuevo.");
+  }
+  var m=null; try{ m=await window.SpacioSync.correo("solicitudFirma",c.doc); }catch(_){}
+  docs.correo=!!(m&&m.ok);
+  if(!docs.correo){ docs.correoError=(m&&m.error)||"sin respuesta"; try{ await guardar(adv); }catch(_){} }
+  return adv;
 }
 async function docsLeer(id){
   await docsLib();
@@ -20902,26 +21597,35 @@ async function docsRecordar(adv){
   await docsLib();
   var d=await docsLeer(adv.docs.id); if(!d) throw new Error("No se encontró el contrato en Docs.");
   var m=await window.SpacioSync.correo("recordatorioFirma",d);
-  if(!(m&&m.ok)) throw new Error("El recordatorio no salió"+(m&&m.error?" ("+m.error+")":"")+".");
+  if(!(m&&m.ok)) throw new Error("El recordatorio no salió. "+docsPorque(m,"recordar"));
   return true;
 }
-async function docsCancelar(adv, motivo){
+/* Devuelve "cancelado", "firmado" (ya no se cancela) o "no_existe". sinCorreo: el técnico nunca lo recibió. */
+async function docsCancelar(adv, motivo, sinCorreo){
   await docsLib();
   var D=window.Docs, S=window.SpacioSync;
-  var d=await docsLeer(adv.docs.id); if(!d) return false;
-  if(d.estado==="firmado") return false;
-  d=D.cancel(d.id, motivo||"Cancelado desde EPI")||d;
-  try{ await S.push("cancelar",d); }catch(_){}
-  try{ S.correo("envioCancelado",d,{motivo:motivo||""}); }catch(_){}
-  return true;
+  var r=await S.getDoc(adv.docs.id);
+  if(!(r&&r.ok&&r.doc)){ if(r&&r.noExiste) return "no_existe"; throw new Error("No se canceló el contrato en Docs. "+docsPorque(r,"cancelar")); }
+  if(r.doc.estado==="firmado") return "firmado";
+  r=await D.cancel(adv.docs.id, motivo||"Cancelado desde EPI");
+  if(!(r&&r.ok&&r.doc)) throw new Error("No se canceló el contrato en Docs. "+docsPorque(r,"cancelar"));
+  if(r.doc.estado==="firmado") return "firmado";   /* se firmó mientras tanto */
+  if(!sinCorreo) try{ await S.correo("envioCancelado",r.doc,{motivo:motivo||""}); }catch(_){}
+  return "cancelado";
+}
+/* ¿Trae la firma del técnico? El estado solo no basta para depositar. */
+function docsFirmoTecnico(d, email){
+  email=String(email||"").trim().toLowerCase();
+  return !!email&&(d&&Array.isArray(d.firmantes)?d.firmantes:[]).some(function(f){ return f&&f.firma&&f.firma.img&&String(f.email||"").trim().toLowerCase()===email; });
 }
 function docsFirmaTs(d){
   var f=(d&&d.firmantes||[]).map(function(x){ return x&&x.firma&&x.firma.ts; }).filter(Boolean).sort().pop();
   return f?new Date(f).getTime():Date.now();
 }
+var DOCS_FALTA_TECNICO="Firmado en Docs, pero falta la firma del técnico";
 var DOCS_ESTADO_LBL={enviado:"Enviado a firma", visto:"Abierto por el técnico", parcial:"Firma en curso", firmado:"Firmado", cancelado:"Cancelado en Docs", anulado:"Anulado en Docs", programado:"Envío programado", borrador:"Borrador"};
-/* Revisa en Docs los adelantos que esperan firma. Al firmarse, el adelanto pasa
-   solo a «por depositar» y se avisa a administración. Corre en el app del admin
+/* Revisa en Docs los adelantos que esperan firma. Cuando el documento está
+   firmado y trae la firma del técnico, el adelanto pasa solo a «por depositar» y se avisa a administración. Corre en el app del admin
    y en el del técnico (lo que se abra primero). */
 function useDocsFirmas(adelantos, onSvAdelantos, vendors, soloEmails){
   var ref=useRef(adelantos); ref.current=adelantos;
@@ -20934,25 +21638,30 @@ function useDocsFirmas(adelantos, onSvAdelantos, vendors, soloEmails){
     try{
       var lista=(ref.current||[]).filter(function(a){ return a.status==="por_firmar"&&a.docs&&a.docs.id&&(!soloEmails||soloEmails.indexOf(String(a.vendorEmail||"").toLowerCase().trim())>=0); });
       if(!lista.length) return;
-      var cambios={}, firmados=[];
+      var cambios={}, firmados=[], sinFirma=[];
       for(var i=0;i<lista.length;i++){
         var a=lista[i], d=null;
         try{ d=await docsLeer(a.docs.id); }catch(_){ d=null; }
         if(!d) continue;
         var st=String(d.estado||"");
         if(st==="firmado"){
-          cambios[a.id]={status:"por_depositar", firmadoEn:docsFirmaTs(d), docs:Object.assign({},a.docs,{estado:"firmado", certificado:d.certificado||"", revisadoEn:Date.now()})};
+          if(!docsFirmoTecnico(d,a.vendorEmail)){   /* no pasa a «por depositar»: se le dice a administración, una vez */
+            if(!a.docs.faltaFirma){ cambios[a.id]={docs:Object.assign({},a.docs,{faltaFirma:true, revisadoEn:Date.now()})}; sinFirma.push(a); }
+            continue;
+          }
+          cambios[a.id]={status:"por_depositar", firmadoEn:docsFirmaTs(d), docs:Object.assign({},a.docs,{estado:"firmado", faltaFirma:false, certificado:d.certificado||"", revisadoEn:Date.now()})};
           firmados.push(a);
-        } else if(st!==(a.docs.estado||"")){
-          cambios[a.id]={docs:Object.assign({},a.docs,{estado:st, revisadoEn:Date.now()})};
+        } else if(st!==(a.docs.estado||"")||a.docs.faltaFirma){
+          cambios[a.id]={docs:Object.assign({},a.docs,{estado:st, faltaFirma:false, revisadoEn:Date.now()})};
         }
       }
       try{ window.SpacioSync&&window.SpacioSync.flush&&window.SpacioSync.flush(); }catch(_){}
       if(!Object.keys(cambios).length) return;
       var cur=ref.current||[];
       /* Se relee la lista actual: solo se toca lo que sigue esperando firma. */
-      await onSvAdelantos(cur.map(function(x){ return cambios[x.id]&&x.status==="por_firmar"?Object.assign({},x,cambios[x.id]):x; }));
-      firmados.forEach(function(a){
+      var guardado=await onSvAdelantos(cur.map(function(x){ return cambios[x.id]&&x.status==="por_firmar"?Object.assign({},x,cambios[x.id]):x; }), {solo:true});
+      if(guardado) sinFirma.forEach(function(a){ adv_avisar(DOCS_FALTA_TECNICO+": "+(a.vendorName||"")+" · "+((a.docs&&a.docs.folio)||"")); });   /* a la bitácora */
+      if(guardado) firmados.forEach(function(a){
         try{ notifyTemplate(resolveNotifRecipients("adelantoFirmado", vendors||ADV_VENDORS, [a.vendorEmail]), "adelantoFirmado", {tecnico:a.vendorName, monto:"Q"+advQ(a.monto||0), cuota:advCuotaLabel(a), folio:(a.docs&&a.docs.folio)||""}); }catch(_){}
       });
     } finally { busy.current=false; setTs(Date.now()); }
@@ -20971,12 +21680,12 @@ function useDocsFirmas(adelantos, onSvAdelantos, vendors, soloEmails){
 function DocsFirmaEstado({adv, compact}){
   var d=adv.docs||{};
   var st=d.estado||"enviado";
-  var malo=st==="cancelado"||st==="anulado";
+  var malo=st==="cancelado"||st==="anulado"||!!d.faltaFirma;
   var dot=st==="firmado"?C.green:(malo?C.red:C.attention);
   return (
     <div style={{display:"flex",alignItems:"center",gap:9,flexWrap:"wrap",fontSize:compact?11:11.5,color:C.earth,lineHeight:1.5}}>
       <span style={{width:7,height:7,borderRadius:"50%",background:dot,flexShrink:0}}/>
-      <span style={{fontWeight:700,color:malo?C.red:C.black}}>{DOCS_ESTADO_LBL[st]||st}</span>
+      <span style={{fontWeight:700,color:malo?C.red:C.black}}>{d.faltaFirma?DOCS_FALTA_TECNICO:(DOCS_ESTADO_LBL[st]||st)}</span>
       {d.folio&&<span>· {d.folio}</span>}
       {d.enviadoEn&&<span>· enviado {fmtDate(new Date(d.enviadoEn).toISOString().slice(0,10))}</span>}
       {d.correo===false&&<span style={{color:C.red,fontWeight:600}}>· el correo no salió</span>}
@@ -21120,10 +21829,9 @@ function AdvanceRequest({vendor, reps, adelantos, allAdelantos, onSvAdelantos}){
       dpiPhoto:dpiUrl, vendorName:(data.nombre||adv.vendorName), dpiNumber:(data.dpiNumber||adv.dpiNumber), firma:null,
     });
     updated.contractText=buildContractText(updated);
-    /* El contrato se crea y se firma en Docs; si Docs falla, no se toca nada. */
-    updated.docs=await docsCrearAdelanto(updated);
+    /* El contrato se crea y se firma en Docs; si Docs o Epi fallan, no se toca nada. */
     updated.status="por_firmar";
-    await onSvAdelantos(base.map(function(a){return a.id===adv.id?updated:a;}));
+    await docsAdelanto(updated, function(u){ return onSvAdelantos(base.map(function(a){return a.id===adv.id?u:a;}), {confirmar:true}); });
     setEnviado({url:updated.docs.url, email:updated.vendorEmail, correo:updated.docs.correo});
   }
   var maxTotal = maxAdvanceForVendor(reps, vendor);
@@ -21178,11 +21886,10 @@ function AdvanceRequest({vendor, reps, adelantos, allAdelantos, onSvAdelantos}){
     var adv = Object.assign({id:advId, vendorEmail:vendor.email, status:"por_firmar", createdAt:Date.now(), pausas:[]}, draft());
     adv.dpiPhoto=dpiUrl;
     adv.contractText = buildContractText(adv);
-    /* El contrato nace en Docs y el correo de firma sale de ahí. Si Docs no
-       responde, la solicitud no se guarda y se avisa — no queda nada a medias. */
-    try{ adv.docs = await docsCrearAdelanto(adv); }
+    /* El contrato nace en Docs y el correo de firma sale de ahí, después de que
+       Epi guardó la solicitud. Si algo falla se avisa — no queda nada a medias. */
+    try{ await docsAdelanto(adv, function(a){ return onSvAdelantos([a].concat(base), {confirmar:true}); }); }
     catch(e){ setBusy(false); return setErr((e&&e.message)||"No se pudo preparar el contrato. Intenta de nuevo."); }
-    try{ await onSvAdelantos([adv].concat(base)); }catch(e){}
     setEnviado({url:adv.docs.url, email:vendor.email, correo:adv.docs.correo});
     try{ notifyTemplate(resolveNotifRecipients("solicitudAdelanto", ADV_VENDORS, [vendor.email]), "solicitudAdelanto", {tecnico:vendorDisplay(vendor), monto:"Q"+montoN.toLocaleString(), cuotas:cuotas+" semanas", cuota:"Q"+semanal.toLocaleString()}); }catch(_){}
     setBusy(false); setDpiPhoto(null); setDpiNum(""); setMonto(""); setCuotas(8);
@@ -21202,7 +21909,7 @@ function AdvanceRequest({vendor, reps, adelantos, allAdelantos, onSvAdelantos}){
           <div style={{fontSize:14,fontWeight:700,color:C.green}}>Tu contrato está listo para firmar</div>
           <div style={{fontSize:12,color:C.black,lineHeight:1.6,textWrap:"pretty"}}>{enviado.correo===false?"No pudimos mandarte el correo, pero puedes firmarlo aquí mismo.":<>Te lo enviamos a <b>{enviado.email}</b>. También puedes abrirlo aquí.</>} Cuando lo firmes, el administrador hará el depósito.</div>
           <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-            <a href={enviado.url} target="_blank" rel="noopener" style={{flex:"1 1 160px",textAlign:"center",padding:"12px 16px",minHeight:44,boxSizing:"border-box",borderRadius:"var(--sa-pill)",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,textDecoration:"none"}}>Firmar ahora →</a>
+            <a href={epiEnlace(enviado.url)} target="_blank" rel="noopener" style={{flex:"1 1 160px",textAlign:"center",padding:"12px 16px",minHeight:44,boxSizing:"border-box",borderRadius:"var(--sa-pill)",background:C.black,color:"#fff",fontSize:12.5,fontWeight:700,textDecoration:"none"}}>Firmar ahora →</a>
             <button onClick={function(){setEnviado(null);}} style={{padding:"12px 16px",minHeight:44,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:12,fontWeight:600,cursor:"pointer"}}>Cerrar</button>
           </div>
         </div>
@@ -21228,7 +21935,7 @@ function AdvanceRequest({vendor, reps, adelantos, allAdelantos, onSvAdelantos}){
               var porFirmar=a.status==="por_firmar"&&a.docs&&a.docs.id;
               var estado=isActivo?"activo":(a.status==="por_depositar"?"esperando depósito":(a.status==="por_firmar"?"por firmar":"pendiente de aprobación"));
               var sub=isActivo?("Saldo Q"+advQ(st.saldo)+" · "+advCuotaLabel(a)):(a.status==="por_depositar"?"Firmado · el admin realizará el depósito":(a.status==="por_firmar"?"Fírmalo desde el correo o toca aquí":"En revisión")); return (
-              <button key={a.id} onClick={function(){ if(porFirmar){ window.open(a.docs.url||docsLinkFirma(a.docs.id),"_blank","noopener"); } else setPreview(a);}} style={{textAlign:"left",background:"#fff",border:"1px solid "+C.line,borderRadius:14,padding:"13px 15px",display:"flex",alignItems:"center",gap:12,cursor:"pointer",boxShadow:"var(--sa-shadow-sm)"}}>
+              <button key={a.id} onClick={function(){ if(porFirmar){ window.open(epiEnlace(a.docs.url)||docsLinkFirma(a.docs.id),"_blank","noopener"); } else setPreview(a);}} style={{textAlign:"left",background:"#fff",border:"1px solid "+C.line,borderRadius:14,padding:"13px 15px",display:"flex",alignItems:"center",gap:12,cursor:"pointer",boxShadow:"var(--sa-shadow-sm)"}}>
                 <span style={{width:9,height:9,borderRadius:"50%",background:dot,flexShrink:0}}/>
                 <div style={{flex:1}}>
                   <div style={{fontSize:13,fontWeight:700,color:C.black}}>Q{(a.monto||0).toLocaleString()} <span style={{fontWeight:500,color:C.earth,fontSize:11.5}}>· {estado}</span></div>
@@ -21450,8 +22157,8 @@ function AdvancesAdmin({adelantos, reps, vendors, onSvAdelantos}){
     setDocsBusy(a.id); setDocsMsg(null);
     try{
       var u=Object.assign({},a,{firma:null}); u.contractText=buildContractText(u);
-      u.docs=await docsCrearAdelanto(u); u.status="por_firmar";
-      onSvAdelantos(list.map(function(x){ return x.id===a.id?u:x; }));
+      u.status="por_firmar";
+      await docsAdelanto(u, function(n){ return onSvAdelantos(list.map(function(x){ return x.id===a.id?n:x; }), {confirmar:true}); });
       setDocsMsg({id:a.id, txt:u.docs.correo?"Contrato enviado a "+a.vendorEmail+".":"Contrato creado, pero el correo no salió. Usa «Reenviar»."});
     }catch(e){ setDocsMsg({id:a.id, err:true, txt:(e&&e.message)||"No se pudo crear el contrato en Docs."}); }
     setDocsBusy("");
@@ -21465,9 +22172,14 @@ function AdvancesAdmin({adelantos, reps, vendors, onSvAdelantos}){
   async function cancelarFirma(a){
     if(!confirm("¿Cancelar el contrato de "+(a.vendorName||a.vendorEmail)+"? El enlace de firma deja de funcionar y el adelanto queda rechazado.")) return;
     setDocsBusy(a.id);
-    try{ await docsCancelar(a, "Cancelado por administración"); }catch(_){}
-    update(a.id,{status:"rechazado", docs:Object.assign({},a.docs,{estado:"cancelado"})});
+    setDocsMsg(null);
+    /* Si Docs no lo canceló, el enlace sigue vivo: el adelanto no se da por rechazado. */
+    var como="";
+    try{ como=await docsCancelar(a, "Cancelado por administración"); }
+    catch(e){ setDocsBusy(""); return setDocsMsg({id:a.id, err:true, txt:(e&&e.message)||"No se pudo cancelar en Docs. Intenta de nuevo."}); }
     setDocsBusy("");
+    if(como==="firmado"){ setDocsMsg({id:a.id, txt:"Ya está firmado: no se canceló."}); firmasDocs.revisar(); return; }
+    update(a.id,{status:"rechazado", docs:Object.assign({},a.docs,{estado:"cancelado"})});
   }
   function copiarEnlace(a){
     var url=(a.docs&&a.docs.url)||docsLinkFirma(a.docs.id);
@@ -21526,7 +22238,7 @@ function AdvancesAdmin({adelantos, reps, vendors, onSvAdelantos}){
     update(a.id, {pausas:(a.pausas||[]).filter(function(x){return x!==k;})});
   }
   function delAdv(a){ onSvAdelantos(list.filter(function(x){return x.id!==a.id;}), {borrar:[a.id]}); }
-  function createAdv(adv){ onSvAdelantos([adv].concat(list)); }
+  function createAdv(adv){ return onSvAdelantos([adv].concat(list), {confirmar:true}); }
 
   var totalSaldo = active.reduce(function(s,a){return s+advanceState(a,reps).saldo;},0);
   var totalSemanal = weeklyAdvanceCharge((list||[]).filter(function(a){ return !advIsPlanilla(a); }), reps);
@@ -21607,7 +22319,7 @@ function AdvancesAdmin({adelantos, reps, vendors, onSvAdelantos}){
                   <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
                     <button onClick={function(){activateDeposit(a);}} disabled={!dep} style={{flex:1,minWidth:150,padding:"11px",borderRadius:"var(--sa-pill)",border:"none",background:dep?C.green:C.gray,color:"#fff",fontSize:12.5,fontWeight:700,cursor:dep?"pointer":"not-allowed"}}>Activar adelanto</button>
                     {a.docs&&a.docs.id
-                      ? <a href={a.docs.url||docsLinkFirma(a.docs.id)} target="_blank" rel="noopener" style={{padding:"11px 18px",borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12.5,fontWeight:600,textDecoration:"none"}}>Ver en Docs</a>
+                      ? <a href={epiEnlace(a.docs.url)||docsLinkFirma(a.docs.id)} target="_blank" rel="noopener" style={{padding:"11px 18px",borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12.5,fontWeight:600,textDecoration:"none"}}>Ver en Docs</a>
                       : <button onClick={function(){setPreview(a);}} style={{padding:"11px 18px",borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12.5,fontWeight:600,cursor:"pointer"}}>Ver contrato</button>}
                     <button onClick={function(){delAdv(a);}} title="Eliminar" style={{padding:"11px 14px",borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.earth,fontSize:12,cursor:"pointer"}}><Icon name="trash" size={15} stroke={C.earth}/></button>
                   </div>
@@ -21835,10 +22547,9 @@ function AdvanceCreateModal({vendors, reps, adelantos, onCreate, onClose}){
     else { adv.cuotas=cuotas; adv.cobroSemanal=semanal; }
     adv.contractText=buildContractText(adv);
     setBusy(true);
-    try{ adv.docs=await docsCrearAdelanto(adv); }
+    try{ await docsAdelanto(adv, onCreate); }
     catch(e){ setBusy(false); return setErr((e&&e.message)||"No se pudo crear el contrato en Docs. Intenta de nuevo."); }
     setBusy(false);
-    onCreate(adv);
     onClose();
   }
   return (
@@ -21993,6 +22704,17 @@ function GS() {
     + "input[type=date]{min-height:44px;}"
     + ".ops-ficha{transition:transform .14s cubic-bezier(.22,.61,.36,1),box-shadow .2s;-webkit-tap-highlight-color:transparent;}"
     + ".ops-ficha:active{transform:scale(.98);background:#FCFBFA!important;}"
+    + ".nav-c{position:relative;overflow:hidden;background:#24392F;border-radius:22px;color:#FAFAFA;text-align:center;padding:112px 24px 26px;margin-bottom:22px;}"
+    + ".nav-rama{position:absolute;top:0;left:0;width:100%;height:120px;}"
+    + ".nav-txt{position:relative;max-width:440px;margin:0 auto;}"
+    + ".nav-txt h2{font-family:'Valky','Cormorant Garamond',serif;font-weight:400;font-size:32px;line-height:1.08;margin:0 0 12px;text-wrap:balance;}"
+    + ".nav-txt p{font-size:14.5px;line-height:1.6;margin:0 0 14px;text-wrap:pretty;}"
+    + ".nav-txt span{font-size:13px;color:#F0B7A6;}"
+    + ".nav-bola{animation:nav-bola 5s ease-in-out infinite alternate;}"
+    + ".nav-copo{position:absolute;top:0;border-radius:50%;background:#fff;opacity:.5;animation:nav-copo 12s linear infinite;}"
+    + "@keyframes nav-bola{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}"
+    + "@keyframes nav-copo{from{transform:translate(0,-10px)}to{transform:translate(18px,420px)}}"
+    + "@media (prefers-reduced-motion:reduce){.nav-bola{animation:none}.nav-copo{display:none}}"
     + ".vin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}"
     + ".vin-tile{all:unset;box-sizing:border-box;cursor:pointer;border-radius:22px;padding:16px;min-height:132px;display:flex;flex-direction:column;justify-content:space-between;gap:12px;-webkit-tap-highlight-color:transparent;transition:transform .16s cubic-bezier(.22,.61,.36,1),box-shadow .2s;animation:vin-in .5s cubic-bezier(.22,.61,.36,1) backwards;font-family:Montserrat,sans-serif;}"
     + ".vin-tile:active{transform:scale(.97);}"
@@ -22082,6 +22804,8 @@ function Overlay({onClick,children}) { return <div onClick={onClick} style={{pos
 function Err({msg}) { return <div style={{fontSize:12,color:C.red,background:"#F7E7E4",padding:"9px 12px",borderRadius:8,lineHeight:1.4}}>{msg}</div>; }
 function Loader() {
   const [secs, setSecs] = useState(0);
+  const copia = useState(function(){ return RutaCopia.leer(); })[0];
+  var horaCopia = copia?new Date(copia.at).toLocaleTimeString(epiT("es-GT","en-US"),{timeZone:"America/Guatemala",hour:"numeric",minute:"2-digit"}):"";
   /* Antes de pintar, no después: con useEffect el navegador ya alcanzó a
      dibujar los dos loaders encimados. */
   React.useLayoutEffect(function(){
@@ -22094,13 +22818,24 @@ function Loader() {
   /* Rápido de sentir (hub ds/velocidad.md, regla 2): la forma del app en gris
      (esqueleto del Hub, cargado en index.html), igual que el #__splash. */
   return (
-    <div style={{position:"fixed",inset:0,background:C.alabaster,fontFamily:"Montserrat,sans-serif",zIndex:9998,overflow:"hidden"}}>
+    <div style={{position:"fixed",inset:0,background:C.alabaster,fontFamily:"Montserrat,sans-serif",zIndex:9998,overflow:copia?"auto":"hidden"}}>
       <div style={{maxWidth:560,margin:"0 auto",padding:"40px 16px 0"}}>
         <img src={LOGO_WORDMARK} alt="Spacio AM" style={{width:132,height:"auto",display:"block",marginBottom:26}}/>
         <div style={{fontSize:12,color:C.earth,letterSpacing:".18em",textTransform:"uppercase",marginBottom:18}}>
-          {secs<8?"Conectando con tu información…":"Esto puede tardar unos segundos…"}
+          {copia?epiT("Actualizando","Updating"):secs<8?"Conectando con tu información…":"Esto puede tardar unos segundos…"}
         </div>
-        <div className="sa-esq" aria-label="Cargando tu información"><i className="t"/><i className="corta"/><div className="sa-esq dos"><i className="c"/><i className="c"/><i className="c"/><i className="c"/></div><i className="g"/><i className="c"/><i className="c"/></div>
+        {copia
+          ? <div className="epi-copia" aria-live="polite">
+              <div style={{fontSize:21,fontWeight:500,lineHeight:1.2,color:C.black,marginBottom:6}}>{epiT("Tu ruta de hoy","Your route today")}</div>
+              <div style={{fontSize:12.5,color:C.earth,lineHeight:1.5,marginBottom:16}}>{epiT("Así estaba a las ","As of ")+horaCopia+epiT(" · actualizando… Puede cambiar: espera un momento."," · updating… It may change: hold on.")}</div>
+              {copia.ruta.map(function(s,i){ return (
+                <div key={i} style={{background:"#fff",borderRadius:14,border:"1px solid "+C.gray,padding:"15px 16px",marginBottom:10,opacity:.72}}>
+                  <div style={{fontSize:15,fontWeight:600,color:C.black,lineHeight:1.3}}>{(i+1)+". "+s.propiedad}</div>
+                  <div style={{fontSize:12,color:C.earth,marginTop:4}}>{s.hora}{s.profunda?epiT(" · Limpieza profunda"," · Deep cleaning"):""}</div>
+                </div>); })}
+              <div className="sa-esq" aria-hidden="true"><i className="c"/></div>
+            </div>
+          : <div className="sa-esq" aria-label="Cargando tu información"><i className="t"/><i className="corta"/><div className="sa-esq dos"><i className="c"/><i className="c"/><i className="c"/><i className="c"/></div><i className="g"/><i className="c"/><i className="c"/></div>}
       </div>
     </div>
   );
@@ -23837,7 +24572,7 @@ function DanosAnalisis({reps, props, vendors, reservas, schedules, onSvSchedules
                   <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:9}}>
                     {salidas.map(function(f){
                       var act=fecha===f;
-                      return <button key={f} onClick={function(){setFecha(f);}} style={{padding:"0 13px",minHeight:40,borderRadius:"var(--sa-pill)",border:"1.5px solid "+(act?C.black:C.gray),background:act?C.black:"#fff",color:act?"#fff":C.earth,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>{fmtDate(f)}</button>;
+                      return <button key={f} onClick={function(){setFecha(f);}} style={{padding:"0 13px",minHeight:44,borderRadius:"var(--sa-pill)",border:"1.5px solid "+(act?C.black:C.gray),background:act?C.black:"#fff",color:act?"#fff":C.earth,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>{fmtDate(f)}</button>;
                     })}
                   </div>
                 )}

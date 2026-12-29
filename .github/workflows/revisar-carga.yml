@@ -10,6 +10,15 @@ on:
       - "index.html"
       - "app.jsx"
       - ".github/carga-perezosa.js"
+      - "apps-script/**"
+      - ".github/instante.js"
+      - ".github/textos-documentos.js"
+      - ".github/docs-adelanto.js"
+      - ".github/correo-cuenta.js"
+      - ".github/permisos-equipo.js"
+      - ".github/lecturas-equipo.js"
+      - ".github/un-comprobante.js"
+      - ".github/reportes-equipo.js"
       - ".github/workflows/revisar-carga.yml"
 
 jobs:
@@ -22,5 +31,34 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Traer Docs (los archivos que Epi carga)
+        uses: actions/checkout@v4
+        with:
+          repository: jforce15-coder/Docs-spacioam
+          path: .docs
+          persist-credentials: false
+
+      - name: El contrato de adelanto se hace con lo que Docs da hoy
+        run: node .github/docs-adelanto.js .docs
+
       - name: Epi arranca sin gráficas, imagen ni PDF
         run: node .github/carga-perezosa.js .
+
+      - name: Los documentos muestran cada texto tal como se escribió
+        run: node .github/textos-documentos.js .
+
+      - name: Fotos adelantadas y ruta de la última vez
+        run: node .github/instante.js .
+
+      - name: El correo cambia solo cuando el login lo acepta
+        run: node .github/correo-cuenta.js .
+
+      - name: Las pantallas guardan la lista del equipo según el papel de la sesión
+        run: node .github/permisos-equipo.js .
+
+      - name: Cada papel lee lo suyo y no borra lo que no ve (con dobles)
+        run: node .github/lecturas-equipo.js .
+      - name: Reportes que llegan del teléfono
+        run: node .github/reportes-equipo.js .
+      - name: Un trabajo va en un solo comprobante (con dobles)
+        run: node .github/un-comprobante.js .

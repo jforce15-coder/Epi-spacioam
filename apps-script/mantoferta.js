@@ -1,9 +1,9 @@
 /* ═══ MANTENIMIENTO EN DÍA DE SALIDA · OFERTA CON RELOJ (Epi como Oscar, paso 1 · T2, T3, T5 y parte de T4 y T6) ══════
-   Spec: specs/2026-12-18-epi-oscar-paso1/spec.md. Juan (18-dic-2026): todo mantenimiento se programa en un día de salida
+   Juan (18-dic-2026): todo mantenimiento se programa en un día de salida
    (checkout), de 11:00 a 15:00, y le llega al técnico como una oferta con reloj: Quiero tomarlo · No puedo (y elige otra
    salida). Juan eligió cómo se ve la oferta en el banco: C · Aviso compacto (la app, OfertaCompacta en app.jsx).
 
-   Lo que quedaba en niebla lo eligió Claudio con la recomendación del spec (pedido por Alma, CLAUDIO.md §4):
+   Lo que quedaba en niebla lo eligió Claudio con la recomendación (pedido por Alma, CLAUDIO.md §4):
    · reloj de 30 min (10 min si es urgente) · primero al técnico con menos trabajos esa semana; empate → el interno
    · si dice «No puedo» sin otro día o se vence, pasa al siguiente; si nadie toma, el admin recibe «Nadie tomó» y en la
      corrida de las 6 pm el trabajo se vuelve a armar en la salida siguiente · «otro día» solo dentro de 7 días
@@ -11,9 +11,12 @@
    · aires, refrigeradoras y lavadoras van solo al proveedor de esa especialidad (vendor.especialidad); si no hay, el
      trabajo espera («espera_proveedor») y no se le ofrece a nadie más.
 
-   APAGADO hasta que Juan lo encienda: la corrida de las 6 pm solo arma ofertas con la propiedad EPI_MANT_AUTO = "1", y
-   los avisos solo salen con las llaves de OneSignal de Epi (pushepi.js). La acción «mantPlan» enseña lo que armaría
-   sin guardar ni avisar a nadie.
+   APAGADO hasta que Juan lo encienda: hace falta EPI_MANT_AUTO = "1" y las dos llaves de OneSignal de Epi (pushepi.js).
+   Lo dice una sola función, mantEncendido_: sin eso no se arma, no se ofrece, no se responde y no sale ningún aviso.
+   La acción «mantPlan» enseña lo que armaría sin guardar ni avisar a nadie.
+
+   QUIÉN PUEDE QUÉ lo decide el servidor en mantAccion_, con la sesión (epiLector_, lecturas.js): lo del técnico es solo
+   para la ficha de quien trae la sesión y lo de administrar pide su papel. Lo que la pantalla diga de sí misma no cuenta.
    ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
 var MANT_OFERTAS_SHEET_ = "Ofertas";
 var MANT_RELOJ_MIN_ = 30;
@@ -23,6 +26,9 @@ var MANT_DIAS_DANO_ = 30;
 var MANT_HORA_INI_ = "11:00";
 var MANT_HORA_FIN_ = "15:00";
 var MANT_VIVAS_ = ["oferta", "tomada", "espera_proveedor", "nadie"];
+/* Cada acción con lo que pide: «ficha» = la del técnico de mantenimiento que trae la sesión · 3 = administrador · 4 = principal. */
+var MANT_ACCIONES_ = { pushConfig: "ficha", pushRegistrar: "ficha", ofertasMias: "ficha", ofertaResponder: "ficha",
+  ofertasAdmin: 3, ofertaUrgente: 3, mantPlan: 3, pushPrueba: 4 };
 
 /* ── Puras (las prueba .github/mant-oferta.js) ───────────────────────────────────────────────────────────── */
 
@@ -54,17 +60,33 @@ function mantEspecialidad_(texto) {
   return "";
 }
 
-/* Los técnicos que pueden recibir una oferta: activos, con correo; los generales son internos de la categoría
-   mantenimiento o proveedores externos sin especialidad; los especializados, solo los de esa especialidad. */
+/* ¿Es de mantenimiento? Con especialidad, sí. Sin ella: el interno de la categoría mantenimiento, o el proveedor externo
+   que no es de limpieza, lavandería ni fumigación. */
+function mantEsTecnico_(v) {
+  if (!v || !v.id || v.active === false) return false;
+  if (v.especialidad) return true;
+  var cat = mantNorm_(v.categoria);
+  return cat.indexOf("mantenimiento") >= 0 || (v.tipo === "externo" && !/fumig|limpieza|lavander/.test(cat));
+}
+/* Los técnicos que pueden recibir una oferta: con correo; lo especializado, solo los de esa especialidad. */
 function mantTecnicos_(vendors, especialidad) {
   return (vendors || []).filter(function (v) {
-    if (!v || !v.id || !v.email || v.active === false) return false;
-    var esp = String(v.especialidad || "").toLowerCase();
-    if (especialidad) return esp === especialidad;
-    if (esp) return false;
-    if (v.tipo === "externo") return String(v.categoria || "").toLowerCase().indexOf("fumig") < 0;
-    return String(v.categoria || "").toLowerCase().indexOf("mantenimiento") >= 0;
+    return mantEsTecnico_(v) && !!v.email && String(v.especialidad || "").toLowerCase() === String(especialidad || "");
   });
+}
+
+/* Un texto que escribió una persona, sin correos, teléfonos ni códigos (tampoco un segundo código tras «/», «|», «y» u «o»):
+   lo que viaja en una oferta o un aviso. */
+var MANT_CODIGO_ = /\b(c[oó]digos?|claves?|pin|contraseñas?|password)\b[^\d\n.,;]{0,20}[#*]?\d[\d\s*#-]*((\s*[\/|\\]\s*[#*]?\w{0,3}\d[\w*#-]*)|(\s*\b[yo]\b\s*[#*]?\d{3,}[\d*#-]*))*/gi;
+function mantTexto_(s, n) {
+  return String(s || "").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "").replace(/https?:\/\/\S+/gi, "")
+    .replace(MANT_CODIGO_, "")
+    .replace(/\+?\d[\d\s().-]{6,}\d/g, "").replace(/\s+/g, " ").trim().slice(0, n || 280);
+}
+
+/* Las fotos de un daño que viajan en una oferta: hasta 3 y solo de Drive, donde Epi las guarda (uploadFile). */
+function mantFotos_(l) {
+  return (Array.isArray(l) ? l : []).map(String).filter(function (u) { return u.length < 300 && /^https:\/\/(drive\.google\.com|lh3\.googleusercontent\.com)\/[^\s"'<>\\]+$/.test(u); }).slice(0, 3);
 }
 
 /* El daño abierto que todavía no tiene trabajo: reporte de daños, no resuelto, no unido a otro, sin mantenimiento. */
@@ -72,7 +94,7 @@ function mantDanoAbierto_(r) {
   return !!(r && r.id && r.categoria === "Reporte de Daños" && r.dmgStatus !== "resuelto" && !r.dmgMergedInto && !r.mantProgramado);
 }
 
-/* Arma las ofertas nuevas. o = { hoy, reps, reservas, ofertas }. Devuelve { nuevas, sinSalida, viejos }.
+/* Arma las ofertas nuevas. o = { hoy, reps, reservas, ofertas, uuid }. Cada una con un número único (uuid). Devuelve { nuevas, sinSalida, viejos }.
    · un trabajo por apartamento y especialidad, en la primera salida después de hoy (máximo 7 días)
    · un daño que ya está en una oferta viva no se vuelve a armar; si nadie lo tomó, va a una salida posterior. */
 function mantPlanear_(o) {
@@ -103,13 +125,13 @@ function mantPlanear_(o) {
     if (!grupos[g]) grupos[g] = { propiedad: r.propiedad, especialidad: esp, salidas: salidas, danos: [] };
     else if (salidas[0] > grupos[g].salidas[0]) grupos[g].salidas = salidas;
     var fotos = [];
-    (r.danios || []).forEach(function (d) { (d && d.fotos || []).forEach(function (u) { if (/^https:\/\//.test(String(u)) && fotos.length < 3) fotos.push(String(u)); }); });
-    var desc = (r.danios || []).map(function (d) { return d && d.desc; }).filter(Boolean).join(" · ") || String(r.descripcion || "Daño reportado");
-    grupos[g].danos.push({ id: String(r.id), desc: desc.slice(0, 280), fotos: fotos, fecha: f });
+    (r.danios || []).forEach(function (d) { fotos = fotos.concat(mantFotos_(d && d.fotos)).slice(0, 3); });
+    var desc = (r.danios || []).map(function (d) { return d && d.desc; }).filter(Boolean).join(" · ") || r.descripcion;
+    grupos[g].danos.push({ id: String(r.id), desc: mantTexto_(desc, 280) || "Daño reportado", fotos: fotos, fecha: f });
   });
   var nuevas = Object.keys(grupos).sort().map(function (g) {
     var x = grupos[g], p = mantPartes_(x.propiedad);
-    return { id: "of_" + x.salidas[0].replace(/-/g, "") + "_" + mantNorm_(x.propiedad).replace(/[^a-z0-9]/g, "").slice(0, 24) + (x.especialidad ? "_" + x.especialidad : ""),
+    return { id: "of_" + o.uuid(),
       estado: "oferta", propiedad: x.propiedad, zona: p.zona, edificio: p.edificio, unidad: p.unidad,
       fecha: x.salidas[0], hora: MANT_HORA_INI_, horaFin: MANT_HORA_FIN_, salidas: x.salidas.slice(0, 5),
       danos: x.danos, especialidad: x.especialidad, urgente: false, vendorId: "", ofrecidoA: [], venceEn: 0, historial: [] };
@@ -122,7 +144,7 @@ function mantCargas_(fecha, ofertas, schedules) {
   var lun = mantLunes_(fecha), c = {};
   (ofertas || []).forEach(function (of) { if (of.estado === "tomada" && of.tomadaPor && mantLunes_(of.fecha) === lun) c[of.tomadaPor] = (c[of.tomadaPor] || 0) + 1; });
   (schedules || []).forEach(function (s) {
-    if (!s || s.estado === "cancelada" || String(s.tipo || "") !== "Mantenimiento" || s.origen === "oferta" || !s.vendorId) return;
+    if (!s || s.estado === "cancelada" || String(s.tipo || "") !== "Mantenimiento" || String(s.id || "").indexOf("sc_of_") === 0 || !s.vendorId) return;
     if (mantLunes_(s.fecha) === lun) c[s.vendorId] = (c[s.vendorId] || 0) + 1;
   });
   return c;
@@ -192,34 +214,54 @@ function mantResponder_(of, vendorId, decision, fecha, ahora, idsTecnicos) {
   return { ok: false, error: "decision" };
 }
 
-/* Lo que ve el técnico: nunca el código de acceso (lo ve en su Programa, como hoy, una vez que el trabajo es suyo: la
-   acción no lleva sesión firmada) ni datos del huésped. */
+/* Lo que ve el técnico: el lugar, el día, el problema y el reloj. Nunca el código de acceso (lo ve en su Programa, como hoy,
+   cuando el trabajo ya es suyo), a quién más se le ofreció, ni de qué reporte salió. */
 function mantVistaTecnico_(of, vendorId) {
   return { id: of.id, estado: of.estado, propiedad: of.propiedad, zona: of.zona, edificio: of.edificio, unidad: of.unidad,
-    fecha: of.fecha, hora: of.hora, horaFin: of.horaFin, salidas: of.salidas || [], urgente: !!of.urgente,
-    especialidad: of.especialidad || "", venceEn: of.venceEn || 0, danos: of.danos || [],
-    tuya: of.tomadaPor === String(vendorId) };
+    fecha: of.fecha, hora: of.hora, horaFin: of.horaFin, salidas: of.salidas || [], urgente: !!of.urgente, venceEn: of.venceEn || 0,
+    danos: (of.danos || []).map(function (d) { return { desc: mantTexto_(d && d.desc) || "Daño reportado", fotos: mantFotos_(d && d.fotos) }; }),
+    tuya: !!of.tomadaPor && of.tomadaPor === String(vendorId) };
+}
+/* Lo que ve quien administra: en qué va cada trabajo y con quién. */
+function mantVistaAdmin_(of) {
+  return { id: of.id, estado: of.estado, propiedad: of.propiedad, fecha: of.fecha, hora: of.hora, horaFin: of.horaFin, especialidad: of.especialidad || "",
+    urgente: !!of.urgente, vendorId: of.vendorId || "", tomadaPor: of.tomadaPor || "", danos: (of.danos || []).map(function (d) { return { id: d.id }; }) };
+}
+/* Un trabajo ya tomado cuya salida desapareció (el huésped se quedó más días o canceló). Sin reservas no se sabe nada: []. */
+function mantSinSalida_(ofertas, reservas, hoy) {
+  var hay = {}; (reservas || []).forEach(function (r) { hay[String((r && r.checkOut) || "").slice(0, 10) + "|" + mantNorm_(r && r.propiedad)] = 1; });
+  if (!(reservas || []).length) return [];
+  return (ofertas || []).filter(function (of) {
+    return of.estado === "tomada" && of.fecha > hoy && !of.avisoSinSalida && !hay[of.fecha + "|" + mantNorm_(of.propiedad)];
+  });
+}
+
+/* El interruptor: EPI_MANT_AUTO = "1" y las llaves de los avisos. Una sola función; todo lo de aquí la pregunta. */
+function mantEncendido_() {
+  var ll = pushEpiLlaves_();
+  return !!(ll.app && ll.key) && PropertiesService.getScriptProperties().getProperty("EPI_MANT_AUTO") === "1";
 }
 
 /* ── Hoja «Ofertas» (una fila por oferta, con su JSON) ─────────────────────────────────────────────────── */
 
-function mantHoja_() {
+/* Leer nunca crea la hoja: la crea el primer trabajo que se guarda. */
+function mantHoja_(crear) {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID), sh = ss.getSheetByName(MANT_OFERTAS_SHEET_);
-  if (!sh) { sh = ss.insertSheet(MANT_OFERTAS_SHEET_); sh.appendRow(["id", "estado", "fecha", "propiedad", "json"]); sh.setFrozenRows(1); }
+  if (!sh && crear) { sh = ss.insertSheet(MANT_OFERTAS_SHEET_); sh.appendRow(["id", "estado", "fecha", "propiedad", "json"]); sh.setFrozenRows(1); }
   return sh;
 }
 function mantLeer_() {
-  var v = mantHoja_().getDataRange().getValues(), out = [];
+  var sh = mantHoja_(false), v = sh ? sh.getDataRange().getValues() : [], out = [];
   for (var i = 1; i < v.length; i++) { try { var o = JSON.parse(String(v[i][4] || "")); if (o && o.id) out.push(o); } catch (e) { } }
   return out;
 }
 function mantGuardar_(lista) {
-  var sh = mantHoja_(), corte = mantSumarDias_(Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd"), -60);
+  var sh = mantHoja_(true), corte = mantSumarDias_(mantHoy_(), -60);
   var filas = (lista || []).filter(function (o) { return o && o.id && String(o.fecha || "") >= corte; })
-    .map(function (o) { return [o.id, o.estado, o.fecha, o.propiedad, JSON.stringify(o)]; });
+    .map(function (o) { return hojaFila_([o.id, o.estado, o.fecha, o.propiedad, JSON.stringify(o)]); });
   var ultima = sh.getLastRow();
-  if (ultima > 1) sh.getRange(2, 1, ultima - 1, 5).clearContent();
-  if (filas.length) sh.getRange(2, 1, filas.length, 5).setValues(filas);
+  if (filas.length) sh.getRange(2, 1, filas.length, 5).setValues(filas);   // primero lo nuevo encima; después se limpia lo que sobró
+  if (ultima > filas.length + 1) sh.getRange(filas.length + 2, 1, ultima - filas.length - 1, 5).clearContent();
 }
 function mantConLock_(fn) {
   var lock = LockService.getScriptLock();
@@ -234,6 +276,7 @@ function mantFechaLinda_(ymd) {
 }
 function mantAvisarOferta_(of, ids) {
   if (!ids || !ids.length) return null;
+  if (!mantEncendido_()) return null;
   var lugar = [of.edificio, of.unidad].filter(Boolean).join(" ") || of.propiedad;
   return pushEpi_(ids, of.urgente ? "Trabajo urgente" : "Tienes un trabajo",
     lugar + " · " + mantFechaLinda_(of.fecha) + ", " + of.hora + " a " + of.horaFin + ". Tienes " + (of.urgente ? MANT_RELOJ_URGENTE_MIN_ : MANT_RELOJ_MIN_) + " min para tomarlo.",
@@ -252,19 +295,25 @@ function mantTomarEfectos_(of, vendors) {
   var v = (vendors || []).filter(function (x) { return String(x.id) === String(of.tomadaPor); })[0];
   if (!v) return;
   var email = String(v.email || "").toLowerCase(), hoy = mantHoy_(), codigo = "";
-  /* El código de acceso no se guarda en la oferta (revisión de seguridad): se busca en la propiedad al tomarla. */
+  var falla = function (que, e) { console.error("mantTomarEfectos_ " + que + ": " + e); try { bitLog_("error", "Mantenimiento tomado (" + of.id + "): no pude guardar " + que + ". Revísalo en Programación.", "mantenimiento"); } catch (x) { } };
+  /* El código de acceso no se guarda en la oferta: se busca en la propiedad al tomarla, como al programar a mano. */
   try { var cfgP = getConfig(); codigo = String((((cfgP && cfgP.props) || []).filter(function (x) { return x && x.name === of.propiedad; })[0] || {}).codigoAcceso || ""); } catch (eP) { }
   try {
-    var prev = schedRead_() || [];
-    if (!prev.some(function (s) { return s && s.id === "sc_" + of.id; })) {
-      var s = { id: "sc_" + of.id, key: of.fecha + "|" + mantNorm_(of.propiedad) + "|mant", fecha: of.fecha, hora: of.hora, horaFin: of.horaFin,
+    var g = mantConLock_(function () {
+      var prev = schedRead_() || [];
+      if (prev.some(function (s) { return s && s.id === "sc_" + of.id; })) return { ok: true };
+      /* origen «manual»: lo decidió una persona, así que ni el motor ni las pantallas lo mueven ni lo dan de baja solos
+         (si su salida desaparece, mantSalidas_ le avisa a quien administra). */
+      var s = { id: "sc_" + of.id, key: of.fecha + "|" + mantNorm_(of.propiedad) + "|mant|" + of.id, fecha: of.fecha, hora: of.hora, horaFin: of.horaFin,
         propiedad: of.propiedad, zona: of.zona, edificio: of.edificio, unidad: of.unidad, habitaciones: 1, tipo: "Mantenimiento",
         entradaHoy: false, codigoAcceso: codigo, vendorId: String(v.id), vendorEmail: email, orden: 1,
-        estado: "confirmada", origen: "oferta", motivo: "reparación de daño reportado (oferta " + of.id + ")", generadoEn: hoy, notificadoEn: hoy };
-      schedGuardar_(prev.concat([s]), "oferta tomada", "epi");
-    }
-  } catch (e) { console.error("mantTomarEfectos_ programación: " + e); }
-  try { mantMarcarDanos_(of, v); } catch (e2) { console.error("mantTomarEfectos_ daños: " + e2); }
+        estado: "confirmada", origen: "manual", motivo: "reparación de daño reportado (oferta " + of.id + ")", generadoEn: hoy, notificadoEn: hoy };
+      schedGuardar_(prev.concat([s]), "Mantenimiento tomado por el técnico", "Sistema · mantenimiento");
+      return { ok: true };
+    });
+    if (!g || !g.ok) falla("la programación", (g && g.error) || "sin respuesta");
+  } catch (e) { falla("la programación", e); }
+  try { mantMarcarDanos_(of, v); } catch (e2) { falla("el daño", e2); }
   try {
     notify({ to: [v.notifEmail || v.email], type: "mantenimientoProgramado", data: {
       tecnico: v.nombre || v.name || "", propiedad: of.propiedad, fecha: of.fecha, dia: mantFechaLinda_(of.fecha),
@@ -272,27 +321,27 @@ function mantTomarEfectos_(of, vendors) {
       dano: (of.danos || []).map(function (d, i) { return (i + 1) + ". " + d.desc; }).join("\n"), nota: "", url: "https://epi.spacioam.com/" } });
   } catch (e3) { }
 }
+/* Con el mismo candado que saveReport__base: la celda se lee y se escribe adentro (segEscribir_, seguimiento.js). */
 function mantMarcarDanos_(of, v) {
-  var sh = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Reportes"); if (!sh) return;
-  repAsegurarSeguimiento_(sh);
-  var n = sh.getLastRow() - 1; if (n < 1) return;
-  var ids = sh.getRange(2, 1, n, 1).getValues(), quiero = {};
-  (of.danos || []).forEach(function (d) { quiero[String(d.id)] = 1; });
-  for (var i = 0; i < n; i++) {
-    if (!quiero[String(ids[i][0])]) continue;
-    var cel = sh.getRange(i + 2, SEG_COL_), antes = {};
-    try { antes = JSON.parse(String(cel.getValue() || "{}")) || {}; } catch (e) { antes = {}; }
-    antes.mantProgramado = { fecha: of.fecha, email: String(v.email || "").toLowerCase(), nombre: v.nombre || v.name || "", programadoEn: mantHoy_(), nota: "", oferta: of.id };
-    cel.setValue(JSON.stringify(antes));
-  }
+  var g = mantConLock_(function () {
+    var sh = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Reportes"); if (!sh) return { ok: true };
+    (of.danos || []).forEach(function (d) {
+      var fila = epiFilaReporte_(sh, d.id); if (!fila) return;
+      segEscribir_(sh, fila, function () {
+        return { mantProgramado: segLimpio_("mantProgramado", { fecha: of.fecha, email: v.email, nombre: v.nombre || v.name || "", programadoEn: mantHoy_(), nota: "", oferta: of.id }) };
+      });
+    });
+    return { ok: true };
+  });
   cacheBump_();
+  if (!g || !g.ok) throw new Error((g && g.error) || "sin respuesta");
 }
 
 /* ── Acciones y activadores ──────────────────────────────────────────────────────────────────────────── */
 
 /* Arma las ofertas nuevas. guardar=false → solo enseña lo que armaría (acción «mantPlan»). */
 function mantSalidas_(guardar) {
-  /* «mantPlan» lee todo: su respuesta se guarda 5 min para que llamarla seguido no cueste (revisión de seguridad). */
+  /* «mantPlan» lee todo: su respuesta se guarda 5 min para que pedirla seguido no cueste. */
   if (!guardar) { var hit = CacheService.getScriptCache().get("mantPlan"); if (hit) { try { return JSON.parse(hit); } catch (e0) { } } }
   var cfg = getConfig(), hoy = mantHoy_(), ahora = Date.now();
   var vendors = Array.isArray(cfg.vendors) ? cfg.vendors : epiVendors_();
@@ -302,9 +351,9 @@ function mantSalidas_(guardar) {
     var ofertas = mantLeer_();
     /* Lo que nadie tomó se suelta: sus daños se vuelven a armar en una salida posterior. */
     ofertas.forEach(function (of) { if (of.estado === "nadie" && of.fecha <= mantSumarDias_(hoy, 1)) { of.estado = "cancelada"; of.motivo = "nadie"; } });
-    var plan = mantPlanear_({ hoy: hoy, reps: reps, reservas: reservas, ofertas: ofertas });
+    var plan = mantPlanear_({ hoy: hoy, reps: reps, reservas: reservas, ofertas: ofertas, uuid: function () { return Utilities.getUuid(); } });
     var schedules = []; try { schedules = schedRead_(); } catch (e) { }
-    var avisos = [];
+    var avisos = [], sueltas = mantSinSalida_(ofertas, reservas, hoy);
     plan.nuevas.forEach(function (of) {
       of.creadaEn = ahora;
       var r = mantOfrecer_(of, mantTecnicos_(vendors, of.especialidad), mantCargas_(of.fecha, ofertas, schedules), ahora);
@@ -312,7 +361,9 @@ function mantSalidas_(guardar) {
       if (r.avisar.length) avisos.push([r.oferta, r.avisar]);
     });
     if (guardar) {
+      sueltas.forEach(function (of) { of.avisoSinSalida = ahora; });
       mantGuardar_(ofertas);
+      if (sueltas.length) { try { avisarAdmins_(vendors, sueltas.map(function (of) { return { msg: "El mantenimiento de " + of.propiedad + " del " + mantFechaLinda_(of.fecha) + " ya no tiene salida ese día: muévelo o cancélalo en Programación." }; }), hoy); } catch (e4) { } }
       avisos.forEach(function (a) { try { mantAvisarOferta_(a[0], a[1]); } catch (e) { } });
       try { mantAsegurarActivador_(); } catch (e2) { }
       try { bitLog_("mant", "ofertas armadas: " + plan.nuevas.length + " · sin salida: " + plan.sinSalida.length, "cron 6pm"); } catch (e3) { }
@@ -326,15 +377,13 @@ function mantSalidas_(guardar) {
   return res;
 }
 
-/* La corrida de las 6 pm (cronProgramar18) llama aquí; solo arma con EPI_MANT_AUTO = "1". */
-function mantSalidasCron_() {
-  if (PropertiesService.getScriptProperties().getProperty("EPI_MANT_AUTO") !== "1") return { ok: true, apagado: true };
-  return mantSalidas_(true);
-}
+/* La corrida de las 6 pm (cronProgramar18) llama aquí; solo arma con el interruptor encendido. */
+function mantSalidasCron_() { return mantEncendido_() ? mantSalidas_(true) : { ok: true, apagado: true }; }
 
 /* Cada 5 min: la oferta cuyo reloj llegó a cero pasa al siguiente técnico; si ya no hay, «Nadie tomó». */
 function cronOfertas(e) {
   if (typeof epiSaltarActivador_ === "function" && epiSaltarActivador_(e)) return;
+  if (!mantEncendido_()) return { ok: true, apagado: true };
   var ahora = Date.now(), vendors = epiVendors_(), schedules = [];
   try { schedules = schedRead_(); } catch (x) { }
   var avisos = [], nadie = [];
@@ -361,12 +410,29 @@ function mantAsegurarActivador_() {
   if (!hay) ScriptApp.newTrigger("cronOfertas").timeBased().everyMinutes(5).create();
 }
 
+/* La única entrada de las acciones de avisos y ofertas (route la llama con la sesión ya comprobada). */
+function mantAccion_(p, ses) {
+  var pide = MANT_ACCIONES_[p.action], vendors = epiVendors_(), L = epiLector_(p, ses, vendors), no = function (e) { return { ok: false, error: e }; };
+  if (!ses && L.nivel !== 4) return no("sesion");
+  if (pide !== "ficha") {
+    if (!(L.nivel >= pide)) return no("permiso");
+    if (p.action === "ofertasAdmin") return mantOfertasAdmin_(vendors, L.nivel === 4);
+    if (p.action === "mantPlan") return mantSalidas_(false);
+    if (p.action === "pushPrueba") return pushEpiPrueba_(vendors.filter(function (v) { return mantEsTecnico_(v) && String(v.id) === String(p.vendorId || ""); })[0]);
+    return mantEncendido_() ? mantOfertaUrgente_(p.id, vendors) : no("apagado");
+  }
+  /* La ficha sale de la sesión: una sola y de mantenimiento. */
+  var f = L.propias.length === 1 && mantEsTecnico_(L.propias[0]) ? L.propias[0] : null;
+  if (!f) return no("permiso");
+  if (p.action === "pushConfig") return Object.assign({ ok: true, encendido: mantEncendido_() }, pushEpiConfig_(f.id));
+  if (p.action === "pushRegistrar") return pushEpiRegistrar_(f.id, p.estado);
+  if (!mantEncendido_()) return no("apagado");
+  return p.action === "ofertasMias" ? mantOfertasMias_(f) : mantOfertaResponder_(p.id, String(f.id), p.decision, p.fecha, vendors);
+}
+
 /* Las ofertas de un técnico (las que puede tomar ahora y las que ya tomó, de hoy en adelante). */
-function mantOfertasMias_(vendorId) {
-  vendorId = String(vendorId || "");
-  var v = epiVendors_().filter(function (x) { return String(x.id) === vendorId && x.active !== false; })[0];
-  if (!v) return { ok: false, error: "tecnico" };
-  var ahora = Date.now(), hoy = mantHoy_();
+function mantOfertasMias_(v) {
+  var vendorId = String(v.id), ahora = Date.now(), hoy = mantHoy_();
   var lista = mantLeer_().filter(function (of) {
     if (of.estado === "tomada") return of.tomadaPor === vendorId && of.fecha >= hoy;
     if (of.estado !== "oferta" || !(of.venceEn > ahora)) return false;
@@ -376,8 +442,8 @@ function mantOfertasMias_(vendorId) {
   return { ok: true, ofertas: lista, ahora: ahora };
 }
 
-function mantOfertaResponder_(id, vendorId, decision, fecha) {
-  var vendors = epiVendors_(), ahora = Date.now(), aviso = null, tomada = null;
+function mantOfertaResponder_(id, vendorId, decision, fecha, vendors) {
+  var ahora = Date.now(), aviso = null, tomada = null;
   var r = mantConLock_(function () {
     var ofertas = mantLeer_(), of = ofertas.filter(function (x) { return x.id === String(id || ""); })[0];
     var ids = of ? mantTecnicos_(vendors, of.especialidad).map(function (v) { return String(v.id); }) : [];
@@ -401,13 +467,13 @@ function mantOfertaResponder_(id, vendorId, decision, fecha) {
 }
 
 /* Urgente (T4): se ofrece a todos los que pueden a la vez, con reloj de 10 min; el primero que lo toma se lo queda. */
-function mantOfertaUrgente_(id) {
-  var vendors = epiVendors_(), ahora = Date.now(), aviso = null;
+function mantOfertaUrgente_(id, vendors) {
+  var ahora = Date.now(), aviso = null;
   var r = mantConLock_(function () {
     var ofertas = mantLeer_(), of = ofertas.filter(function (x) { return x.id === String(id || ""); })[0];
     if (!of || (of.estado !== "oferta" && of.estado !== "nadie")) return { ok: false, error: "ya_no_esta" };
     if (of.urgente && of.vendorId === "*") return { ok: false, error: "ya_es_urgente" };
-    /* Sin sesión de admin en Epi todavía: como mucho una vez por oferta cada 10 min (revisión de seguridad). */
+    /* Como mucho una vez por oferta cada 10 min: a cada técnico le suena el teléfono. */
     var c = CacheService.getScriptCache(), k = "urg_" + String(of.id).slice(0, 200);
     if (c.get(k)) return { ok: false, error: "espera" };
     c.put(k, "1", MANT_RELOJ_URGENTE_MIN_ * 60);
@@ -421,11 +487,10 @@ function mantOfertaUrgente_(id) {
   return r;
 }
 
-/* Para el admin: las ofertas vivas y quién tiene los avisos activos. */
-function mantOfertasAdmin_() {
-  var hoy = mantHoy_();
-  return { ok: true, ofertas: mantLeer_().filter(function (of) { return of.fecha >= mantSumarDias_(hoy, -1) && of.estado !== "cancelada"; })
-      .map(function (of) { var o = Object.assign({}, of); delete o.codigoAcceso; return o; }),
-    avisos: pushEpiAvisosLeer_(), encendido: PropertiesService.getScriptProperties().getProperty("EPI_MANT_AUTO") === "1",
-    llaves: !!pushEpiConfig_().appId };
+/* Para quien administra: los trabajos vivos, quiénes son de mantenimiento y (solo el principal) quién tiene los avisos activos. */
+function mantOfertasAdmin_(vendors, principal) {
+  var hoy = mantHoy_(), ll = pushEpiLlaves_();
+  return { ok: true, encendido: mantEncendido_(), llaves: !!(ll.app && ll.key),
+    ofertas: mantLeer_().filter(function (of) { return of.fecha >= mantSumarDias_(hoy, -1) && of.estado !== "cancelada"; }).map(mantVistaAdmin_),
+    tecnicos: vendors.filter(mantEsTecnico_).map(function (v) { return String(v.id); }), avisos: principal ? pushEpiAvisosLeer_() : {} };
 }

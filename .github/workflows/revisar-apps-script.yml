@@ -12,6 +12,13 @@ on:
       - ".github/entrar-sin-cupo.js"
       - ".clasp.json"
       - ".github/red-salidas.js"
+      - ".github/aviso-resena.js"
+      - ".github/textos-documentos.js"
+      - ".github/permisos-equipo.js"
+      - ".github/lecturas-equipo.js"
+      - ".github/un-comprobante.js"
+      - ".github/reportes-equipo.js"
+      - ".github/seguimiento-reporte.js"
       - ".github/mant-oferta.js"
       - ".github/workflows/revisar-apps-script.yml"
 
@@ -86,9 +93,24 @@ jobs:
       - name: Red de salidas (con dobles)
         run: node .github/red-salidas.js apps-script
 
-      # 18-dic-2026 (Epi como Oscar, paso 1 · T0): el estado de un daño no vuelve a «pendiente» al recargar.
-      - name: Seguimiento del reporte (dobles)
-        run: node .github/seguimiento-reporte.js apps-script
+      - name: Una reseña nueva se lee de Hospitable (con dobles)
+        run: node .github/aviso-resena.js .
 
-      - name: Mantenimiento en día de salida y oferta con reloj (dobles)
-        run: node .github/mant-oferta.js apps-script
+      - name: Las direcciones que se guardan son las que se pueden abrir
+        run: node .github/textos-documentos.js .
+
+      - name: La lista del equipo se guarda según el papel de la sesión (con dobles)
+        run: node .github/permisos-equipo.js .
+
+      - name: Cada papel lee lo suyo y no borra lo que no ve (con dobles)
+        run: node .github/lecturas-equipo.js .
+      - name: Reportes que llegan del teléfono
+        run: node .github/reportes-equipo.js .
+      - name: Un trabajo va en un solo comprobante (con dobles)
+        run: node .github/un-comprobante.js .
+
+      - name: El seguimiento de un reporte se guarda y cada papel ve y cambia lo suyo (con dobles)
+        run: node .github/seguimiento-reporte.js .
+
+      - name: Mantenimiento en día de salida y oferta con reloj (con dobles)
+        run: node .github/mant-oferta.js .

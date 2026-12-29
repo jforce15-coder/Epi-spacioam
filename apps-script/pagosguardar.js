@@ -10,6 +10,8 @@
        estaba guardado conserva el suyo.
      · El soporte de la transferencia que ya está guardado no se pierde porque una pantalla vieja no lo traiga; solo se
        quita si el app lo pide («quitarSoporte»).
+     · Un trabajo va en un solo comprobante: uno nuevo con un trabajo que ya está en otro no anulado no se guarda, y la
+       respuesta lo dice («descartados» y «motivo»); el detalle, en pggRepetidos_. Volver a mandar uno que ya está sigue bien. Revisión: .github/un-comprobante.js
    El app recibe lo que cambió (recuperados, folios nuevos, soportes) y lo pone en su pantalla.
    saveConfig ya no acepta «pagos», «pagos_N» ni «pagos_n» desde el app: una pantalla con la versión vieja recibe
    «recarga Epi» y no pisa nada (su copia queda en ese navegador y vuelve sola al recargar).
@@ -48,6 +50,48 @@ function pggShards_(lista) {
   return shards;
 }
 function pggIdx_(key) { var m = /_(\d+)$/.exec(key); return m ? Number(m[1]) : 1; }
+
+/* Los trabajos de un comprobante. Los de planilla no llevan repId. */
+function pggTrabajos_(p) {
+  var ids = [];
+  ((p && p.tecnicos) || []).forEach(function (t) { ((t && t.trabajos) || []).forEach(function (w) {
+    var id = w && w.repId != null ? String(w.repId).trim().replace(/\.0+$/, '') : ''; if (id) ids.push(id);
+  }); });
+  return ids;
+}
+/* Los comprobantes nuevos que traen un trabajo que ya está en otro: guardado y no anulado, o que llega en este mismo pedido
+   (vale el primero que se hizo). Lo que se quita en este pedido no cuenta.
+     · Uno de o.porPagar (la pantalla marca sus trabajos como pagados cuando esto contesta): con uno repetido no entra.
+     · Los demás llegan con sus trabajos ya pagados (una pantalla de antes, uno rescatado): no entra si todos están en otro;
+       si es una parte, entra y se anota, para que ninguno quede pagado sin comprobante.
+   Puro. Devuelve { no: { llave: 1 }, ids, trabajos, dobles, parte: [{ folio, n }] }. */
+function pggRepetidos_(entrantes, guardados, o) {
+  var quita = {}, ya = {}, en = {}, pide = {}, r = { no: {}, ids: [], trabajos: 0, dobles: 0, parte: [] }, anul = o.anulados || {}, malos = {}, dobles = {};
+  (o.borrar || []).forEach(function (id) { if (id != null) quita[String(id)] = 1; });
+  (Array.isArray(o.porPagar) ? o.porPagar : []).forEach(function (id) { pide[String(id)] = 1; });
+  guardados.forEach(function (p) {
+    ya[pggClave_(p)] = 1; if (p.id != null && (quita[String(p.id)] || anul[String(p.id)])) return;
+    pggTrabajos_(p).forEach(function (t) { en[t] = 1; });
+  });
+  entrantes.filter(function (p) { var k = pggClave_(p); return k && !ya[k] && !(p.id != null && anul[String(p.id)]); })
+    .sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); }).forEach(function (p) {
+      var k = pggClave_(p), suyos = {}, dos = {}; if (ya[k]) return; ya[k] = 1;
+      pggTrabajos_(p).forEach(function (t) { if (suyos[t]) dos[t] = 1; suyos[t] = 1; });
+      var todos = Object.keys(suyos), rep = todos.filter(function (t) { return en[t]; }), dob = Object.keys(dos).filter(function (t) { return !en[t]; });
+      if (pide[String(p.id)] ? rep.length || dob.length : todos.length && rep.length === todos.length) {
+        r.no[k] = 1; r.ids.push(String(p.id != null ? p.id : p.folio));
+        rep.forEach(function (t) { malos[t] = 1; }); dob.forEach(function (t) { dobles[t] = 1; }); return;
+      }
+      if (rep.length || dob.length) r.parte.push({ folio: p.folio, n: rep.length + dob.length });
+      todos.forEach(function (t) { en[t] = 1; });
+    });
+  r.trabajos = Object.keys(malos).length; r.dobles = Object.keys(dobles).length; return r;
+}
+function pggRepetidosDice_(n, dobles) {
+  return [n && (n === 1 ? 'Ese trabajo ya está pagado en otro comprobante (1 trabajo).' : 'Esos trabajos ya están pagados en otro comprobante (' + n + ' trabajos).'),
+    dobles && (dobles === 1 ? 'Un trabajo sale dos veces en el mismo comprobante.' : dobles + ' trabajos salen dos veces en el mismo comprobante.'),
+    'El comprobante nuevo no se guardó. Actualiza la página para ver cómo quedó.'].filter(Boolean).join(' ');
+}
 
 /* Une la lista que llega con la guardada. Puro (sin hojas): lo usa pggGuardar_ y se puede probar solo.
    o: { borrar: [ids], quitarSoporte: [ids], extra: [comprobantes que se agregan como nuevos], anulados: {id:1},
@@ -108,6 +152,7 @@ function pggUnir_(entrantes, guardados, o) {
 function pggGuardar_(lista, o) {
   o = o || {};
   if (!Array.isArray(lista)) throw new Error('Guardado bloqueado: el historial de pagos debe ser una lista. No se tocó la hoja.');
+  lista = epiConEnlaces_(lista);   // el soporte, solo con una dirección que se puede abrir (enlaces.js)
   var lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {
@@ -129,6 +174,12 @@ function pggGuardar_(lista, o) {
     var guardados = [];
     campos.forEach(function (c) { guardados = guardados.concat(c.lista.filter(function (p) { return p && typeof p === 'object'; })); });
 
+    /* Lo que ya está guardado no lo cambia una pantalla que no lo recibió completo (parcial, lecturas.js), ni un comprobante de
+       planilla que se generó otra vez sin haber visto el de la hoja (misma llave, otro id). Uno recortado (_r) nunca entra. */
+    var ya = {}; guardados.forEach(function (g) { var k = pggClave_(g); if (k && !ya[k]) ya[k] = g; });
+    lista = lista.filter(function (p) { if (p && p._r) return false; var g = ya[pggClave_(p)]; return !g || (!o.parcial && !(p.nomKey && String(g.id) !== String(p.id))); });
+    var rep = pggRepetidos_(lista, guardados, { borrar: o.borrar, anulados: anul, porPagar: o.porPagar });
+    if (rep.ids.length) lista = lista.filter(function (p) { return !rep.no[pggClave_(p)]; });
     var r = pggUnir_(lista, guardados, { borrar: o.borrar, quitarSoporte: o.quitarSoporte, extra: o.extra, anulados: anul, foliosAnulados: folAnul });
     var shards = pggShards_(r.lista), porKey = {};
     shards.forEach(function (sh, n) { porKey[n === 0 ? 'pagos' : 'pagos_' + (n + 1)] = JSON.stringify(sh); });
@@ -139,19 +190,24 @@ function pggGuardar_(lista, o) {
       if (c) {
         if (c.raw === val) return;
         if (c.raw !== '' && c.raw !== '[]') cfgHistGuardar_(key, c.raw);   // copia de lo anterior (Config_historial)
-        sheet.getRange(c.fila + 1, 2).setValue(val);
-      } else if (val !== '[]') sheet.appendRow([key, val]);
+        sheet.getRange(c.fila + 1, 2).setValue(hojaTexto_(val));
+      } else if (val !== '[]') sheet.appendRow([key, hojaTexto_(val)]);
     });
     if (filaN >= 0) { if (Number(data[filaN][1]) !== shards.length) sheet.getRange(filaN + 1, 2).setValue(shards.length); }
     else sheet.appendRow(['pagos_n', shards.length]);
     cacheBump_();
-    if (r.recuperados.length || r.renumerados.length) {
+    var falto = o.parcial ? 0 : r.recuperados.length;   // parcial: esa pantalla no recibe todo el historial (lecturas.js)
+    if (falto || r.renumerados.length) {
       try {
-        bitLog_('pagos', 'Historial de pagos: se conservaron ' + r.recuperados.length + ' comprobante(s) que esta pantalla no tenía' +
+        bitLog_('pagos', 'Historial de pagos: se conservaron ' + falto + ' comprobante(s) que esta pantalla no tenía' +
           (r.renumerados.length ? ' · folio repetido cambiado: ' + r.renumerados.map(function (x) { return x.de + ' → ' + x.a; }).join(', ') : ''), 'servidor');
       } catch (e) { }
     }
-    return { guardado: true, n: r.lista.length, recuperados: r.recuperados, renumerados: r.renumerados, soportes: r.soportes };
+    if (rep.parte.length) bitLog_('pagos', 'Para revisar: comprobante con trabajos que ya estaban en otro · ' + rep.parte.map(function (x) { return x.folio + ' (' + x.n + ')'; }).join(', '), 'servidor');
+    var fin = { guardado: true, n: r.lista.length, recuperados: r.recuperados, renumerados: r.renumerados, soportes: r.soportes, ya: o.parcial ? ya : undefined };   // ya: solo para epiPagosDe_
+    if (rep.ids.length) { fin.guardado = false; fin.descartados = rep.ids; fin.motivo = pggRepetidosDice_(rep.trabajos, rep.dobles); }
+    SpreadsheetApp.flush();   // antes de soltar el candado: quien sigue lee esto ya escrito
+    return fin;
   } finally { lock.releaseLock(); }
 }
 
