@@ -20,6 +20,7 @@ on:
       - ".github/lecturas-equipo.js"
       - ".github/un-comprobante.js"
       - ".github/reportes-equipo.js"
+      - ".github/codigos-permisos.js"
       - ".github/workflows/revisar-apps-script.yml"
 
 jobs:
@@ -112,5 +113,7 @@ jobs:
         run: node .github/lecturas-equipo.js .
       - name: Reportes que llegan del teléfono
         run: node .github/reportes-equipo.js .
+      - name: Los códigos de acceso los reparte y los cambia el servidor, y se piden con motivo (con dobles)
+        run: node .github/codigos-permisos.js .
       - name: Un trabajo va en un solo comprobante (con dobles)
         run: node .github/un-comprobante.js .
