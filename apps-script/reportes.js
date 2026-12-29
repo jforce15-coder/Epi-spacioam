@@ -23,3 +23,17 @@ function epiCuentaEnvios_(p, ses) {
   var m = {}; try { m = JSON.parse(PropertiesService.getScriptProperties().getProperty("EPI_ENVIOS") || "{}") || {}; } catch (e) {}
   return { dias: m };
 }
+
+/* ─── Guardar un reporte ───
+   El reporte se guarda como siempre. Su seguimiento (estado del daño, urgencia, notas…) va aparte, en su propia columna, y
+   cada papel cambia lo suyo: seguimiento.js. Si el seguimiento no quedó, la respuesta lo dice y el reporte se queda. */
+function epiGuardarReporte_(p, ses) {
+  var r = p.data; if (typeof r === "string") { try { r = JSON.parse(r); } catch (e) {} }
+  if (!r || typeof r !== "object" || !SEG_LLAVES_.some(function (k) { return r[k] !== undefined; })) return saveReport(r);
+  var L = epiLector_(p, ses, epiVendors_());
+  var regresa = false, res = saveReport(r, function (antes, v) { regresa = !!r._segDe && L.nivel >= 2 && segRegresa_(antes, r); return segCambios_(antes, r, v, L); });
+  if (res.seguimiento === "ocupado" && (L.nivel >= 3 || res.action === "updated")) throw new Error("El reporte quedó guardado, pero su seguimiento no. Se intenta otra vez.");
+  if (res.seguimiento && res.seguimiento !== "ocupado") res.aviso = "El reporte quedó guardado. Su seguimiento (estado y notas) no: " + res.seguimiento;
+  else if (regresa) res.aviso = "El reporte quedó guardado. Otra persona ya había marcado este daño como resuelto, así que sigue resuelto. Recarga para verlo.";
+  delete res.seguimiento; return res;
+}
