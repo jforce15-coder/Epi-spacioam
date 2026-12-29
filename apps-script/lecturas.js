@@ -6,6 +6,8 @@
    · Administrador secundario: de los demás, además, teléfono, correos de avisos y tarifa (Programa y pagos), los
      comprobantes de trabajos y los montos de los adelantos (el descuento al pagar).
    · Sin sesión: lo que la pantalla necesita para pintar el programa. Ni adelantos, ni pagos, ni solicitudes.
+   · Los códigos de acceso (los de Configuración › Códigos, el de cada propiedad y el de cada trabajo) los reparte
+     codigos.js: administradores y equipo con ficha activa. A los demás les sale todo lo otro, sin códigos.
    Una ficha recortada lleva «_r». Si vuelve en una lista que sí se puede guardar, se completa con la ficha viva
    (epiCompletar_): lo que una pantalla no recibió, no lo borra. Lo mismo con adelantos, pagos y solicitudes.
    El recorte va después de la caché: la copia guardada es la completa y nunca sale sin pasar por aquí.
@@ -77,8 +79,10 @@ function epiAdelantoPara_(a, L) {
 }
 function epiArr_(x) { if (typeof x === "string") { try { x = JSON.parse(x); } catch (e) { x = null; } } return Array.isArray(x) ? x : null; }
 
-/* getConfig que pide internet. cfg = la configuración completa (sin contraseñas ni PIN). */
-function epiCfgPara_(cfg, p, ses) {
+/* getConfig que pide internet. cfg = la configuración completa (sin contraseñas ni PIN). Lo que arma el papel pasa después
+   por los códigos de acceso: quién los recibe lo decide codigos.js. */
+function epiCfgPara_(cfg, p, ses) { return codCfgPara_(epiCfgSegunPapel_(cfg, p, ses), p, ses, epiListaDe_(cfg)); }
+function epiCfgSegunPapel_(cfg, p, ses) {
   var lista = epiListaDe_(cfg), L = epiConEquipo_(epiLector_(p, ses, lista), lista);
   if (L.nivel === 4) return cfg;
   var r = epiSolo_(cfg, EPI_CFG_TODOS_), hay = function (x) { return x; };

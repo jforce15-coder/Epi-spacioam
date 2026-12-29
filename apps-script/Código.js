@@ -37,10 +37,14 @@ function route(e) {
     else if (p.action === "getReport")      r = getReport_(p.id);
     else if (p.action === "saveReport")     { r = saveReport(p.data); if (r && r.action === "created") epiContarEnvio_("reporte", p, __ses); }   // un reporte cuenta una vez (reportes.js)
     else if (p.action === "deleteReport")   r = deleteReport(p.id);
-    else if (p.action === "getConfig")      { var __cfg = getConfig({ slim: truthy_(p.slim) }); epiRecordarFicha_(__ses, __cfg); r = epiCfgPara_(__cfg, p, __ses); if (__ses) r.yo = epiYo_(__ses, epiListaDe_(__cfg)); }   // según quién lee (lecturas.js); «yo»: con qué papel lo ve el servidor
+    else if (p.action === "getConfig")      { var __cfg = getConfig({ slim: truthy_(p.slim) }); epiRecordarFicha_(__ses, __cfg); r = epiCfgPara_(__cfg, p, __ses); if (__ses) { r.yo = epiYo_(__ses, epiListaDe_(__cfg)); r.codigosYo = codYo_(p, __ses, epiListaDe_(__cfg)); } }   // según quién lee (lecturas.js); «yo»: con qué papel lo ve el servidor; «codigosYo»: qué puede con los códigos (codigos.js)
     else if (p.action === "miPapel")        r = epiMiPapel_(p);   // lo mismo, preguntado al login en ese momento (permisos.js)
     else if (p.action === "listaDashboard") r = listaDashboard_();
-    else if (p.action === "getHeavy")       r = getHeavy_();
+    else if (p.action === "getHeavy")       r = codHeavyPara_(getHeavy_(), p, __ses);   // las versiones de la programación, sin códigos para quien no los recibe (codigos.js)
+    else if (p.action === "pedirCodigo")    r = codPedir_(p, __ses);   // «Necesito un código»: con motivo, a la Bitácora y con aviso (codigos.js)
+    else if (p.action === "codigosPedidos") r = codPedidos_(p, __ses);
+    else if (p.action === "responderCodigo") r = codResponder_(p, __ses);   // el sí o el no de un administrador
+    else if (p.action === "codigosMedicion") r = codMedicion_(p, __ses);   // solo números
     else if (p.action === "saveConfig")     r = saveConfigDe_(p, __ses);   // la lista del equipo, según el papel de la sesión (permisos.js)
     else if (p.action === "guardarPagos")   r = epiPagosDe_(p, __ses);   // historial de pagos sin pisar (pagosguardar.js)
     else if (p.action === "uploadFile")     { r = uploadFile(p.b64, p.name, p.mime, p.subfolder); epiContarEnvio_("archivo", p, __ses); }
