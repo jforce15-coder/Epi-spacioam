@@ -59,7 +59,7 @@ function mundo(o = {}) {
   });
   fs.readdirSync(DIR).filter(f => f.endsWith('.js')).forEach(f => vm.runInContext(fs.readFileSync(path.join(DIR, f), 'utf8'), cx, { filename: f }));
   cx.SES_ROBOT_HASH_ = crypto.createHash('sha256').update(ROBOT).digest('hex');
-  Object.assign(w.props, { EPI_PAGOS_RESTAURADOS_20261126: '1' }, o.props);
+  Object.assign(w.props, { ADELANTOS_RESTAURADOS_20261101: '1', EPI_PAGOS_RESTAURADOS_20261126: '1' }, o.props);
   w.ses = quien => (quien ? 'firmada.' + w.login[quien + '@prueba.test'].user_id : undefined);
   w.pide = (quien, cuerpo) => JSON.parse(cx.route({ postData: { contents: JSON.stringify(Object.assign({ session: w.ses(quien) }, cuerpo)) } }).t);
   w.lista = () => { const m = Object.fromEntries(w.cfg), n = parseInt(m.vendors_n, 10) || 1; let l = []; for (let i = 1; i <= n; i++) l = l.concat(JSON.parse(m[i === 1 ? 'vendors' : 'vendors_' + i] || '[]')); return l; };

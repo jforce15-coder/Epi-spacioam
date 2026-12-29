@@ -22,6 +22,7 @@ on:
       - ".github/un-comprobante.js"
       - ".github/reportes-equipo.js"
       - ".github/cola-reportes.js"
+      - ".github/adelantos-una-vez.js"
       - ".github/workflows/revisar-apps-script.yml"
 
 jobs:
@@ -123,3 +124,5 @@ jobs:
 
       - name: Un trabajo va en un solo comprobante (con dobles)
         run: node .github/un-comprobante.js .
+      - name: Un arreglo de una sola vez ya corrido solo mira su marca y nunca escribe (con dobles)
+        run: node .github/adelantos-una-vez.js .

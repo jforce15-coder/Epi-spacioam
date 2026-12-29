@@ -718,6 +718,7 @@ function saveReport__base(rep) {
 
 function getConfig(opts) {
   opts = opts || {};
+  try { if (!PropertiesService.getScriptProperties().getProperty('ADELANTOS_RESTAURADOS_20261101')) adelantosRestaurar_(false); } catch (e) { console.error('restaurar adelantos: ' + e); }   // una sola vez (adelantos_restaurar.js)
   try { if (!PropertiesService.getScriptProperties().getProperty('EPI_PAGOS_RESTAURADOS_20261126')) pggRestaurar26_(false); } catch (e) { console.error('restaurar pagos 26-nov: ' + e); }   // una sola vez (pagosguardar.js)
   var slim = !!opts.slim;
   /* «cfg2»: el caché de antes guardaba la lista con contraseñas; con otra llave nunca se vuelve a servir. */
