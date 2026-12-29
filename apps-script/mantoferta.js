@@ -27,6 +27,7 @@ var MANT_HORA_INI_ = "11:00";
 var MANT_HORA_FIN_ = "15:00";
 var MANT_VIVAS_ = ["oferta", "tomada", "espera_proveedor", "nadie"];
 /* Cada acción con lo que pide: «ficha» = la del técnico de mantenimiento que trae la sesión · 3 = administrador · 4 = principal. */
+var MANT_PERSONA_ = ["ofertaUrgente", "pushPrueba"];   // mandan un aviso a un teléfono: las pide una persona administradora con su sesión, no el robot
 var MANT_ACCIONES_ = { pushConfig: "ficha", pushRegistrar: "ficha", ofertasMias: "ficha", ofertaResponder: "ficha",
   ofertasAdmin: 3, ofertaUrgente: 3, mantPlan: 3, pushPrueba: 4 };
 
@@ -60,13 +61,12 @@ function mantEspecialidad_(texto) {
   return "";
 }
 
-/* ¿Es de mantenimiento? Con especialidad, sí. Sin ella: el interno de la categoría mantenimiento, o el proveedor externo
-   que no es de limpieza, lavandería ni fumigación. */
+/* ¿Recibe trabajos de mantenimiento? Solo dos casos: una ficha interna de la categoría mantenimiento, o la que tiene la marca
+   «recibeOfertas», que pone el administrador principal en Configuración › Equipo. Un proveedor externo siempre necesita la marca;
+   la especialidad dice qué trabajos le tocan, no que los reciba. Es la misma regla de epiEsMant (app.jsx). */
 function mantEsTecnico_(v) {
   if (!v || !v.id || v.active === false) return false;
-  if (v.especialidad) return true;
-  var cat = mantNorm_(v.categoria);
-  return cat.indexOf("mantenimiento") >= 0 || (v.tipo === "externo" && !/fumig|limpieza|lavander/.test(cat));
+  return v.recibeOfertas === true || (v.tipo === "interno" && mantNorm_(v.categoria).indexOf("mantenimiento") >= 0);
 }
 /* Los técnicos que pueden recibir una oferta: con correo; lo especializado, solo los de esa especialidad. */
 function mantTecnicos_(vendors, especialidad) {
@@ -171,18 +171,22 @@ function mantCargas_(fecha, ofertas, schedules) {
   return c;
 }
 
+/* Anota un paso en el historial de una oferta: quedan los últimos 50. */
+var MANT_HISTORIAL_ = 50;
+function mantAnota_(of, x) { of.historial = (of.historial || []).concat([x]).slice(-MANT_HISTORIAL_); }
+
 /* Ofrece el trabajo al siguiente técnico (o a todos, si es urgente). Cambia y devuelve la oferta; a quién avisar en «avisar». */
 function mantOfrecer_(of, tecnicos, cargas, ahora) {
-  of.historial = of.historial || []; of.ofrecidoA = of.ofrecidoA || [];
+  of.ofrecidoA = of.ofrecidoA || [];
   if (!tecnicos.length) {
     of.estado = of.especialidad ? "espera_proveedor" : "nadie"; of.vendorId = ""; of.venceEn = 0;
     if (of.estado === "nadie") of.motivo = "nadie";
-    of.historial.push({ t: ahora, que: of.estado });
+    mantAnota_(of, { t: ahora, que: of.estado });
     return { oferta: of, avisar: [] };
   }
   if (of.urgente) {
     of.estado = "oferta"; of.vendorId = "*"; of.venceEn = ahora + MANT_RELOJ_URGENTE_MIN_ * 60000;
-    of.historial.push({ t: ahora, que: "urgente a todos" });
+    mantAnota_(of, { t: ahora, que: "urgente a todos" });
     return { oferta: of, avisar: tecnicos.map(function (v) { return String(v.id); }) };
   }
   var libres = tecnicos.filter(function (v) { return of.ofrecidoA.indexOf(String(v.id)) < 0; });
@@ -195,13 +199,13 @@ function mantOfrecer_(of, tecnicos, cargas, ahora) {
   });
   if (!libres.length) {
     of.estado = "nadie"; of.motivo = "nadie"; of.vendorId = ""; of.venceEn = 0;
-    of.historial.push({ t: ahora, que: "nadie" });
+    mantAnota_(of, { t: ahora, que: "nadie" });
     return { oferta: of, avisar: [] };
   }
   var v = libres[0];
   of.estado = "oferta"; of.vendorId = String(v.id); of.venceEn = ahora + MANT_RELOJ_MIN_ * 60000;
   of.ofrecidoA.push(String(v.id));
-  of.historial.push({ t: ahora, que: "ofrecida", quien: String(v.id) });
+  mantAnota_(of, { t: ahora, que: "ofrecida", quien: String(v.id) });
   return { oferta: of, avisar: [String(v.id)] };
 }
 
@@ -215,20 +219,21 @@ function mantResponder_(of, vendorId, decision, fecha, ahora, idsTecnicos) {
   var esSuya = of.vendorId === vendorId || (of.vendorId === "*" && (idsTecnicos || []).indexOf(vendorId) >= 0);
   if (!esSuya) return { ok: false, error: "no_es_tuya" };
   if (of.venceEn && of.venceEn < ahora) return { ok: false, error: "vencida" };
-  of.historial = of.historial || [];
   if (decision === "toma" || (decision === "nopuedo" && fecha)) {
     if (decision === "nopuedo") {
       if ((of.salidas || []).indexOf(fecha) < 0 || fecha === of.fecha) return { ok: false, error: "fecha" };
-      of.historial.push({ t: ahora, que: "otro día", quien: vendorId, fecha: fecha });
+      mantAnota_(of, { t: ahora, que: "otro día", quien: vendorId, fecha: fecha });
       of.fecha = fecha;
     }
     of.estado = "tomada"; of.tomadaPor = vendorId; of.tomadaEn = ahora; of.venceEn = 0; of.vendorId = vendorId;
-    of.historial.push({ t: ahora, que: "tomada", quien: vendorId });
+    mantAnota_(of, { t: ahora, que: "tomada", quien: vendorId });
     return { ok: true, oferta: of, siguiente: false };
   }
   if (decision === "nopuedo") {
-    of.historial.push({ t: ahora, que: "no puede", quien: vendorId });
-    if (of.vendorId === "*") return { ok: true, oferta: of, siguiente: false };   // urgente: los demás la siguen viendo
+    /* El «no puede» de una persona se anota una sola vez por oferta. */
+    var ya = (of.historial || []).some(function (h) { return h && h.que === "no puede" && h.quien === vendorId; });
+    if (!ya) mantAnota_(of, { t: ahora, que: "no puede", quien: vendorId });
+    if (of.vendorId === "*") return { ok: true, oferta: of, siguiente: false, igual: ya };   // urgente: los demás la siguen viendo
     of.vendorId = ""; of.venceEn = 0;
     return { ok: true, oferta: of, siguiente: true };
   }
@@ -400,8 +405,12 @@ function mantSalidas_(guardar) {
   return res;
 }
 
-/* La corrida de las 6 pm (cronProgramar18) llama aquí; solo arma con el interruptor encendido. */
-function mantSalidasCron_() { return mantEncendido_() ? mantSalidas_(true) : { ok: true, apagado: true }; }
+/* La corrida de las 6 pm (cronProgramar18) llama aquí con lo que le dio su activador. Solo arma con el interruptor encendido y
+   desde ese activador: una corrida a mano reparte limpiezas y nada más. */
+function mantSalidasCron_(e) {
+  if (!mantEncendido_()) return { ok: true, apagado: true };
+  return e && e.triggerUid ? mantSalidas_(true) : { ok: true, aMano: true };
+}
 
 /* Cada 5 min: la oferta cuyo reloj llegó a cero pasa al siguiente técnico; si ya no hay, «Nadie tomó». */
 function cronOfertas(e) {
@@ -415,7 +424,7 @@ function cronOfertas(e) {
     ofertas.forEach(function (of) {
       if (of.estado !== "oferta" || !of.venceEn || of.venceEn > ahora) return;
       cambio = true;
-      of.historial = of.historial || []; of.historial.push({ t: ahora, que: "venció", quien: of.vendorId });
+      mantAnota_(of, { t: ahora, que: "venció", quien: of.vendorId });
       if (of.urgente) of.urgente = false;   // el urgente que nadie tomó en 10 min sigue como normal, uno por uno
       var x = mantOfrecer_(of, mantTecnicos_(vendors, of.especialidad), mantCargas_(of.fecha, ofertas, schedules), ahora);
       if (x.avisar.length) avisos.push([x.oferta, x.avisar]);
@@ -437,6 +446,10 @@ function mantAsegurarActivador_() {
 function mantAccion_(p, ses) {
   var pide = MANT_ACCIONES_[p.action], vendors = epiVendors_(), L = epiLector_(p, ses, vendors), no = function (e) { return { ok: false, error: e }; };
   if (!ses && L.nivel !== 4) return no("sesion");
+  if (MANT_PERSONA_.indexOf(p.action) >= 0) {
+    if (!ses) return no("sesion");
+    L = epiLector_({}, ses, vendors);   // el papel de la persona, venga o no la llave del robot
+  }
   if (pide !== "ficha") {
     if (!(L.nivel >= pide)) return no("permiso");
     if (p.action === "ofertasAdmin") return mantOfertasAdmin_(vendors, L.nivel === 4);
@@ -486,7 +499,7 @@ function mantYaNoEsta_(of, fecha, ofertas, ahora) {
   if (abiertos && !res) return { ok: false, error: "sin_reservas" };   // sin reservas no se sabe nada: ni se toma ni se cancela
   if (abiertos && res.some(function (r) { return String((r && r.checkOut) || "").slice(0, 10) === fecha && mantNorm_(r.propiedad) === mantNorm_(of.propiedad); })) return null;
   of.estado = "cancelada"; of.motivo = abiertos ? "sin salida" : "sin daño abierto"; of.vendorId = ""; of.venceEn = 0; of.urgente = false;
-  of.historial = of.historial || []; of.historial.push({ t: ahora, que: "cancelada: " + of.motivo });
+  mantAnota_(of, { t: ahora, que: "cancelada: " + of.motivo });
   mantGuardar_(ofertas);
   try { bitLog_("mant", "oferta " + of.id + ": cancelada, " + of.motivo, "sistema"); } catch (e) { }
   return { ok: false, error: "ya_no_esta" };
@@ -499,6 +512,7 @@ function mantOfertaResponder_(id, vendorId, decision, fecha, vendors) {
     var ids = of ? mantTecnicos_(vendors, of.especialidad).map(function (v) { return String(v.id); }) : [];
     var copia = of ? JSON.parse(JSON.stringify(of)) : null, x = mantResponder_(copia, vendorId, decision, String(fecha || ""), ahora, ids);
     if (!x.ok) return x;
+    if (x.igual) return { ok: true, oferta: mantVistaTecnico_(of, vendorId) };   // ya lo había dicho: no hay nada que guardar
     if (copia.estado === "tomada") { var falta = mantYaNoEsta_(of, copia.fecha, ofertas, ahora); if (falta) return falta; }
     Object.assign(of, copia);
     if (x.siguiente) {

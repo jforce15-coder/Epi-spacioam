@@ -1981,6 +1981,7 @@ async function processMedia(rep) {
    cambiar varias pantallas a la vez. Cada reporte que llega del servidor trae su sello (_segBase): cómo estaban esas llaves en
    ese momento. Al guardar se manda solo la que cambió desde el sello, así una pantalla abierta desde antes no toca lo demás.
    El sello va con la copia (modales, cola de reintentos) y nunca viaja. Un reporte nuevo no tiene sello: manda todo lo suyo.
+   Si cambia el estado del daño, dice también cuál veía (_segDe): uno resuelto solo se reabre desde donde se veía resuelto.
    La lista es la de apps-script/seguimiento.js (la compara .github/seguimiento-reporte.js). */
 var SEG_LLAVES = ["dmgStatus","urgencia","mantProgramado","visitaProgramada","dmgMergedInto","dmgMerge","dmgComments","provComments","qaDuda","qaAclaracion","vendorId"];
 function segTexto(v){ return v===undefined||v===null||v===""?"":JSON.stringify(v); }
@@ -1992,6 +1993,7 @@ function segSello(r){
 function segSolo(r){
   var o=Object.assign({},r), b=o._segBase; delete o._segBase;
   if(b) SEG_LLAVES.forEach(function(k){ var t=segTexto(o[k]); if(t===(b[k]||"")) delete o[k]; else if(!t) o[k]=null; });
+  if(b&&"dmgStatus" in o) o._segDe={dmgStatus:b.dmgStatus?JSON.parse(b.dmgStatus):""};
   return o;
 }
 
@@ -2634,7 +2636,7 @@ function App() {
     }
   }
   async function del(id) {
-    await deleteReportById(id);
+    try{ await deleteReportById(id); }catch(e){ try{ alert("El reporte no se borró. Prueba otra vez en un momento."); }catch(_){} return; }
     setReps(function(p){return p.filter(function(r){return r.id!==id;});});
   }
   async function svV(v) {
@@ -9515,12 +9517,11 @@ function VendorInicio({vendor, schedules, allSchedules, reps, pnd, allVendors, p
    tarjeta baja, tipo notificación, con el reloj chico a la derecha; al tocarla se abre el detalle con las fotos).
    El servidor es apps-script/mantoferta.js y apps-script/pushepi.js: decide por la sesión quién ve y quién toma (aquí no se
    manda de quién es la pantalla). Sin las llaves de OneSignal de Epi esta parte no dibuja nada, y sin EPI_MANT_AUTO no hay ofertas. */
-/* ¿Vale la pena preguntarle al servidor? La regla que manda es mantEsTecnico_ (mantoferta.js). */
+/* ¿Vale la pena preguntarle al servidor? La regla que manda es mantEsTecnico_ (mantoferta.js): una ficha interna de
+   mantenimiento, o la que tiene la marca «recibeOfertas» (Configuración › Equipo). */
 function epiEsMant(v){
   if(!v) return false;
-  if(v.especialidad) return true;
-  var cat=String(v.categoria||"").toLowerCase();
-  return cat.indexOf("mantenimiento")>=0||(v.tipo==="externo"&&!/fumig|limpieza|lavander/.test(cat));
+  return v.recibeOfertas===true||(v.tipo==="interno"&&String(v.categoria||"").toLowerCase().indexOf("mantenimiento")>=0);
 }
 function epiStandalone(){ try{ return (window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true; }catch(_){ return false; } }
 function epiIOS(){ return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1); }
@@ -9779,14 +9780,16 @@ function EpiOfertas({vendor}){
 }
 
 /* En Equipo (admin): si el técnico tiene los avisos activos, el aviso de prueba y su especialidad (aires,
-   refrigeradoras, lavadoras: esos trabajos van solo a quien la tenga). */
+   refrigeradoras, lavadoras: esos trabajos van solo a quien la tenga). Un proveedor externo recibe trabajos solo si aquí se
+   le pone «Recibe» (recibeOfertas). */
 function EquipoAvisosFila({v, vendors, onSave}){
   const [info,setInfo]=useState(null);
   const [msg,setMsg]=useState("");
   const [seguro,setSeguro]=useState(false);
   useEffect(function(){ var vivo=true; epiOfertasAdmin().then(function(r){ if(vivo) setInfo(r||{}); }); return function(){ vivo=false; }; },[]);
   /* Solo con las llaves puestas y para el administrador principal, que es quien guarda la lista del equipo. */
-  if(!info||!info.llaves||!(EPI_YO&&EPI_YO.principal)||(info.tecnicos||[]).indexOf(String(v.id))<0) return null;
+  if(!info||!info.llaves||!(EPI_YO&&EPI_YO.principal)||v.active===false||(v.tipo!=="externo"&&!epiEsMant(v))) return null;
+  var recibe=epiEsMant(v);
   var a=info.avisos&&info.avisos[v.id];
   var est=a?a.estado:"";
   var etq=est==="activo"?"Activos":est==="bloqueado"?"Apagados en su teléfono":est==="instalar"?"Falta instalar Epi":"Sin activar";
@@ -9796,25 +9799,33 @@ function EquipoAvisosFila({v, vendors, onSave}){
       setMsg(r&&r.ok?"Enviada: debería llegarle en menos de 1 min.":r&&r.error==="sin_llaves"?"Faltan las llaves de OneSignal de Epi.":r&&r.error==="espera_un_minuto"?"Espera un minuto para otra.":"No salió ("+((r&&r.error)||"error")+").");
     }).catch(function(){ setMsg("Sin conexión."); });
   }
-  function setEsp(e){ onSave(vendors.map(function(x){ if(x.id!==v.id) return x; var r=Object.assign({},x); if(e) r.especialidad=e; else delete r.especialidad; return r; })); }
+  function pon(k,e){ onSave(vendors.map(function(x){ if(x.id!==v.id) return x; var r=Object.assign({},x); if(e) r[k]=e; else delete r[k]; return r; })); }
+  var SEL={minHeight:44,border:"1px solid "+C.gray,borderRadius:8,padding:"0 8px",fontSize:16,fontFamily:"Montserrat,sans-serif",background:"#fff",color:C.black};
   var LBL={fontSize:9.5,fontWeight:700,color:C.earth,letterSpacing:".1em",textTransform:"uppercase",minWidth:72};
   return (
     <div style={{display:"flex",flexDirection:"column",gap:8,paddingBottom:8,borderBottom:"1px solid "+C.line}}>
-      <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+      {v.tipo==="externo"&&<div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+        <span style={LBL}>Trabajos</span>
+        <select aria-label="Trabajos de mantenimiento" value={recibe?"si":""} onChange={function(e){pon("recibeOfertas",e.target.value==="si");}} style={SEL}>
+          <option value="">No recibe trabajos de mantenimiento</option>
+          <option value="si">Recibe trabajos de mantenimiento</option>
+        </select>
+      </div>}
+      {recibe&&<div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
         <span style={LBL}>Avisos</span>
         <span style={{fontSize:12,color:est==="activo"?C.green:C.earth,fontWeight:600}}>{etq}</span>
         <button onClick={function(){ if(seguro) prueba(); else { setSeguro(true); setMsg("Le llega un aviso a su teléfono."); } }} style={{minHeight:44,padding:"0 12px",borderRadius:"var(--sa-pill)",border:"1px solid "+C.gray,background:"#fff",color:C.black,fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>{seguro?"Sí, mandar":"Mandar prueba"}</button>
-      </div>
+      </div>}
       {msg&&<div style={{fontSize:11,color:C.earth}}>{msg}</div>}
-      <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+      {recibe&&<div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
         <span style={LBL}>Especialidad</span>
-        <select aria-label="Especialidad" value={v.especialidad||""} onChange={function(e){setEsp(e.target.value);}} style={{minHeight:44,border:"1px solid "+C.gray,borderRadius:8,padding:"0 8px",fontSize:16,fontFamily:"Montserrat,sans-serif",background:"#fff",color:C.black}}>
+        <select aria-label="Especialidad" value={v.especialidad||""} onChange={function(e){pon("especialidad",e.target.value);}} style={SEL}>
           <option value="">General</option>
           <option value="aire">Aires acondicionados</option>
           <option value="refrigeradora">Refrigeradoras</option>
           <option value="lavadora">Lavadoras y secadoras</option>
         </select>
-      </div>
+      </div>}
     </div>
   );
 }

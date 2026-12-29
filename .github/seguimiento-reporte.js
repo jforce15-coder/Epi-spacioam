@@ -126,7 +126,24 @@ const OF = { id: 'of_prueba', fecha: OTRO, danos: [{ id: 'd1' }] }, V = { email:
   const r = w.manda('jefa', 'n9', { categoria: 'Reporte de Daños', propiedad: PROP, fecha: DIA, dmgStatus: 'pendiente' });
   t('el seguimiento de un reporte nuevo queda en su fila y no en la última', r.ok && w.celda('n9').dmgStatus === 'pendiente' && igual(w.celda('otro'), {}) && w.fila('otro'), [r, w.celda('n9'), w.celda('otro')]); }
 
-/* 9. La pantalla manda solo la llave que cambió (corre las piezas de app.jsx contra el Apps Script) */
+/* 9. Borrar un reporte toma el mismo turno, y un guardado busca su fila por número */
+{ const w = M(), e = estricto(w); e.de = {}; const n = w.hojas.Reportes.length, r = w.pide('jefa', { action: 'deleteReport', id: 'l1' }); t('sin turno no se borra ninguna fila, y se dice', r.ok === false && /no se borró/.test(r.error) && w.hojas.Reportes.length === n, r); }
+{ const w = M(), pasos = [], lock = w.cx.LockService.getScriptLock(), toma = lock.tryLock, suelta = lock.releaseLock; lock.tryLock = n => { pasos.push('toma'); return toma(n); }; lock.releaseLock = () => { pasos.push('suelta'); suelta(); }; w.cx.SpreadsheetApp.flush = () => pasos.push('flush');
+  const sh = w.cx.SpreadsheetApp.openById('').getSheetByName('Reportes'); w.cx.deleteReport__base('no-existe'); t('borrar toma el turno, escribe la hoja y lo suelta', igual(pasos, ['toma', 'flush', 'suelta']) && !!sh, pasos);
+  pasos.length = 0; w.cx.saveReport__base({ id: 'd1', categoria: 'Reporte de Daños', propiedad: PROP, fecha: DIA }); t('  y guardar un reporte sin seguimiento también', igual(pasos, ['toma', 'flush', 'suelta']), pasos); }
+{ const w = M(), R = w.hojas.Reportes, desc = w.cx.COLS.indexOf('descripcion'), l1 = J(w.fila('l1')), enlaces = w.cx.epiConEnlaces_;
+  /* Mientras se arma lo que se va a escribir, la fila d1 pasa del primer lugar al último. */
+  w.cx.epiConEnlaces_ = r => !r || r.id !== 'd1' ? enlaces(r) : Object.assign({}, enlaces(r), { danios: { toJSON: () => { if (R[1][0] === 'd1') R.push(R.splice(1, 1)[0]); return []; } } });
+  w.cx.saveReport__base({ id: 'd1', categoria: 'Reporte de Daños', propiedad: PROP, fecha: DIA, descripcion: 'al día' });
+  t('si las filas se movieron, el guardado va a la suya', w.fila('d1')[desc] === 'al día' && R.length === 4 && R[3][0] === 'd1' && igual(w.fila('l1'), l1), R.map(f => [f[0], f[desc]])); }
+{ const D = { d1: { dmgStatus: 'resuelto', urgencia: 'alta' } }, w = M({ seg: D });
+  const r = w.manda('jefa', 'd1', { dmgStatus: 'pendiente', urgencia: 'baja' }); t('una página de una versión anterior no regresa un daño resuelto; lo demás sí se guarda', r.ok && igual(w.celda('d1'), { dmgStatus: 'resuelto', urgencia: 'baja' }), w.celda('d1'));
+  w.manda('jefa', 'd1', { dmgStatus: null }); w.manda('segundo', 'd1', { dmgStatus: '' }); w.manda('robot', 'd1', { dmgStatus: 'proceso' }); t('  ni lo deja vacío', w.celda('d1').dmgStatus === 'resuelto', w.celda('d1'));
+  const r2 = w.manda('jefa', 'd1', { dmgStatus: 'proceso', _segDe: { dmgStatus: 'pendiente' } }); t('  y a quien lo veía abierto se le dice', w.celda('d1').dmgStatus === 'resuelto' && /sigue resuelto/.test(r2.data.aviso), r2);
+  w.manda('ana', 'd1', { dmgStatus: 'proceso', _segDe: { dmgStatus: 'resuelto' } }); t('  sin el papel tampoco se reabre', w.celda('d1').dmgStatus === 'resuelto');
+  const r3 = w.manda('jefa', 'd1', { dmgStatus: 'proceso', _segDe: { dmgStatus: 'resuelto' } }); t('  quien lo veía resuelto sí lo reabre', w.celda('d1').dmgStatus === 'proceso' && !r3.data.aviso && !/_segDe/.test(JSON.stringify(w.hojas)), w.celda('d1')); }
+
+/* 10. La pantalla manda solo la llave que cambió (corre las piezas de app.jsx contra el Apps Script) */
 (async () => {
   const fs = require('fs'), path = require('path'), vm = require('vm'), app = fs.readFileSync(path.join(path.resolve(process.argv[2] || '.'), 'app.jsx'), 'utf8');
   const trozo = (a, b) => { const i = app.indexOf(a), j = app.indexOf(b, i); if (i < 0 || j < 0) throw new Error('no encuentro «' + a + '» en app.jsx'); return app.slice(i, j); };
@@ -152,6 +169,8 @@ const OF = { id: 'of_prueba', fecha: OTRO, danos: [{ id: 'd1' }] }, V = { email:
     t('sin señal, la cola manda después solo lo que se cambió', e && igual(w.celda('d1'), { dmgStatus: 'resuelto', urgencia: 'alta' }), w.celda('d1'));
     a.mem.sam_retry_q = JSON.stringify([{ rep: J(w.rep('jefa', 'l1')), attempts: 0, nextTry: 0 }].map(x => (Object.assign(x.rep, { id: 'd1', dmgStatus: 'proceso' }), x))); await a.cx.rq_process();
     t('  y lo que quedó en cola con una versión anterior no toca el seguimiento', w.celda('d1').dmgStatus === 'resuelto', w.celda('d1')); }
+  { const w = M({ seg: { d1: { dmgStatus: 'resuelto' } } }), a = pantalla(w, 'jefa'), ra = await a.abre('d1'); await a.cx.saveReportFull(Object.assign({}, ra, { dmgStatus: 'proceso' })); t('desde la pantalla, reabrir uno que se ve resuelto funciona', w.celda('d1').dmgStatus === 'proceso' && !a.avisos.length && igual(a.salio.map(van), [['dmgStatus'], []]), [w.celda('d1'), a.salio]);
+    const b = pantalla(w, 'segundo'), rb = await b.abre('d1'); w.manda('jefa', 'd1', { dmgStatus: 'resuelto' }); await b.cx.saveReportFull(Object.assign({}, rb, { dmgStatus: 'pendiente' })); t('  y si otra persona lo resolvió mientras tanto, sigue resuelto y se avisa una vez', w.celda('d1').dmgStatus === 'resuelto' && b.avisos.length === 1 && /sigue resuelto/.test(b.avisos[0]), [w.celda('d1'), b.avisos]); }
   { const w = M(), a = pantalla(w, 'jefa'); const r = await a.cx.saveReportFull({ id: 'n7', categoria: 'Reporte de Daños', propiedad: PROP, fecha: DIA, dmgStatus: 'pendiente', urgencia: 'alta' });
     t('un reporte nuevo manda todo lo suyo', igual(w.celda('n7'), { dmgStatus: 'pendiente', urgencia: 'alta' }) && r._segBase, w.celda('n7')); }
   { const w = M({ titulos: ['borrado', 'pedido', 'otra cosa'] }), a = pantalla(w, 'jefa'), ra = await a.abre('d1'), r = await a.cx.saveReportFull(Object.assign({}, ra, { urgencia: 'alta' }));

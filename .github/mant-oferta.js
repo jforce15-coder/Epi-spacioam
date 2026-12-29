@@ -56,15 +56,22 @@ t('especialidad: lo general queda general', c.mantEspecialidad_('Bisagra floja e
 
 const vendors = [
   { id: 'v1', email: 'a@x', categoria: 'EPI Mantenimiento', tipo: 'interno' },
-  { id: 'v2', email: 'b@x', categoria: 'Mantenimiento general', tipo: 'externo' },
+  { id: 'v2', email: 'b@x', categoria: 'Mantenimiento general', tipo: 'externo', recibeOfertas: true },
   { id: 'v3', email: 'c@x', categoria: 'Limpieza', tipo: 'interno' },
   { id: 'v4', email: 'd@x', categoria: 'Fumigación', tipo: 'externo' },
-  { id: 'v5', email: 'e@x', categoria: 'Lavadoras', tipo: 'externo', especialidad: 'lavadora' },
+  { id: 'v5', email: 'e@x', categoria: 'Lavadoras', tipo: 'externo', especialidad: 'lavadora', recibeOfertas: true },
   { id: 'v6', email: 'f@x', categoria: 'EPI Mantenimiento', tipo: 'interno', active: false },
+  { id: 'v7', email: 'g@x', categoria: 'Mantenimiento general', tipo: 'externo' },
+  { id: 'v8', email: 'h@x', categoria: 'Jardinería', tipo: 'externo' },
+  { id: 'v9', email: 'i@x', categoria: 'Lavadoras', tipo: 'externo', especialidad: 'lavadora' },
+  { id: 'v10', email: 'j@x', categoria: 'EPI Mantenimiento' },
+  { id: 'v11', email: 'k@x', categoria: 'Mantenimiento general', tipo: 'externo', recibeOfertas: 'si' },
 ];
 const gral = c.mantTecnicos_(vendors, '');
-t('técnicos generales: el interno de mantenimiento y el externo (sin limpieza, fumigación, inactivos ni especializados)', gral.map(v => v.id).join() === 'v1,v2', gral.map(v => v.id));
+t('técnicos generales: el interno de mantenimiento y el externo con su marca (nunca un externo sin ella, limpieza, inactivos ni especializados)', gral.map(v => v.id).join() === 'v1,v2', gral.map(v => v.id));
 t('especializados: solo el proveedor de esa especialidad', c.mantTecnicos_(vendors, 'lavadora').map(v => v.id).join() === 'v5');
+{ const app = fs.readFileSync(path.join(dir, '..', 'app.jsx'), 'utf8'), i = app.indexOf('function epiEsMant('), p = vm.createContext({}); vm.runInContext(app.slice(i, app.indexOf('\n}', i) + 2), p); const activos = vendors.filter(v => v.active !== false);
+  t('la pantalla usa la misma regla que el servidor', activos.map(v => p.epiEsMant(v)).join() === activos.map(v => ctx.mantEsTecnico_(v)).join() && activos.some(v => p.epiEsMant(v)), activos.map(v => [v.id, p.epiEsMant(v), ctx.mantEsTecnico_(v)])); }
 t('sin proveedor de aires, nadie', c.mantTecnicos_(vendors, 'aire').length === 0);
 
 const T0 = 1_000_000;
@@ -96,6 +103,11 @@ t('urgente: a todos a la vez, reloj de 10 min', r.avisar.join() === 'v1,v2' && u
 const ua = c.mantResponder_(urg, 'v2', 'toma', '', T0 + 5, ['v1', 'v2']);
 t('urgente: el primero que lo toma se lo queda', ua.ok && urg.tomadaPor === 'v2');
 t('urgente: el segundo ve «ya lo tomó otro»', c.mantResponder_(urg, 'v1', 'toma', '', T0 + 6, ['v1', 'v2']).error === 'ya_lo_tomo_otro');
+
+{ const u = J(gen); u.urgente = true; c.mantOfrecer_(u, gral, {}, T0); const antes = u.historial.length, dice = q => c.mantResponder_(u, q, 'nopuedo', '', T0 + 1, ['v1', 'v2']);
+  const r1 = dice('v1'), r2 = dice('v1'), r3 = dice('v2'); for (let i = 0; i < 30; i++) dice('v1');
+  t('el «no puede» de una persona se anota una vez por oferta', r1.ok && !r1.igual && r2.ok && r2.igual && r3.ok && !r3.igual && u.historial.length === antes + 2 && u.historial.filter(h => h.que === 'no puede').map(h => h.quien).join() === 'v1,v2', u.historial);
+  const l = J(gen); l.historial = Array.from({ length: 80 }, (_, i) => ({ t: i, que: 'x' })); c.mantOfrecer_(l, gral, {}, T0); t('el historial de una oferta guarda los últimos 50 pasos', l.historial.length === 50 && l.historial[49].que === 'ofrecida' && l.historial[0].t === 31, l.historial.length); }
 
 const conCodigo = J(gen); conCodigo.codigoAcceso = '1234'; conCodigo.estado = 'oferta';
 t('la oferta nunca lleva el código de acceso', !('codigoAcceso' in c.mantVistaTecnico_(conCodigo, 'v1')));
@@ -136,7 +148,8 @@ t('un trabajo tomado cuya salida desapareció se avisa; con su salida, o sin res
 /* ── 2. Por route(), con cada papel ── */
 const { mundo, EQUIPO, ROBOT } = require('./permisos-equipo.js');
 const mas = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), PROP = 'Zona 10 - Torre A - 501', LLAVES = { ONESIGNAL_EPI_APP_ID: 'app-de-prueba', ONESIGNAL_EPI_KEY: 'os_v2_prueba' }, TODO = Object.assign({ EPI_MANT_AUTO: '1' }, LLAVES);
-const gente = () => EQUIPO().map(v => (v.id === 'v5' ? Object.assign(v, { categoria: 'Mantenimiento general' }) : v.id === 'v4' ? Object.assign(v, { categoria: 'EPI Mantenimiento' }) : v));   // ext y eva son de mantenimiento; ana, de limpieza
+const gente = () => EQUIPO().map(v => (v.id === 'v5' ? Object.assign(v, { categoria: 'Mantenimiento general', recibeOfertas: true }) : v.id === 'v4' ? Object.assign(v, { categoria: 'EPI Mantenimiento' }) : v));   // ext y eva son de mantenimiento; ana, de limpieza
+const SEIS = { triggerUid: 'activador-6pm' };   // lo que Apps Script le da a la corrida de las 6 pm
 const M = props => {
   const w = mundo({ props, cfg: [['vendors', JSON.stringify(gente())], ['vendors_n', '1'], ['company', '{}'], ['props', JSON.stringify([{ name: PROP, codigoAcceso: '4821' }])],
     ['reservas', JSON.stringify([{ propiedad: PROP, checkOut: mas(2), huesped: 'Persona de prueba' }, { propiedad: PROP, checkOut: mas(4) }])]] });
@@ -150,7 +163,7 @@ const M = props => {
 };
 const ACC = { pushConfig: {}, pushRegistrar: { estado: 'activo' }, ofertasMias: {}, ofertaResponder: { id: 'x', decision: 'toma' }, ofertasAdmin: {}, ofertaUrgente: { id: 'x' }, mantPlan: {}, pushPrueba: { vendorId: 'v5' } };
 const FICHA = ['pushConfig', 'pushRegistrar', 'ofertasMias', 'ofertaResponder'], ADMIN = ['ofertasAdmin', 'ofertaUrgente', 'mantPlan'];
-const PUEDE = { jefa: ADMIN.concat('pushPrueba'), marcado: ADMIN.concat('pushPrueba'), robot: ADMIN.concat('pushPrueba'), segundo: ADMIN, ext: FICHA, eva: FICHA, ana: [], baja: [], nadie: [], otraapp: [], '': [] };
+const PUEDE = { jefa: ADMIN.concat('pushPrueba'), marcado: ADMIN.concat('pushPrueba'), robot: ['ofertasAdmin', 'mantPlan'], segundo: ADMIN, ext: FICHA, eva: FICHA, ana: [], baja: [], nadie: [], otraapp: [], '': [] };
 t('cada acción nueva dice qué papel pide', JSON.stringify(Object.keys(M().cx.MANT_ACCIONES_).sort()) === JSON.stringify(Object.keys(ACC).sort()));
 for (const q of Object.keys(PUEDE)) {
   const mal = Object.keys(ACC).filter(a => { const w = M(TODO), r = w.a(q, a, Object.assign({ vendorId: 'v5' }, ACC[a])), no = r && r.ok === false && ['permiso', 'sesion', 'session', 'sin_permiso'].includes(r.error); return PUEDE[q].includes(a) ? no : !no || w.push.length > 0 || Object.keys(r).length > 2; });
@@ -159,9 +172,21 @@ for (const q of Object.keys(PUEDE)) {
 { const w = M(TODO), r = w.a('ext', 'pushConfig', { vendorId: 'v4' }), e = w.a('eva', 'pushConfig', { vendorId: 'v5' }); t('el alias es el de la ficha de la sesión, diga lo que diga la pantalla', r.alias && r.alias === w.cx.pushEpiAlias_('v5', LLAVES.ONESIGNAL_EPI_KEY) && e.alias !== r.alias && !JSON.stringify(r).includes(LLAVES.ONESIGNAL_EPI_KEY), r);
   w.a('ext', 'pushRegistrar', { estado: 'activo', vendorId: 'v4' }); t('y los avisos quedan anotados en esa misma ficha', Object.keys(JSON.parse(w.props.EPI_AVISOS)).join() === 'v5'); }
 
+{ const pide = (q, a) => { const w = M(TODO); w.cx.mantSalidasCron_(SEIS); w.push.length = 0; const r = w.pide(q, Object.assign({ action: a, robot: ROBOT, id: JSON.parse(w.hojas.Ofertas[1][4]).id, vendorId: 'v5' })); return [(r.data || r).ok === true, w.push.length]; };
+  t('los avisos a un teléfono los pide una persona administradora: con la llave del robot manda su propio papel', ['ofertaUrgente', 'pushPrueba'].every(a => pide('jefa', a).join() === 'true,1' && ['', 'ana', 'ext', 'eva'].every(q => pide(q, a).join() === 'false,0')) && pide('segundo', 'pushPrueba').join() === 'false,0'); }
+{ const w = M(TODO), viejo = w.cfg.find(f => f[0] === 'vendors'), l = JSON.parse(viejo[1]); l.forEach(v => { delete v.recibeOfertas; if (v.id === 'v4') v.categoria = 'EPI Limpieza'; }); viejo[1] = JSON.stringify(l);
+  const h = w.cx.mantSalidasCron_(SEIS); t('un proveedor externo sin su marca no recibe nada solo: ni la oferta, ni el aviso, ni la pantalla', h.nuevas.length === 1 && h.nuevas[0].estado === 'nadie' && !w.push.length && w.a('ext', 'ofertasMias').error === 'permiso' && w.a('ext', 'pushConfig').error === 'permiso' && w.a('jefa', 'pushPrueba', { vendorId: 'v5' }).error === 'tecnico', h); }
+
+/* «programar» la corre administración o el robot, y solo el activador de las 6 pm arma ofertas */
+{ const corre = (q, extra) => { const w = M(TODO); let veces = 0, dio; const real = w.cx.mantSalidasCron_; w.cx.syncReservas = () => { veces++; return { ok: true }; }; w.cx.mantSalidasCron_ = e => (dio = real(e)); const r = w.pide(q, Object.assign({ action: 'programar' }, extra)); return { r, veces, dio, ofertas: (w.hojas.Ofertas || []).length, push: w.push.length, w }; };
+  t('programar: solo administración y el robot', ['ana', 'ext', 'eva', 'nadie', 'otraapp', 'baja', ''].every(q => { const x = corre(q); return x.r.ok === false && !x.veces; }) && ['jefa', 'marcado', 'segundo'].every(q => { const x = corre(q); return x.r.ok && x.veces === 1; }) && corre('', { robot: ROBOT }).veces === 1);
+  const a = corre('jefa'); t('  a mano reparte limpiezas y no arma ofertas', a.dio && a.dio.aMano === true && !a.ofertas && !a.push, a.dio);
+  const b = corre('jefa', { triggerUid: 'inventado', e: SEIS }); t('  diga lo que diga el pedido', b.dio && b.dio.aMano === true && !b.ofertas, b.dio);
+  a.w.cx.epiSaltarActivador_ = () => false; a.w.cx.cronProgramar18(SEIS); t('  y la corrida de las 6 pm sí', (a.w.hojas.Ofertas || []).length === 2 && a.w.push.length === 1, a.w.hojas.Ofertas); }
+
 /* Apagado */
 for (const [n, p] of [['sin llaves ni interruptor', {}], ['con el interruptor y sin llaves', { EPI_MANT_AUTO: '1' }], ['con las llaves y sin el interruptor', LLAVES]]) {
-  const w = M(p); w.pide('jefa', { action: 'getConfig' }); const antes = w.foto(); w.cx.mantSalidasCron_(); w.cx.cronOfertas();
+  const w = M(p); w.pide('jefa', { action: 'getConfig' }); const antes = w.foto(); w.cx.mantSalidasCron_(SEIS); w.cx.cronOfertas();
   const rs = [['ext', 'ofertasMias'], ['ext', 'ofertaResponder'], ['jefa', 'ofertaUrgente']].map(([q, a]) => w.a(q, a, ACC[a])); for (const q of ['jefa', 'segundo']) for (const a of ['ofertasAdmin', 'mantPlan']) w.a(q, a);
   const lee = w.pide('jefa', { action: 'getAll', light: 1 }); w.pide('jefa', { action: 'getAll' }); w.pide('jefa', { action: 'getReport', id: 'd1' });
   t('apagado ' + n + ': no arma, no ofrece, no avisa y no toca ninguna hoja', rs.every(r => r.ok === false && r.error === 'apagado') && !w.push.length && !w.correos.length && w.foto() === antes, rs);
@@ -178,24 +203,26 @@ for (const [p, si] of [[{}, false], [LLAVES, false], [{ EPI_MANT_AUTO: '1' }, fa
 }
 
 /* Encendido, de punta a punta */
-{ const w = M(TODO), h = w.cx.mantSalidasCron_(), plan = w.a('jefa', 'ofertasAdmin');
+{ const w = M(TODO), h = w.cx.mantSalidasCron_(SEIS), plan = w.a('jefa', 'ofertasAdmin');
   t('la corrida arma el trabajo en la primera salida y avisa a un solo técnico', h.nuevas.length === 1 && h.nuevas[0].fecha === mas(2) && w.push.length === 1 && w.push[0].include_aliases.external_id.length === 1, h);
   t('el aviso dice lugar, día y tiempo, y nada más', /^Torre A 501 · .+, 11:00 a 15:00\. Tienes 30 min para tomarlo\.$/.test(w.push[0].contents.es) && w.push[0].headings.es === 'Tienes un trabajo' && !/4821|5555|Persona/.test(JSON.stringify(w.push)), w.push[0]);
   const de = { v5: 'ext', v4: 'eva' }[plan.ofertas[0].vendorId], otro = de === 'ext' ? 'eva' : 'ext', id = plan.ofertas[0].id, mia = w.a(de, 'ofertasMias').ofertas[0];
   t('el técnico ve su oferta sin código, teléfono, reporte, historial ni a quién más se le ofreció', mia && !/4821|5555|"d1"|Persona|historial|ofrecidoA|vendorId/.test(JSON.stringify(mia)) && mia.danos[0].desc === 'Puerta o cerradura', mia);
   t('a otro técnico no le sale, ni la puede tomar', w.a(otro, 'ofertasMias').ofertas.length === 0 && w.a(otro, 'ofertaResponder', { id, decision: 'toma', vendorId: plan.ofertas[0].vendorId }).error === 'no_es_tuya');
-  t('correr otra vez no duplica ni vuelve a avisar', w.cx.mantSalidasCron_().nuevas.length === 0 && w.push.length === 1);
+  t('correr otra vez no duplica ni vuelve a avisar', w.cx.mantSalidasCron_(SEIS).nuevas.length === 0 && w.push.length === 1);
   const r = w.a(de, 'ofertaResponder', { id, decision: 'toma' }), prog = w.cx.schedRead_().filter(s => s.tipo === 'Mantenimiento');
   t('al tomarlo entra a su programación, una vez, y le llega el correo de siempre', r.ok && r.oferta.tuya && !/4821/.test(JSON.stringify(r)) && prog.length === 1 && prog[0].vendorId === plan.ofertas[0].vendorId && prog[0].fecha === mas(2) && prog[0].origen === 'manual' && prog[0].id === 'sc_' + id && prog[0].key.endsWith('|mant|' + id) && w.correos.length === 1 && w.correos[0].type === 'mantenimientoProgramado' && w.correos[0].data.dano === '1. Puerta o cerradura', [r, prog]);
   const rep = w.pide('jefa', { action: 'getAll', light: 1 }).data.reports[0];
   t('el daño queda con su mantenimiento programado', rep.mantProgramado && rep.mantProgramado.fecha === mas(2), rep);
   t('un mantenimiento no cuenta como la limpieza de esa salida', !w.cx.redCubre_(prog[0]) && w.cx.redCubre_(Object.assign({}, prog[0], { tipo: 'Limpieza tradicional' }))); }
-{ const w = M(TODO); w.cx.mantSalidasCron_(); w.push.length = 0; const id = w.a('segundo', 'ofertasAdmin').ofertas[0].id;
+{ const w = M(TODO); w.cx.mantSalidasCron_(SEIS); w.push.length = 0; const id = w.a('segundo', 'ofertasAdmin').ofertas[0].id;
   const r = w.a('segundo', 'ofertaUrgente', { id }), r2 = w.a('jefa', 'ofertaUrgente', { id });
   t('urgente: una sola vez, a todos los de mantenimiento y a nadie más', r.ok && r2.ok === false && w.push.length === 1 && w.push[0].include_aliases.external_id.length === 2 && w.push[0].headings.es === 'Trabajo urgente', [r, r2]);
   const a = w.a('ext', 'ofertaResponder', { id, decision: 'toma' }), b = w.a('eva', 'ofertaResponder', { id, decision: 'toma' }); t('urgente: el primero se lo queda y al otro se le dice', a.ok && b.error === 'ya_lo_tomo_otro', [a, b]);
+  { const w = M(TODO); w.cx.mantSalidasCron_(SEIS); const id = w.a('jefa', 'ofertasAdmin').ofertas[0].id; w.a('jefa', 'ofertaUrgente', { id }); const h = () => JSON.parse(w.hojas.Ofertas[1][4]).historial.length, bit = () => JSON.stringify(w.hojas).length; const a0 = h(); w.a('ext', 'ofertaResponder', { id, decision: 'nopuedo' }); const a1 = h(), b1 = bit(); let ok = true; for (let i = 0; i < 5; i++) ok = ok && w.a('ext', 'ofertaResponder', { id, decision: 'nopuedo' }).ok;
+    t('  repetir «No puedo» no escribe nada más en la hoja', ok && a1 === a0 + 1 && h() === a1 && bit() === b1, [a0, a1, h()]); }
   t('quién tiene avisos solo lo ve el principal', Object.keys(w.a('segundo', 'ofertasAdmin').avisos).length === 0 && !/desc|codigo/.test(JSON.stringify(w.a('segundo', 'ofertasAdmin').ofertas))); }
-{ const w = M(TODO); w.cx.mantSalidasCron_(); const f = w.hojas.Ofertas.find(x => String(x[4]).includes('"oferta"')), o = JSON.parse(f[4]); o.venceEn = 1; f[4] = JSON.stringify(o); w.push.length = 0; w.cx.cronOfertas();
+{ const w = M(TODO); w.cx.mantSalidasCron_(SEIS); const f = w.hojas.Ofertas.find(x => String(x[4]).includes('"oferta"')), o = JSON.parse(f[4]); o.venceEn = 1; f[4] = JSON.stringify(o); w.push.length = 0; w.cx.cronOfertas();
   const o2 = JSON.parse(w.hojas.Ofertas[1][4]); t('se acabó el reloj: pasa al otro técnico', o2.vendorId !== o.vendorId && o2.estado === 'oferta' && w.push.length === 1, o2);
   o2.venceEn = 1; w.hojas.Ofertas[1][4] = JSON.stringify(o2); w.push.length = 0; w.cx.cronOfertas(); t('y si nadie la toma, se le dice a quien administra', JSON.parse(w.hojas.Ofertas[1][4]).estado === 'nadie' && w.push[0].headings.es === 'Nadie tomó un trabajo' && w.correos.length === 1); }
 
@@ -206,10 +233,10 @@ for (const [p, si] of [[{}, false], [LLAVES, false], [{ EPI_MANT_AUTO: '1' }, fa
     'se borró': w => { w.hojas.Reportes.splice(1, 1); },
     'su salida ya no existe': w => { w.cfg.find(f => f[0] === 'reservas')[1] = JSON.stringify([{ propiedad: PROP, checkOut: mas(5) }, { propiedad: 'Otra', checkOut: mas(2) }]); } };
   for (const n of Object.keys(cambia)) for (const [q, action, x] of [['', 'ofertaResponder', { decision: 'toma' }], ['', 'ofertaResponder', { decision: 'nopuedo', fecha: mas(4) }], ['jefa', 'ofertaUrgente', {}]]) {
-    const w = M(TODO); w.cx.mantSalidasCron_(); const o = JSON.parse(w.hojas.Ofertas[1][4]); cambia[n](w); w.push.length = w.correos.length = 0;
+    const w = M(TODO); w.cx.mantSalidasCron_(SEIS); const o = JSON.parse(w.hojas.Ofertas[1][4]); cambia[n](w); w.push.length = w.correos.length = 0;
     const r = w.a(q || { v5: 'ext', v4: 'eva' }[o.vendorId], action, Object.assign({ id: o.id }, x)), o2 = JSON.parse(w.hojas.Ofertas[1][4]);
     t('si el daño ' + n + ', ' + (q ? 'marcar urgente' : x.fecha ? 'elegir otro día' : 'tomarla') + ' cancela la oferta y dice que ya no está', r.ok === false && r.error === 'ya_no_esta' && o2.estado === 'cancelada' && !o2.tomadaPor && o2.motivo !== 'nadie' && !w.push.length && !w.correos.length && !w.cx.schedRead_().some(s => s.tipo === 'Mantenimiento'), [r, o2]); }
-  const w = M(TODO); w.cx.mantSalidasCron_(); const o = JSON.parse(w.hojas.Ofertas[1][4]), q = { v5: 'ext', v4: 'eva' }[o.vendorId], f = w.cfg.find(x => x[0] === 'reservas'), res = f[1]; f[1] = '';
+  const w = M(TODO); w.cx.mantSalidasCron_(SEIS); const o = JSON.parse(w.hojas.Ofertas[1][4]), q = { v5: 'ext', v4: 'eva' }[o.vendorId], f = w.cfg.find(x => x[0] === 'reservas'), res = f[1]; f[1] = '';
   const r = w.a(q, 'ofertaResponder', { id: o.id, decision: 'toma' }), u = w.a('jefa', 'ofertaUrgente', { id: o.id }); t('si las reservas no se pueden leer, no se toma ni se cancela', r.error === 'sin_reservas' && u.error === 'sin_reservas' && JSON.parse(w.hojas.Ofertas[1][4]).estado === 'oferta', [r, u]);
   f[1] = res; t('  y al volver, se toma otro día que sí tiene salida', w.a(q, 'ofertaResponder', { id: o.id, decision: 'nopuedo', fecha: mas(4) }).ok && w.cx.schedRead_().some(s => s.tipo === 'Mantenimiento' && s.fecha === mas(4)));
   t('un daño con visita programada no se ofrece', !c.mantDanoAbierto_({ id: 'x', categoria: 'Reporte de Daños', visitaProgramada: { fecha: hoy } }) && c.mantDanoAbierto_({ id: 'x', categoria: 'Reporte de Daños' })); }

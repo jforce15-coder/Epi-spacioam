@@ -80,6 +80,12 @@ function segFirma_(L) {
   var v = L.propias[0] || {}, n = v.name || [v.primerNombre, v.primerApellido].filter(Boolean).join(" ");
   return L.nivel === 2 ? { autor: epiTexto_(n || "Supervisión", 80), rol: "Supervisión" } : { autor: epiTexto_(n || "Administración", 80), rol: "Admin" };
 }
+/* Un daño resuelto solo vuelve a abrirse desde una pantalla que ya lo veía resuelto: lo dice en «_segDe» (segSolo, app.jsx).
+   Una que cargó antes, o una versión anterior de la página, no lo cambia. */
+function segRegresa_(antes, r) {
+  if (!antes || antes.dmgStatus !== "resuelto" || !r || !Object.prototype.hasOwnProperty.call(r, "dmgStatus")) return false;
+  return segLimpio_("dmgStatus", r.dmgStatus) !== "resuelto" && !(r._segDe && r._segDe.dmgStatus === "resuelto");
+}
 /* Lo que un guardado cambia, según quién lo manda. antes: el seguimiento de la celda · r: lo que llega · v: el reporte guardado
    (o nada si es nuevo) · L: epiLector_. Devuelve solo las llaves que cambian.
    · Administración (y el robot): todas. · Supervisión: SEG_SUPERVISA_, y en lo que no es suyo aclara o limpia una duda.
@@ -99,6 +105,7 @@ function segCambios_(antes, r, v, L) {
   SEG_LLAVES_.forEach(function (k) {
     if (!Object.prototype.hasOwnProperty.call(r || {}, k)) return;
     var n = segLimpio_(k, r[k]); if (n === undefined || !puede(k, n)) return;
+    if (k === "dmgStatus" && segRegresa_(antes, r)) return;
     if (/Comments$/.test(k)) n = segNotas_(antes[k], n || [], firma);
     if (!epiIgual_(n, antes[k])) out[k] = n;
   });

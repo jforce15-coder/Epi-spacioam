@@ -25,6 +25,9 @@ Una sola rama (`claude/admiring-cannon-op45nn` en Epi-spacioam) y un PR. Un suba
   vendors.especialidad; si falta, aviso al Hub una vez al día por el puente de Epi al Hub, nunca a terceros) ·
   Cómo probarlo: 1. Crea un daño «la lavadora no centrifuga». Debería no ofrecerse a los técnicos generales. 2. Sin proveedor especializado. Debería llegarle a Juan «Falta el proveedor de lavadoras».
 
+Quién recibe trabajos (29-dic-2026): las fichas internas de la categoría mantenimiento y las que tienen la marca `recibeOfertas`
+(Configuración › Equipo › Trabajos). Un proveedor externo siempre necesita la marca.
+
 ## Prompts para los subagentes (JSON)
 
 ```json

@@ -48,7 +48,7 @@ function route(e) {
     else if (p.action === "cuentaAccesos")  r = epiCuentaAccesosDe_(p, __ses);   // cuántas personas faltan de entrar con su cuenta (accesos.js)
     else if (p.action === "syncHospitable") r = syncHospitable(p.days || 14);
     else if (p.action === "syncReservas")    r = syncReservas(p.days || 21);
-    else if (p.action === "programar")       r = cronProgramar18();
+    else if (p.action === "programar")       r = epiProgramarDe_(p, __ses);   // administración o el robot del Hub
     else if (p.action === "revisarMatutina") r = cronRevisar06();
     else if (typeof p.action === "string" && MANT_ACCIONES_.hasOwnProperty(p.action)) r = mantAccion_(p, __ses);   // avisos y ofertas de mantenimiento: cada una con su papel (mantoferta.js)
     else if (p.action === "redSalidas")      r = redSalidas_(p.fecha, { tentativas: p.tentativas !== false });   // red de salidas (el Hub la pide a las 7:00 y 19:00; redsalidas.js)
@@ -678,10 +678,11 @@ function getReport_(id) {
 
 function saveReport(){ try { return saveReport__base.apply(this, arguments); } finally { cacheBump_(); } }
 /* seg: función (lo guardado) → lo que cambia del seguimiento (segCambios_). conTurno: quien llama ya tiene el candado del script.
+   Todo guardado va con ese candado, el mismo de deleteReport: mientras uno escribe, ninguna fila cambia de lugar.
    Escribe las columnas del reporte y, aparte, la del seguimiento (con ese candado); las demás no se tocan. Si el seguimiento no quedó, la respuesta
    lo dice en «seguimiento»: el reporte se guarda igual. */
 function saveReport__base(rep, seg, conTurno) {
-  var lock = seg && !conTurno ? LockService.getScriptLock() : null, mio = false;
+  var lock = conTurno ? null : LockService.getScriptLock(), mio = false;
   if (lock) { try { mio = lock.tryLock(20000); } catch (e) {} }
   try { return saveReportFila_(rep, seg, conTurno || mio); } finally {
     if (mio) { try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); } }   // lo escrito llega a la hoja antes de darle el turno a otro
@@ -707,20 +708,20 @@ function saveReportFila_(rep, seg, conTurno) {
   var repToSave = Object.assign({}, rep);
   repToSave.fotosLimpieza = Object.keys(fotosBlob).length > 0 ? fotosBlob : null;
 
-  var data = sheet.getDataRange().getValues();
   var row = COLS.map(function (col) {
     var v = repToSave[col];
     if (v === undefined || v === null) return "";
     if (typeof v === "object") return JSON.stringify(v);
     return v;
   });
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(rep.id)) {
-      sheet.getRange(i + 1, 1, 1, row.length).setValues([hojaFila_(row)]);
-      var ya = pone(i + 1, { saved: true, action: "updated" }, rowToReport_(data[i], Session.getScriptTimeZone()));
-      cacheBump_();
-      return ya;
-    }
+  /* La fila se busca por su número en el momento de escribir, nunca con una lista leída antes. */
+  var fila = epiFilaReporte_(sheet, rep.id);
+  if (fila) {
+    var guardado = seg && conTurno ? sheet.getRange(fila, 1, 1, COLS.length).getValues()[0] : null;
+    sheet.getRange(fila, 1, 1, row.length).setValues([hojaFila_(row)]);
+    var ya = pone(fila, { saved: true, action: "updated" }, guardado ? rowToReport_(guardado, Session.getScriptTimeZone()) : undefined);
+    cacheBump_();
+    return ya;
   }
   sheet.appendRow(hojaFila_(row));
   /* Su fila se busca por su número: mientras tanto otro guardado pudo agregar la suya debajo. */
@@ -731,14 +732,18 @@ function saveReportFila_(rep, seg, conTurno) {
 
 function deleteReport(){ try { return deleteReport__base.apply(this, arguments); } finally { cacheBump_(); } }
 function deleteReport__base(id) {
-  var ss    = SpreadsheetApp.openById(SPREADSHEET_ID);
-  var sheet = ss.getSheetByName("Reportes");
-  if (!sheet) return { deleted: false };
-  var data  = sheet.getDataRange().getValues();
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(id)) { sheet.deleteRow(i + 1); cacheBump_(); return { deleted: true }; }
+  /* Con el mismo candado que saveReport__base: quitar una fila mueve las de abajo. */
+  var lock = LockService.getScriptLock(), mio = false;
+  try { mio = lock.tryLock(20000); } catch (e) {}
+  if (!mio) throw new Error("La hoja está ocupada y el reporte no se borró. Prueba otra vez en un momento.");
+  try {
+    var sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Reportes"), fila = sheet ? epiFilaReporte_(sheet, id) : 0;
+    if (!fila) return { deleted: false };
+    sheet.deleteRow(fila); cacheBump_();
+    return { deleted: true };
+  } finally {
+    try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
   }
-  return { deleted: false };
 }
 
 function getConfig(opts) {
@@ -2553,6 +2558,13 @@ function ratingsGuardados_() {
   } catch (e) { return {}; }
 }
 
+/* La acción «programar»: la corre a mano administración o el robot del Hub. Reparte limpiezas; las ofertas de mantenimiento
+   las arma solo el activador de las 6 pm (mantSalidasCron_ mira de dónde viene la corrida). */
+function epiProgramarDe_(p, ses) {
+  if (!(epiLector_(p, ses, epiVendors_()).nivel >= 3)) throw new Error("La programación la corre un administrador. No se cambió nada.");
+  return cronProgramar18();
+}
+
 /* ─── Corrida de las 6:00 pm — programa los próximos 3 días.
    Notifica SOLO el día siguiente; los otros dos quedan tentativos. */
 function cronProgramar18(e) {
@@ -2664,7 +2676,7 @@ function cronProgramar18(e) {
     try { red = redSalidas_(manana, { lectura: lectura }); redAvisarCorreo_(vendors, red); } catch (eR) { console.error("red de salidas: " + eR); }
     /* Mantenimiento en día de salida (mantoferta.js), al final para no quitarle tiempo a las limpiezas: cada daño abierto
        se arma como oferta en la primera salida. Apagado sin EPI_MANT_AUTO = "1" y las llaves de los avisos. */
-    try { mantSalidasCron_(); } catch (eM) { console.error("mantenimiento en salida: " + eM); }
+    try { mantSalidasCron_(e); } catch (eM) { console.error("mantenimiento en salida: " + eM); }
     return { ok: true, programadas: nuevas.length, notificados: enviados, alertas: r.alertas.length, cerrojo: cerrojo || "",
              redFaltan: red && red.faltan ? red.faltan.length : null };
   } catch (e) {

@@ -34,10 +34,10 @@ const f = (x) => 'data:image/jpeg;base64,' + x.repeat(50), espera = () => new Pr
   /* 3. Ninguna foto del formulario se pierde: cada campo «foto…» sube y la hoja lo guarda (24-dic-2026). */
   const gs = fs.readFileSync(path.join(path.resolve(process.argv[2] || '.'), 'apps-script', 'Código.js'), 'utf8');
   const filas = []; const hoja = { getLastRow: () => 1, appendRow: (x) => filas.push(x), getDataRange: () => ({ getValues: () => [['id']] }) };
-  const g = vm.createContext({ SPREADSHEET_ID: '', SpreadsheetApp: { openById: () => ({ getSheetByName: () => hoja }) }, cacheBump_: () => {}, console });
+  const g = vm.createContext({ SPREADSHEET_ID: '', SpreadsheetApp: { flush() {}, openById: () => ({ getSheetByName: () => hoja }) }, cacheBump_: () => {}, LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) }, console });
   vm.runInContext(fs.readFileSync(path.join(path.resolve(process.argv[2] || '.'), 'apps-script', 'enlaces.js'), 'utf8'), g);
   const de = (a, b) => { const i = gs.indexOf(a), j = gs.indexOf(b, i); if (i < 0 || j < 0) throw new Error('no encuentro «' + a + '» en Código.js'); return gs.slice(i, j); };
-  vm.runInContext(de('var COLS = [', 'function getAll('), g); vm.runInContext(de('function saveReport__base', 'function deleteReport()'), g);
+  vm.runInContext(fs.readFileSync(path.join(path.resolve(process.argv[2] || '.'), 'apps-script', 'seguimiento.js'), 'utf8'), g); vm.runInContext(de('var COLS = [', 'function getAll('), g); vm.runInContext(de('function saveReport__base', 'function deleteReport()'), g);
   vm.runInContext(trozo('async function processMedia', 'async function saveReportFull') + ';var todayStr=()=>"2026-01-10";', cx);
   const campos = [...new Set(t.match(/\bfotos?[A-Z]\w*(?=:(?:null|\[\]))/g))].filter((k) => !['fotoAntes', 'fotoDespues'].includes(k));
   const rep = { id: '9', propiedad: 'Casa 1', fecha: '2026-01-10', categoria: 'Limpieza tradicional', fotoAntes: [], fotoDespues: [] };
