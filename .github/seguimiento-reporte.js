@@ -111,4 +111,50 @@ const OF = { id: 'of_prueba', fecha: OTRO, danos: [{ id: 'd1' }] }, V = { email:
   const f = w.fila('d1')[29], d = w.celda('d1'); t('muchas notas caben siempre en la celda: quedan las más nuevas', f.length <= w.cx.SEG_CELDA_ && d.dmgComments.length <= w.cx.SEG_NOTAS_ && d.dmgComments.at(-1).id === 'd11_8' && d.mantProgramado.fecha === OTRO, [f.length, d.dmgComments.length, d.provComments.length]);
   const w2 = M(); w2.manda('jefa', 'd1', { dmgComments: [{ id: '<b>', texto: 'x' }, { texto: 'x' }, 'x', nota('c2', 'sirve')] }); t('una nota sin número o sin forma no entra', igual(w2.celda('d1').dmgComments.map(c => c.id), ['c2']), w2.celda('d1')); }
 
-process.exit(fallo);
+/* 6. La columna nueva solo se estrena vacía */
+{ const w = M({ titulos: ['borrado', 'pedido', ''] }); w.hojas.Reportes[2][29] = 'apunte a mano'; const a = J(w.hojas.Reportes.map(f => f.slice(27))), r = w.manda('jefa', 'd1', { urgencia: 'alta', descripcion: 'y' });
+  t('un dato escrito a mano nunca se pisa: con algo en la 30 sin título no se escribe ahí, y se dice', igual(w.hojas.Reportes.map(f => f.slice(27)), a) && r.data.saved === true && /quedó guardado.*otro título/.test(r.data.aviso) && w.fila('d1')[w.cx.COLS.indexOf('descripcion')] === 'y', [r.data, w.hojas.Reportes.map(f => f.slice(27))]); }
+
+/* 7. Lo escrito llega a la hoja antes de soltar el turno */
+{ const w = M(), pasos = [], lock = w.cx.LockService.getScriptLock(), suelta = lock.releaseLock, S = w.cx.SpreadsheetApp; lock.releaseLock = () => { pasos.push('suelta'); suelta(); }; S.flush = () => pasos.push('flush');
+  w.cx.saveReport__base({ id: 'd1', categoria: 'Reporte de Daños', propiedad: PROP, fecha: DIA }, () => ({ urgencia: 'alta' })); t('guardar un reporte escribe la hoja antes de soltar el turno', igual(pasos, ['flush', 'suelta']) && w.celda('d1').urgencia === 'alta', pasos);
+  pasos.length = 0; w.cx.mantConLock_(() => ({ ok: true })); t('  y una oferta también', igual(pasos, ['flush', 'suelta']), pasos);
+  pasos.length = 0; S.flush = () => { throw new Error('hoja lenta'); }; try { w.cx.mantConLock_(() => 1); } catch (e) { } try { w.cx.saveReport__base({ id: 'd1' }, () => ({})); } catch (e) { } t('  y si la hoja falla, el turno se suelta igual', igual(pasos, ['suelta', 'suelta']), pasos); }
+
+/* 8. El seguimiento de un reporte nuevo va a su fila, aunque otro guardado haya agregado la suya */
+{ const w = M(), R = w.hojas.Reportes, push = R.push; R.push = function (f) { const n = push.call(R, f); if (f[0] === 'n9') { R.push = push; push.call(R, f.map((x, i) => (i ? x : 'otro'))); } return n; };
+  const r = w.manda('jefa', 'n9', { categoria: 'Reporte de Daños', propiedad: PROP, fecha: DIA, dmgStatus: 'pendiente' });
+  t('el seguimiento de un reporte nuevo queda en su fila y no en la última', r.ok && w.celda('n9').dmgStatus === 'pendiente' && igual(w.celda('otro'), {}) && w.fila('otro'), [r, w.celda('n9'), w.celda('otro')]); }
+
+/* 9. La pantalla manda solo la llave que cambió (corre las piezas de app.jsx contra el Apps Script) */
+(async () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm'), app = fs.readFileSync(path.join(path.resolve(process.argv[2] || '.'), 'app.jsx'), 'utf8');
+  const trozo = (a, b) => { const i = app.indexOf(a), j = app.indexOf(b, i); if (i < 0 || j < 0) throw new Error('no encuentro «' + a + '» en app.jsx'); return app.slice(i, j); };
+  const pantalla = (w, q) => { const p = { salio: [], avisos: [], cae: false, mem: {} };
+    p.cx = vm.createContext({ console: { error() {} }, IS_CLAUDE_SANDBOX: false, SubidaAdelantada: { aplicar: r => r }, camposDeFoto: () => [], processMedia: async r => Object.assign({}, r, { _upFail: 0 }), alert: x => p.avisos.push(x), setTimeout: f => f(),
+      localStorage: { getItem: k => p.mem[k] || null, setItem: (k, v) => { p.mem[k] = v; } },
+      apiCall: async (a, x) => { if (p.cae) throw new Error('sin señal'); if (a === 'saveReport') p.salio.push(J(x.data)); const r = w.pide(q, Object.assign({ action: a }, J(x))); if (!r.ok) throw new Error(r.error); return J(r.data); } });
+    vm.runInContext(trozo('var SEG_LLAVES', 'async function deleteReportById') + trozo('async function fetchReportFull', '/* ─── SUBIDA ADELANTADA') + trozo('var RETRY_KEY', '/* ─── Error Boundary'), p.cx);
+    p.abre = async id => p.cx.segSello(J(w.rep(q, id))); return p; };
+  const LL = ['dmgStatus', 'urgencia', 'dmgComments', 'mantProgramado', 'visitaProgramada', 'vendorId'], van = d => LL.filter(k => k in d);
+  { const w = M({ seg: { d1: { dmgStatus: 'proceso', urgencia: 'alta' } } }), a = pantalla(w, 'jefa'), b = pantalla(w, 'segundo'), ra = await a.abre('d1'), rb = await b.abre('d1');
+    t('la lista de llaves de la pantalla es la del servidor', igual(J(a.cx.SEG_LLAVES), J(w.cx.SEG_LLAVES_)));
+    await b.cx.saveReportFull(Object.assign({}, rb, { dmgStatus: 'resuelto' }));
+    const r2 = await a.cx.saveReportFull(Object.assign({}, ra, { urgencia: 'baja', descripcion: 'z' }));
+    t('una pantalla abierta desde antes no regresa un daño resuelto', w.celda('d1').dmgStatus === 'resuelto' && w.celda('d1').urgencia === 'baja' && w.fila('d1')[w.cx.COLS.indexOf('descripcion')] === 'z', w.celda('d1'));
+    t('  manda solo la llave que cambió, una vez, y nunca su sello', igual(a.salio.map(van), [['urgencia'], []]) && !/_segBase/.test(JSON.stringify(a.salio)), a.salio);
+    a.salio.length = 0; await a.cx.saveReportFull(Object.assign({}, r2, { descripcion: 'zz' })); t('  y guardar otra cosa después no manda ninguna', igual(a.salio.map(van), [[], []]) && w.celda('d1').dmgStatus === 'resuelto', a.salio);
+    const lleno = await a.cx.fetchReportFull('d1'); await a.cx.saveReportFull(Object.assign({}, lleno, { urgencia: null })); t('  vaciar una llave la borra, y solo esa', igual(w.celda('d1'), { dmgStatus: 'resuelto' }), w.celda('d1'));
+    const viejo = Object.assign({}, ra, await a.cx.fetchReportFull('d1')); t('  el detalle no deja en la copia lo que ya se borró', viejo.urgencia === undefined && viejo.dmgStatus === 'resuelto', viejo); }
+  { const w = M({ seg: { d1: { dmgStatus: 'proceso' } } }), a = pantalla(w, 'jefa'), ra = await a.abre('d1'), con = Object.assign({}, ra, { urgencia: 'alta' }); a.cae = true;
+    let e = null; try { await a.cx.saveReportFull(con); } catch (x) { e = x; } a.cx.rq_add(con); w.manda('segundo', 'd1', { dmgStatus: 'resuelto' }); a.cae = false;
+    const q = JSON.parse(a.mem.sam_retry_q); q[0].nextTry = 0; a.mem.sam_retry_q = JSON.stringify(q); await a.cx.rq_process();
+    t('sin señal, la cola manda después solo lo que se cambió', e && igual(w.celda('d1'), { dmgStatus: 'resuelto', urgencia: 'alta' }), w.celda('d1'));
+    a.mem.sam_retry_q = JSON.stringify([{ rep: J(w.rep('jefa', 'l1')), attempts: 0, nextTry: 0 }].map(x => (Object.assign(x.rep, { id: 'd1', dmgStatus: 'proceso' }), x))); await a.cx.rq_process();
+    t('  y lo que quedó en cola con una versión anterior no toca el seguimiento', w.celda('d1').dmgStatus === 'resuelto', w.celda('d1')); }
+  { const w = M(), a = pantalla(w, 'jefa'); const r = await a.cx.saveReportFull({ id: 'n7', categoria: 'Reporte de Daños', propiedad: PROP, fecha: DIA, dmgStatus: 'pendiente', urgencia: 'alta' });
+    t('un reporte nuevo manda todo lo suyo', igual(w.celda('n7'), { dmgStatus: 'pendiente', urgencia: 'alta' }) && r._segBase, w.celda('n7')); }
+  { const w = M({ titulos: ['borrado', 'pedido', 'otra cosa'] }), a = pantalla(w, 'jefa'), ra = await a.abre('d1'), r = await a.cx.saveReportFull(Object.assign({}, ra, { urgencia: 'alta' }));
+    t('si el servidor dice que el seguimiento no quedó, la pantalla lo avisa y lo vuelve a mandar', a.avisos.length === 1 && igual(a.salio.map(van), [['urgencia'], ['urgencia']]) && van(a.cx.segSolo(r)).join() === 'urgencia', [a.avisos, a.salio.map(van)]); }
+  process.exit(fallo);
+})().catch(e => { console.log('::error::' + e.stack); process.exit(1); });

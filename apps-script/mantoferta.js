@@ -75,13 +75,35 @@ function mantTecnicos_(vendors, especialidad) {
   });
 }
 
-/* Un texto que escribió una persona, sin correos, teléfonos ni códigos (tampoco un segundo código tras «/», «|», «y» u «o»):
-   lo que viaja en una oferta o un aviso. */
-var MANT_CODIGO_ = /\b(c[oó]digos?|claves?|pin|contraseñas?|password)\b[^\d\n.,;]{0,20}[#*]?\d[\d\s*#-]*((\s*[\/|\\]\s*[#*]?\w{0,3}\d[\w*#-]*)|(\s*\b[yo]\b\s*[#*]?\d{3,}[\d*#-]*))*/gi;
+/* Un texto que escribió una persona, sin correos, enlaces, teléfonos ni códigos: ni lo que sigue a una palabra de acceso
+   (hasta 80 letras después y todos los números en fila), ni un grupo suelto de 4 dígitos o más, ni uno con # o *. Los saltos de
+   línea se juntan primero, para que un código no quede separado de su palabra. */
+var MANT_CODIGO_ = /\b(c[oó]digos?|codes?|claves?|pin(es)?|contraseñas?|password|passcode|accesos?|lock ?box|cajas? de (llaves?|seguridad)|cajita|candados?|combinaci[oó]n(es)?|teclados?|marcar|marque|marcas|digit(ar|e|a)|teclear?)(?![a-záéíóúñ])[^\d]{0,80}\d[\w#*]*([\s.,;:\/|\\_()-]*(([yoe]|al?)\s+)?[#*]?[a-z]{0,3}\d[\w#*]*)*/gi;
 function mantTexto_(s, n) {
-  return String(s || "").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "").replace(/https?:\/\/\S+/gi, "")
+  return String(s || "").normalize("NFKC").replace(/\s+/g, " ")
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "").replace(/https?:\/\/\S+/gi, "")
     .replace(MANT_CODIGO_, "")
-    .replace(/\+?\d[\d\s().-]{6,}\d/g, "").replace(/\s+/g, " ").trim().slice(0, n || 280);
+    .replace(/[#*]+ ?\d[\d#*]*|\d[\d#*]*[#*]+/g, "")
+    .replace(/\+?\d([\s().,\/|_-]{0,3}\d){3,}/g, "")
+    .replace(/\s+/g, " ").trim().slice(0, n || 280);
+}
+
+/* Lo que dice una oferta (y su correo) de un daño: qué tipo de arreglo es, con palabras fijas. Nunca el texto que escribió la
+   persona, que puede traer nombres; ese lo ve en Epi quien ya tiene permiso de ver el reporte. */
+var MANT_TIPOS_ = [
+  [/\baires?\b|minisplit|mini split|\bsplit\b|\ba\/c\b/, "Aire acondicionado"], [/refri|nevera|congelador|freezer|frigorifico/, "Refrigeradora"],
+  [/lavadora|secadora|centrifug/, "Lavadora o secadora"], [/estufa|\bhornos?\b|hornilla|microondas|campana|cafetera|licuadora|tostador/, "Electrodoméstico de cocina"],
+  [/inodoro|sanitario|retrete|tanque del bano/, "Inodoro"], [/agua caliente|calentador|\bboiler\b/, "Agua caliente"],
+  [/gotea|goter|\bfugas?\b|tuberia|lavamanos|lavatrastos|fregadero|grifo|\bchorros?\b|regadera|ducha|drenaje|desague|tapad[oa]|\bllaves? (de|del) (agua|chorro|lavamanos|lavatrastos)/, "Plomería"],
+  [/\bfocos?\b|bombill|lampara|\bluz\b|\bluces\b|electric|enchufe|tomacorriente|apagador|interruptor|\bbreaker\b|\bflipon/, "Luz o electricidad"],
+  [/puerta|cerradura|chapa|cerrojo|bisagra|manija|candado/, "Puerta o cerradura"], [/ventana|vidrio|cristal|espejo|mosquitero/, "Ventana o vidrio"],
+  [/cortina|persiana|blackout/, "Cortina o persiana"], [/pared|techo|pintura|humedad|filtracion|\bpisos?\b|azulejo|zocalo/, "Pared, techo o piso"],
+  [/\bcamas?\b|sillon|sofa|\bmesas?\b|\bsillas?\b|mueble|gaveta|closet|gabinete|colchon|buro|estante/, "Mueble"],
+  [/\btv\b|television|televisor|control remoto|internet|wi-?fi|router/, "Televisión o internet"], [/cucaracha|hormiga|plaga|insecto|roedor|raton/, "Plaga"]
+];
+function mantTipoDano_(texto) {
+  var t = mantNorm_(texto);
+  return MANT_TIPOS_.filter(function (x) { return x[0].test(t); }).map(function (x) { return x[1]; }).slice(0, 3).join(" · ") || "Daño reportado";
 }
 
 /* Las fotos de un daño que viajan en una oferta: hasta 3 y solo de Drive, donde Epi las guarda (uploadFile). */
@@ -89,9 +111,9 @@ function mantFotos_(l) {
   return (Array.isArray(l) ? l : []).map(String).filter(function (u) { return u.length < 300 && /^https:\/\/(drive\.google\.com|lh3\.googleusercontent\.com)\/[^\s"'<>\\]+$/.test(u); }).slice(0, 3);
 }
 
-/* El daño abierto que todavía no tiene trabajo: reporte de daños, no resuelto, no unido a otro, sin mantenimiento. */
+/* El daño abierto que todavía no tiene trabajo: reporte de daños, no resuelto, no unido a otro, sin mantenimiento ni visita. */
 function mantDanoAbierto_(r) {
-  return !!(r && r.id && r.categoria === "Reporte de Daños" && r.dmgStatus !== "resuelto" && !r.dmgMergedInto && !r.mantProgramado);
+  return !!(r && r.id && r.categoria === "Reporte de Daños" && r.dmgStatus !== "resuelto" && !r.dmgMergedInto && !r.mantProgramado && !r.visitaProgramada);
 }
 
 /* Arma las ofertas nuevas. o = { hoy, reps, reservas, ofertas, uuid }. Cada una con un número único (uuid). Devuelve { nuevas, sinSalida, viejos }.
@@ -126,8 +148,7 @@ function mantPlanear_(o) {
     else if (salidas[0] > grupos[g].salidas[0]) grupos[g].salidas = salidas;
     var fotos = [];
     (r.danios || []).forEach(function (d) { fotos = fotos.concat(mantFotos_(d && d.fotos)).slice(0, 3); });
-    var desc = (r.danios || []).map(function (d) { return d && d.desc; }).filter(Boolean).join(" · ") || r.descripcion;
-    grupos[g].danos.push({ id: String(r.id), desc: mantTexto_(desc, 280) || "Daño reportado", fotos: fotos, fecha: f });
+    grupos[g].danos.push({ id: String(r.id), desc: mantTipoDano_(texto), fotos: fotos, fecha: f });
   });
   var nuevas = Object.keys(grupos).sort().map(function (g) {
     var x = grupos[g], p = mantPartes_(x.propiedad);
@@ -266,7 +287,9 @@ function mantGuardar_(lista) {
 function mantConLock_(fn) {
   var lock = LockService.getScriptLock();
   try { lock.waitLock(20000); } catch (e) { return { ok: false, error: "ocupado" }; }
-  try { return fn(); } finally { try { lock.releaseLock(); } catch (e2) { } }
+  try { return fn(); } finally {
+    try { SpreadsheetApp.flush(); } finally { try { lock.releaseLock(); } catch (e2) { } }   // lo escrito llega a la hoja antes de darle el turno a otro
+  }
 }
 function mantHoy_() { return Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd"); }
 function mantFechaLinda_(ymd) {
@@ -442,13 +465,42 @@ function mantOfertasMias_(v) {
   return { ok: true, ofertas: lista, ahora: ahora };
 }
 
+/* Las reservas que Epi tiene guardadas en este momento, de la celda y no de la copia de getConfig. null = no se pudieron leer. */
+function mantReservasYa_() {
+  var sh = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Config");
+  var f = (sh ? sh.getDataRange().getValues() : []).filter(function (x) { return x[0] === "reservas"; })[0];
+  try { var l = JSON.parse(String((f && f[1]) || "")); return Array.isArray(l) && l.length ? l : null; } catch (e) { return null; }
+}
+/* ¿Todos los daños de la oferta siguen abiertos, leídos ahora de «Reportes»? */
+function mantDanosAbiertos_(of) {
+  var sh = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Reportes"), tz = Session.getScriptTimeZone();
+  return !!sh && (of.danos || []).length > 0 && of.danos.every(function (d) {
+    var fila = epiFilaReporte_(sh, d.id); if (!fila) return false;
+    return mantDanoAbierto_(Object.assign(rowToReport_(sh.getRange(fila, 1, 1, COLS.length).getValues()[0], tz), segFilas_(sh, fila, 1)[0] || {}));
+  });
+}
+/* Antes de tomarla o de ofrecerla a todos, con el candado puesto: los daños siguen abiertos y esa salida existe. Si no, la
+   oferta se cancela (lo que quede abierto se vuelve a armar en la corrida de las 6 pm). Devuelve null si todo sigue igual. */
+function mantYaNoEsta_(of, fecha, ofertas, ahora) {
+  var abiertos = mantDanosAbiertos_(of), res = abiertos ? mantReservasYa_() : null;
+  if (abiertos && !res) return { ok: false, error: "sin_reservas" };   // sin reservas no se sabe nada: ni se toma ni se cancela
+  if (abiertos && res.some(function (r) { return String((r && r.checkOut) || "").slice(0, 10) === fecha && mantNorm_(r.propiedad) === mantNorm_(of.propiedad); })) return null;
+  of.estado = "cancelada"; of.motivo = abiertos ? "sin salida" : "sin daño abierto"; of.vendorId = ""; of.venceEn = 0; of.urgente = false;
+  of.historial = of.historial || []; of.historial.push({ t: ahora, que: "cancelada: " + of.motivo });
+  mantGuardar_(ofertas);
+  try { bitLog_("mant", "oferta " + of.id + ": cancelada, " + of.motivo, "sistema"); } catch (e) { }
+  return { ok: false, error: "ya_no_esta" };
+}
+
 function mantOfertaResponder_(id, vendorId, decision, fecha, vendors) {
   var ahora = Date.now(), aviso = null, tomada = null;
   var r = mantConLock_(function () {
     var ofertas = mantLeer_(), of = ofertas.filter(function (x) { return x.id === String(id || ""); })[0];
     var ids = of ? mantTecnicos_(vendors, of.especialidad).map(function (v) { return String(v.id); }) : [];
-    var x = mantResponder_(of, vendorId, decision, String(fecha || ""), ahora, ids);
+    var copia = of ? JSON.parse(JSON.stringify(of)) : null, x = mantResponder_(copia, vendorId, decision, String(fecha || ""), ahora, ids);
     if (!x.ok) return x;
+    if (copia.estado === "tomada") { var falta = mantYaNoEsta_(of, copia.fecha, ofertas, ahora); if (falta) return falta; }
+    Object.assign(of, copia);
     if (x.siguiente) {
       var schedules = []; try { schedules = schedRead_(); } catch (e) { }
       var y = mantOfrecer_(of, mantTecnicos_(vendors, of.especialidad), mantCargas_(of.fecha, ofertas, schedules), ahora);
@@ -473,6 +525,7 @@ function mantOfertaUrgente_(id, vendors) {
     var ofertas = mantLeer_(), of = ofertas.filter(function (x) { return x.id === String(id || ""); })[0];
     if (!of || (of.estado !== "oferta" && of.estado !== "nadie")) return { ok: false, error: "ya_no_esta" };
     if (of.urgente && of.vendorId === "*") return { ok: false, error: "ya_es_urgente" };
+    var falta = mantYaNoEsta_(of, of.fecha, ofertas, ahora); if (falta) return falta;
     /* Como mucho una vez por oferta cada 10 min: a cada técnico le suena el teléfono. */
     var c = CacheService.getScriptCache(), k = "urg_" + String(of.id).slice(0, 200);
     if (c.get(k)) return { ok: false, error: "espera" };

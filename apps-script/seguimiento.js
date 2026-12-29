@@ -24,13 +24,16 @@ function epiEsSuyo_(L, correo) {
   return !!correo && L.propias.some(function (v) { return [v.email, v.notifEmail].concat(v.prevEmails || []).some(function (e) { return e && epiCorreo_(e) === correo; }); });
 }
 
-/* La columna, por su título. Sin ella: 0, o la crea si «crear». Con otro título en su lugar: 0 al leer y error al escribir. */
+/* La columna, por su título. Sin ella: 0, o la crea si «crear». Con otro título, o con algo escrito aunque no tenga título: 0 al
+   leer y error al escribir. */
 function segColumna_(sh, crear) {
   var max = sh.getMaxColumns();
   if (max >= SEG_COL_) {
     var tit = sh.getRange(1, SEG_COL_, 1, max - SEG_COL_ + 1).getValues()[0], i = tit.indexOf(SEG_TITULO_);
     if (i >= 0) return SEG_COL_ + i;
-    if (String(tit[0] || "")) { if (crear) throw new Error("La columna " + SEG_COL_ + " de «Reportes» tiene otro título: el seguimiento no se guardó."); return 0; }
+    /* Sin título, solo se estrena si está vacía de arriba a abajo. */
+    var n = crear ? sh.getLastRow() - 1 : 0, usada = n > 0 && sh.getRange(2, SEG_COL_, n, 1).getValues().some(function (f) { return f[0] !== "" && f[0] !== null; });
+    if (String(tit[0] || "") || usada) { if (crear) throw new Error("La columna " + SEG_COL_ + " de «Reportes» tiene otro título" + (usada && !tit[0] ? " o datos sin título" : "") + ": el seguimiento no se guardó."); return 0; }
   }
   if (!crear) return 0;
   if (max < SEG_COL_) sh.insertColumnsAfter(max, SEG_COL_ - max);

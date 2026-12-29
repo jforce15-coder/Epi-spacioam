@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - "apps-script/**"
+      - "app.jsx"   # seguimiento-reporte.js corre el guardado de la pantalla contra el Apps Script
       - ".github/entrar-sin-cupo.js"
       - ".clasp.json"
       - ".github/red-salidas.js"

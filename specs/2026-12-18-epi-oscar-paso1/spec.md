@@ -110,7 +110,11 @@ Niebla (recomendación entre corchetes):
 - **Quién puede qué lo decide el servidor** con la sesión por papel (permisos.js, lecturas.js): una sola entrada, `mantAccion_`.
   El técnico solo ve y responde lo de la ficha de su sesión; las ofertas y «Urgente» son de los administradores; el aviso de prueba, del principal.
 - **Un solo interruptor**, `mantEncendido_`: `EPI_MANT_AUTO` = "1" y las dos llaves de OneSignal. Sin eso nada se arma, ofrece ni avisa.
-- **La oferta lleva lo mínimo**: lugar, día, hora, el problema (sin correos, teléfonos ni códigos) y sus fotos.
+- **La oferta lleva lo mínimo**: lugar, día, hora, el tipo de daño con palabras fijas («Plomería», «Puerta o cerradura»…) y sus fotos. El texto
+  completo lo ve en Epi quien ya tiene permiso de ver el reporte.
+- **Al tomarla o marcarla urgente se vuelve a mirar**: el daño sigue abierto, sin mantenimiento ni visita, y esa salida existe. Si no,
+  la oferta se cancela y lo que quede abierto se arma otra vez en la corrida de las 6 pm.
+- **La pantalla manda solo la llave del seguimiento que cambió** (`segSello` y `segSolo`, app.jsx).
 - **Leer nunca cambia la hoja**: la columna «seguimiento» y la hoja «Ofertas» nacen al guardar por primera vez.
 - **La página apagada queda igual que hoy**: sw.js e index.html no se tocan; el de los avisos vive en `push/onesignal/` y el
   manifiesto (`manifest.json`) entra solo cuando hay llaves.

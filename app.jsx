@@ -1515,7 +1515,7 @@ function draftDel(key){
 function ls_loadAll(){
   var keys=Object.keys(localStorage).filter(function(k){return k.startsWith("sam_m:");}).map(function(k){return k.replace("sam_","");});
   var reps=[];
-  for(var i=0;i<keys.length;i++){var r=ls_get(keys[i]);if(r)reps.push(r);}
+  for(var i=0;i<keys.length;i++){var r=ls_get(keys[i]);if(r)reps.push(IS_CLAUDE_SANDBOX||r._segBase?r:segSello(r));}
   var cfg={
     vendors: ls_get("c:v")||null,
     props:   ls_get("c:p")||null,
@@ -1686,7 +1686,7 @@ async function loadAllData(opts) {
   var _pFinal = salvageArray(cfg.props);
   return {
     soloCfg: SOLO,
-    reports: (rd.reports||[]).sort(function(a,b){return (b.createdAt||b.id)-(a.createdAt||a.id);}),
+    reports: (rd.reports||[]).map(segSello).sort(function(a,b){return (b.createdAt||b.id)-(a.createdAt||a.id);}),
     vendors: (_vFinal && _vFinal.length) ? _vFinal : DEF_V,
     vendorsComplete: !!(_vFinal && _vFinal.length) && _vMerge.complete,
     props:   (_pFinal && _pFinal.length) ? _pFinal : DEF_P,
@@ -1735,7 +1735,7 @@ async function loadRestData(onChunk) {
     var rd = null;
     try { rd = await apiCall("getAll", {offset:off, limit:CHUNK}, {timeout:60000, tries:2}); }
     catch(e){ break; }
-    var lote = (rd && rd.reports) || [];
+    var lote = ((rd && rd.reports) || []).map(segSello);
     if (lote.length) { todo = todo.concat(lote); if (onChunk) { try { onChunk(lote); } catch(_){} } }
     off += CHUNK;
     if (!rd || rd.done || lote.length < CHUNK) break;
@@ -1763,7 +1763,9 @@ function mergeReps(full, current) {
 async function fetchReportFull(id) {
   if (IS_CLAUDE_SANDBOX) return null;
   var r = await apiCall("getReport", {id:id}, {timeout:30000, tries:2});
-  return (r && r.report) ? r.report : null;
+  if (!r || !r.report) return null;
+  SEG_LLAVES.forEach(function(k){ if(!(k in r.report)) r.report[k]=undefined; });   /* lo que ya no está tampoco queda de la copia de la lista */
+  return segSello(r.report);
 }
 
 /* ─── SUBIDA ADELANTADA (Hub, ds/velocidad.md, regla 5 · dic-2026)
@@ -1975,6 +1977,24 @@ async function processMedia(rep) {
   return r;
 }
 
+/* ─── EL SEGUIMIENTO VIAJA POR LLAVE (Epi como Oscar, paso 1). El estado de un daño, su mantenimiento, sus notas… los pueden
+   cambiar varias pantallas a la vez. Cada reporte que llega del servidor trae su sello (_segBase): cómo estaban esas llaves en
+   ese momento. Al guardar se manda solo la que cambió desde el sello, así una pantalla abierta desde antes no toca lo demás.
+   El sello va con la copia (modales, cola de reintentos) y nunca viaja. Un reporte nuevo no tiene sello: manda todo lo suyo.
+   La lista es la de apps-script/seguimiento.js (la compara .github/seguimiento-reporte.js). */
+var SEG_LLAVES = ["dmgStatus","urgencia","mantProgramado","visitaProgramada","dmgMergedInto","dmgMerge","dmgComments","provComments","qaDuda","qaAclaracion","vendorId"];
+function segTexto(v){ return v===undefined||v===null||v===""?"":JSON.stringify(v); }
+function segSello(r){
+  if(!r||typeof r!=="object") return r;
+  var b={}; SEG_LLAVES.forEach(function(k){ var t=segTexto(r[k]); if(t) b[k]=t; });
+  return Object.assign({},r,{_segBase:b});
+}
+function segSolo(r){
+  var o=Object.assign({},r), b=o._segBase; delete o._segBase;
+  if(b) SEG_LLAVES.forEach(function(k){ var t=segTexto(o[k]); if(t===(b[k]||"")) delete o[k]; else if(!t) o[k]=null; });
+  return o;
+}
+
 async function saveReportFull(rep) {
   if (IS_CLAUDE_SANDBOX) {
     var r = Object.assign({},rep);
@@ -1999,7 +2019,10 @@ async function saveReportFull(rep) {
   /* Ninguna foto en base64 viaja dentro del reporte, venga de donde venga: iban completas
      en cada guardado (1 a 2 MB) y con poca señal el envío no terminaba nunca. */
   function sinBase64(r){ var o={}; Object.keys(r).forEach(function(k){ o[k]=stripBase64(r[k]); }); return o; }
-  try { await apiCall("saveReport",{data:sinBase64(stub)}); } catch(e) { console.error("Stub save failed:",e); throw e; }
+  try {
+    var primero=await apiCall("saveReport",{data:sinBase64(segSolo(stub))});
+    if(!(primero&&primero.aviso)) rep=segSello(rep);   /* el seguimiento ya quedó: el segundo guardado no lo repite */
+  } catch(e) { console.error("Stub save failed:",e); throw e; }
 
   /* STEP 2: Subir fotos y actualizar el reporte.
      RESUMIBLE: las fotos ya subidas (URL) no se vuelven a subir; solo se reintentan
@@ -2020,10 +2043,10 @@ async function saveReportFull(rep) {
   final._photoError = pendingPhotos;
   for (var sAt=0; sAt<3; sAt++) {
     try {
-      var quedo=await apiCall("saveReport",{data:sinBase64(final)});
+      var quedo=await apiCall("saveReport",{data:sinBase64(segSolo(final))});
       if(quedo&&quedo.aviso){ try{ alert(quedo.aviso); }catch(_){} }   /* el reporte quedó y el servidor tiene algo que decir */
       if (pendingPhotos) { try{ rq_add(working); }catch(_){} } /* reintenta solo lo que faltó */
-      return final;
+      return quedo&&quedo.aviso?final:segSello(final);
     } catch(e) {
       console.error("saveReport (fotos) intento "+(sAt+1)+" falló:", e&&e.message?e.message:String(e));
       if (sAt<2) await new Promise(function(rs){setTimeout(rs, 1500*(sAt+1));});
@@ -2159,7 +2182,7 @@ function rq_get() { try{return JSON.parse(localStorage.getItem(RETRY_KEY)||"[]")
 function rq_set(q) { try{localStorage.setItem(RETRY_KEY,JSON.stringify(q));}catch(e){} }
 function rq_add(rep) {
   var q=rq_get(); if(q.find(function(x){return x.rep.id===rep.id;})) return;
-  q.push({rep:rep,attempts:0,nextTry:Date.now()+30000});
+  q.push({rep:rep,seg:1,attempts:0,nextTry:Date.now()+30000});
   rq_set(q);
 }
 function rq_remove(id) { rq_set(rq_get().filter(function(x){return x.rep.id!==id;})); }
@@ -2173,7 +2196,8 @@ async function rq_process(onSuccess) {
     var item=q[i];
     if(item.attempts>=3||now<item.nextTry) continue;
     try {
-      var r=await saveReportFull(item.rep);
+      /* Lo que quedó en cola con una versión anterior no dice qué cambió: va sin su seguimiento. */
+      var r=await saveReportFull(item.seg?item.rep:segSello(item.rep));
       q.splice(i,1); changed=true;
       if(onSuccess) onSuccess(r);
     } catch(e) {

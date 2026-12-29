@@ -683,13 +683,15 @@ function saveReport(){ try { return saveReport__base.apply(this, arguments); } f
 function saveReport__base(rep, seg, conTurno) {
   var lock = seg && !conTurno ? LockService.getScriptLock() : null, mio = false;
   if (lock) { try { mio = lock.tryLock(20000); } catch (e) {} }
-  try { return saveReportFila_(rep, seg, conTurno || mio); } finally { if (mio) lock.releaseLock(); }
+  try { return saveReportFila_(rep, seg, conTurno || mio); } finally {
+    if (mio) { try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); } }   // lo escrito llega a la hoja antes de darle el turno a otro
+  }
 }
 function saveReportFila_(rep, seg, conTurno) {
   var pone = function (fila, r, v) {   // v: el reporte como estaba guardado, o nada si es nuevo
     if (!seg) return r;
     if (!conTurno) { r.seguimiento = "ocupado"; return r; }
-    try { segEscribir_(sheet, fila, function (antes) { return seg(antes, v); }); } catch (e) { r.seguimiento = String((e && e.message) || e); console.error("seguimiento: " + r.seguimiento); }
+    try { if (!fila) throw new Error("no encontré su fila"); segEscribir_(sheet, fila, function (antes) { return seg(antes, v); }); } catch (e) { r.seguimiento = String((e && e.message) || e); console.error("seguimiento: " + r.seguimiento); }
     return r;
   };
   var ss    = SpreadsheetApp.openById(SPREADSHEET_ID);
@@ -721,7 +723,8 @@ function saveReportFila_(rep, seg, conTurno) {
     }
   }
   sheet.appendRow(hojaFila_(row));
-  var va = pone(sheet.getLastRow(), { saved: true, action: "created" });
+  /* Su fila se busca por su número: mientras tanto otro guardado pudo agregar la suya debajo. */
+  var va = pone(seg && conTurno ? epiFilaReporte_(sheet, rep.id) : 0, { saved: true, action: "created" });
   cacheBump_();
   return va;
 }
