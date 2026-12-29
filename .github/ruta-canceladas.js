@@ -2,8 +2,8 @@
    el estado, igual que el correo que se manda desde la app (enviarRuta, app.jsx). Con dobles y sin red: corre las dos
    funciones de verdad con las mismas filas y compara a quién le sale, qué paradas lleva y cómo quedan las filas.
    Después revisa que solo se confirme lo que salió, de quién es cada trabajo, que las corridas lean el equipo completo,
-   que un correo que comparten dos fichas no elija a nadie, que el aviso de tres días mire a la persona y que la
-   sincronización con Hospitable no le quite nada a un trabajo.
+   que un correo que comparten dos fichas no elija a nadie, que el aviso de tres días mire a la persona, que la
+   sincronización con Hospitable no le quite nada a un trabajo y que el botón de Programación haga lo mismo que el servidor.
    node .github/ruta-canceladas.js [carpeta] */
 process.env.TZ = 'America/Guatemala';   // la zona del Apps Script (appsscript.json)
 const fs = require('fs'), path = require('path'), vm = require('vm');
@@ -113,9 +113,10 @@ const en3 = quien => corrida('cronProgramar18', undefined, Object.assign({}, PAR
 ok(en3('vieja') && en3('nueva') && !en3('leo'), 'el aviso de tres días también reconoce el correo anterior, y solo para quien lo pide');
 
 /* ── Con el id de una ficha y el correo de otra, las dos activas: manda el id ── */
+const pares = c => c.map(x => [x.a, x.paradas]);
 for (const [f, a] of [[de('leo' + T, 'v1'), 'nueva' + T], [de('nueva' + T, 'v2'), 'avisos' + T]]) {
-  const r = manda([f], { fichas: FICHAS });
-  ok(igual(r.correos, [[a, ['Casa x']]]), 'un trabajo con el id de una ficha y el correo de otra le sale a la del id → ' + JSON.stringify(r.correos));
+  const r = manda([f], { fichas: FICHAS }), p = app([f], undefined, FICHAS);
+  ok(igual(r.correos, [[a, ['Casa x']]]) && igual(pares(p.correos), r.correos), 'un trabajo con el id de una ficha y el correo de otra le sale a la del id, en el servidor y en la app → ' + JSON.stringify(r.correos));
 }
 
 /* ── Un correo anterior o de avisos que comparten dos fichas activas: no se elige a nadie ── */
@@ -149,5 +150,23 @@ ok(['hosp_1', 'hosp_2', 'hosp_3', 'hosp_4'].every(id => SUYO.every(k => igual(es
 ok(igual(es('M1'), era('M1')) && tras.length === 6 && es('hosp_9').estado === undefined && !es('hosp_9').vendorEmail && !es('hosp_9').notificadoEn, 'lo hecho a mano no cambia y una tarea nueva de Hospitable llega sin persona ni estado');
 ok(igual(sale.correos, [['eva' + T, ['Casa M1']], ['leo' + T, ['Casa hosp_2']], ['ana' + T, ['Casa hosp_3']]]) && !/hosp_[14]/.test(JSON.stringify(sale.correos)), 'después de sincronizar, la ruta no lleva lo que estaba cancelado → ' + JSON.stringify(sale.correos));
 ok(igual(sincroniza(tras, ['hosp_1', 'hosp_2', 'hosp_3', 'hosp_4', 'hosp_9']), tras), 'sincronizar otra vez no cambia nada');
+
+/* ── El botón de Programación: la misma persona que el servidor y solo se confirma lo que salió ── */
+const TODAS = FICHAS.concat(PAR), otras = [];
+for (const e of ['', ' ', undefined, 'nueva' + T, 'VIEJA' + T + ' ', 'leo' + T, 'avisos' + T, 'baja' + T, 'nadie' + T, 'comun' + T, 'antes' + T, 'uno' + T]) for (const id of [undefined, '', 'v1', ' v2 ', 'v3', 'v9', 'p1', 'p3']) {
+  const f = de(e, id), fa = app([], undefined, TODAS).fichaDe, s = w.cx.fichaDe_(f, TODAS), p = fa ? fa(f, TODAS) : undefined;
+  if (p === undefined || (s && s.id) !== (p && p.id)) otras.push(JSON.stringify([e, id]));
+}
+ok(!otras.length, 'la app y el servidor encuentran la misma ficha para cada trabajo' + (otras.length ? ' → ' + otras.length + ' distintas' : ''));
+const pon = (id, f) => Object.assign(f, { id, propiedad: 'Casa ' + id });
+const VARIAS = [pon('a', de('vieja' + T)), pon('b', de('', 'v1')), pon('c', de(' Leo@prueba.test\n')), pon('d', de('nadie' + T)), pon('e', de('baja' + T)), pon('f', de('', '')), pon('g', de('comun' + T)), pon('h', de('otra' + T, 'p1'))];
+const sv = manda(VARIAS, { fichas: TODAS }), ap = app(VARIAS, undefined, TODAS, { auto: false });
+ok(igual(sv.correos, [['nueva' + T, ['Casa a', 'Casa b']], ['avisos' + T, ['Casa c']], ['uno' + T, ['Casa h']]]) && igual(pares(ap.correos), sv.correos) && ap.n === sv.n, 'el botón le manda a cada persona lo mismo que el servidor, con correo anterior, con id o con espacios → ' + JSON.stringify(pares(ap.correos)));
+ok(igual(ap.hechas, ['a', 'b', 'c', 'h']) && igual(ap.hechas, sv.hechas) && VARIAS.every(x => ap.hechas.includes(x.id) || igual(ap.filas.find(y => y.id === x.id), x)), 'el botón confirma solo lo que mandó; lo demás queda como estaba → ' + JSON.stringify(ap.hechas));
+ok(/4 trabajos sin enviar/.test(ap.dijo) && !/sin enviar/.test(app(FILAS, undefined, undefined, { auto: false }).dijo), 'y dice cuántos trabajos quedaron sin enviar, solo si quedó alguno');
+const uno = app(VARIAS, ['vieja' + T], TODAS), nadie = app(VARIAS, ['nadie' + T, 'comun' + T, 'baja' + T], TODAS);
+ok(igual(pares(uno.correos), [['nueva' + T, ['Casa a', 'Casa b']]]) && igual(uno.hechas, ['a', 'b']) && !nadie.correos.length && !nadie.hechas.length, 'el envío dirigido lleva la ruta completa de esa persona y no confirma la de nadie más');
+const roto = app(VARIAS, undefined, TODAS, { falla: 'avisos' + T });
+ok(igual(roto.hechas, ['a', 'b', 'h']) && roto.n === 2, 'si un correo no se pudo armar, sus trabajos no quedan confirmados ni se cuenta');
 
 console.log(bien + ' bien'); process.exitCode = fallo;

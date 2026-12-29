@@ -330,6 +330,24 @@ function vendorEmailSet(v) {
   arr.forEach(function(e){ if(e){ var le=emailKey(e); if(le && out.indexOf(le)<0) out.push(le); } });
   return out;
 }
+/* A quién se le manda la ruta de un trabajo: la misma regla del servidor (fichaDe_, apps-script/Código.js). Primero por el
+   id de la ficha y luego por su correo; el de avisos o uno anterior solo si no es el correo de otra ficha. Si a ese correo
+   anterior o de avisos lo comparten dos fichas activas, no se elige a ninguna. Puede devolver una ficha inactiva; null si no hay. */
+function fichaDe(s, vendors) {
+  function id(x){ return String(x == null ? "" : x).trim(); }
+  function activa(v){ return v.active !== false; }
+  var sid = id(s && s.vendorId), em = emailKey(s && s.vendorEmail);
+  var todas = (vendors || []).filter(Boolean);
+  var porId = sid ? todas.filter(function(v){ return id(v.id) === sid; }) : [];
+  var suya = em ? todas.filter(function(v){ return emailKey(v.email) === em; }) : [];
+  var clara = porId.filter(activa)[0] || suya.filter(activa)[0] || suya[0] || porId[0];
+  if (clara) return clara;
+  var otra = em ? todas.filter(function(v){ return [v.notifEmail].concat(v.prevEmails || []).map(emailKey).indexOf(em) >= 0; }) : [];
+  var vivas = otra.filter(activa), distintas = {};
+  vivas.forEach(function(v){ distintas[id(v.id) || emailKey(v.email)] = 1; });
+  if (Object.keys(distintas).length > 1) return null;
+  return vivas[0] || otra[0] || null;
+}
 function repMatchesVendor(rep, v) {
   if (!rep || !v) return false;
   if (rep.vendorId && v.id && rep.vendorId===v.id) return true;
@@ -15254,14 +15272,17 @@ function ProgramacionAdmin({activo, schedVers, schedules, onSvSchedules, vendors
   /* ── El envío de una ruta ─────────────────────────────────────────────────
      Recibe la lista sobre la que trabajar en vez de leer el estado, porque la
      corrida automática reparte y envía en el mismo tick: `schedules` todavía no
-     tiene las filas nuevas. Devuelve la lista ya marcada como confirmada para
-     que quien llama guarde UNA sola vez. */
+     tiene las filas nuevas. Devuelve la lista con lo que mandó ya confirmado para
+     que quien llama guarde UNA sola vez.
+     De quién es cada trabajo lo dice `fichaDe`, la misma regla del correo
+     automático. Solo se confirma lo que iba en un correo que se mandó: un trabajo
+     sin una ficha activa del equipo de limpieza queda como estaba. */
   function enviarRuta(f, o){
     o=o||{};
     var base=o.lista||schedules||[];
     var soloEmails=o.soloEmails;
     var filtro=null;
-    if(soloEmails&&soloEmails.length){ filtro={}; soloEmails.forEach(function(e){ filtro[String(e||"").toLowerCase()]=1; }); }
+    if(soloEmails&&soloEmails.length){ filtro={}; soloEmails.forEach(function(e){ filtro[emailKey(e)]=1; }); }
     /* Una limpieza cancelada no es una parada: no se lista en el correo y no se
        vuelve a confirmar. Sin este filtro, restaurar una versión que contenga una
        cancelación del administrador la devolvía como confirmada y notificada
@@ -15270,14 +15291,23 @@ function ProgramacionAdmin({activo, schedVers, schedules, onSvSchedules, vendors
        ya se había dado de baja. */
     var delDia=base.filter(function(s){ return String(s.fecha).slice(0,10)===f && s.estado!=="cancelada"; });
     if(!delDia.length){ if(!o.auto) aviso("No hay nada programado ese día.", false); return null; }
-    var porTec={};
-    delDia.forEach(function(s){ var k=String(s.vendorEmail||"").toLowerCase(); if(!porTec[k])porTec[k]=[]; porTec[k].push(s); });
-    var n=0;
-    Object.keys(porTec).forEach(function(em){
-      if(filtro&&!filtro[em]) return;
-      var v=tecs.find(function(x){ return String(x.email||"").toLowerCase()===em; });
-      if(!v) return;
-      var lista=porTec[em].slice().sort(function(x,y){ return (x.orden||0)-(y.orden||0); });
+    var porTec=[];
+    delDia.forEach(function(s){
+      var v=fichaDe(s, vendors);
+      if(!v||tecs.indexOf(v)<0) return;
+      var g=porTec.filter(function(x){ return x.v===v; })[0];
+      if(!g){ g={v:v, lista:[]}; porTec.push(g); }
+      g.lista.push(s);
+    });
+    /* El envío dirigido nombra a cada persona por su correo —con la misma regla— o por el que quedó escrito en su trabajo. */
+    var nombradas=[];
+    if(filtro) Object.keys(filtro).forEach(function(e){ var x=fichaDe({vendorEmail:e}, vendors); if(x&&nombradas.indexOf(x)<0) nombradas.push(x); });
+    var n=0, enviadas=[];
+    porTec.forEach(function(g){
+      var v=g.v;
+      if(filtro&&nombradas.indexOf(v)<0&&!g.lista.some(function(s){ return filtro[emailKey(s.vendorEmail)]; })) return;
+      if(!(v.notifEmail||v.email)) return;
+      var lista=g.lista.slice().sort(function(x,y){ return (x.orden||0)-(y.orden||0); });
       try{
         notifyTemplate([v.notifEmail||v.email], (filtro||o.cambio)?"programacionCambio":"programacion", {
           tecnico: vendorDisplay(v), fecha: fmtDate(f), dia: schedDiaNombre(f),
@@ -15293,19 +15323,20 @@ function ProgramacionAdmin({activo, schedVers, schedules, onSvSchedules, vendors
                    (s.entradaHoy?" · TIENE ENTRADA HOY":"")+(cod?" · código "+cod:"");
           }).join("\n")
         });
-      }catch(_){}
+      }catch(_){ return; }
+      lista.forEach(function(s){ enviadas.push(s); });
       n++;
     });
     var out=base.map(function(s){
-      if(String(s.fecha).slice(0,10)!==f) return s;
-      if(s.estado==="cancelada") return s;
-      if(filtro&&!filtro[String(s.vendorEmail||"").toLowerCase()]) return s;
-      return Object.assign({},s,{estado:"confirmada",notificadoEn:hoy});
+      return enviadas.indexOf(s)>=0 ? Object.assign({},s,{estado:"confirmada",notificadoEn:hoy}) : s;
     });
+    /* Un envío dirigido no habla del resto del día. */
+    var faltan=filtro?0:delDia.length-enviadas.length;
+    var sinEnviar=faltan?" "+faltan+" trabajo"+(faltan===1?"":"s")+" sin enviar: revisa a quién "+(faltan===1?"está asignado":"están asignados")+".":"";
     setTocados(function(p){ var u=Object.assign({},p); delete u[f]; return u; });
     setTecCambio(function(p){ var u=Object.assign({},p); delete u[f]; return u; });
-    if(!o.auto) aviso((filtro?"Cambios del ":"Programación del ")+fmtDate(f)+" enviada a "+n+" técnico"+(n===1?"":"s")+".");
-    bitacora("correo",((filtro||o.cambio)?"Cambios de la ruta del ":"Ruta del ")+f+(o.auto?" enviada automáticamente":" enviada a mano desde el app")+" a "+n+" técnico"+(n===1?"":"s")+".");
+    if(!o.auto) aviso((filtro?"Cambios del ":"Programación del ")+fmtDate(f)+" enviada a "+n+" técnico"+(n===1?"":"s")+"."+sinEnviar);
+    bitacora("correo",((filtro||o.cambio)?"Cambios de la ruta del ":"Ruta del ")+f+(o.auto?" enviada automáticamente":" enviada a mano desde el app")+" a "+n+" técnico"+(n===1?"":"s")+"."+sinEnviar);
     return {lista:out, tecnicos:n};
   }
   /* El botón de siempre: envía y guarda. */
