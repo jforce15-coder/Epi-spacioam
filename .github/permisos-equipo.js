@@ -30,9 +30,10 @@ function mundo(o = {}) {
   const celda = v => { if (typeof v !== 'string') return v == null ? '' : v; if (v.length > 50000) throw new Error('celda llena'); if (v[0] === "'") return v.slice(1); if (/^[+-]?\d+(\.\d+)?$/.test(v)) return Number(v); const t = /^="([^"]*)"$/.exec(v); return t ? t[1] : /^[=+\-@]/.test(v) ? '#ERROR!' : v; };
   w.hojas = {};
   const hoja = nombre => { const F = () => (nombre === 'Config' ? w.cfg : (w.hojas[nombre] = w.hojas[nombre] || [])), nada = o => new Proxy(o, { get: (t, k) => (k in t ? t[k] : () => nada(t)) });
-    return nada({ getDataRange: () => ({ getValues: () => (F().length ? F().map(f => f.slice()) : [['']]) }), getLastRow: () => F().length, getLastColumn: () => Math.max(1, ...F().map(f => f.length)),
+    return nada({ getDataRange: () => ({ getValues: () => (F().length ? F().map(f => f.slice()) : [['']]) }), getLastRow: () => F().length, getLastColumn: () => Math.max(1, ...F().map(f => f.length)), getMaxColumns: () => w.anchas || 27, insertColumnsAfter: (c, n) => { w.anchas = c + n; },
       getRange: (f, c, nf = 1, nc = 1) => { const pon = m => m.forEach((x, a) => x.forEach((v, b) => { while (F().length < f + a) F().push([]); F()[f - 1 + a][c - 1 + b] = celda(v); })); const mapa = g => Array.from({ length: nf }, (_, a) => Array.from({ length: nc }, (_, b) => g(a, b)));
-        return nada({ setValue: v => pon([[v]]), setValues: pon, clearContent: () => pon(mapa(() => '')), getValues: () => mapa((a, b) => { const x = (F()[f - 1 + a] || [])[c - 1 + b]; return x == null ? '' : x; }) }); },
+        if (c + nc - 1 > 27 && nombre === 'Reportes' && c + nc - 1 > (w.anchas || 27)) throw new Error('fuera de la hoja');
+        return nada({ setValue: v => pon([[v]]), getValue: () => mapa((a, b) => (F()[f - 1 + a] || [])[c - 1 + b])[0][0], setValues: pon, clearContent: () => pon(mapa(() => '')), getValues: () => mapa((a, b) => { const x = (F()[f - 1 + a] || [])[c - 1 + b]; return x == null ? '' : x; }) }); },
       appendRow: f => { F().push(f.map(celda)); } }); };
   let candado = false;
   const lock = { tryLock: () => (candado = true), waitLock: () => { candado = true; }, releaseLock: () => { candado = false; }, hasLock: () => candado };
