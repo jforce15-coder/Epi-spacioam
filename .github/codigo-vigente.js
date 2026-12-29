@@ -19,7 +19,7 @@ const A = 'Z0 - Árbol - 101', K = app.normalize(A), VIEJO = 'viejo-0', masDias 
 const w = mundo(), TEC = { id: 'v3', email: 'ana@prueba.test', name: 'Ana', active: true };
 /* Lo que sale en el correo de verdad: los datos de la parada, el texto de la lista y la plantilla ya armada. */
 function correo(codigos, fecha, viejo, tipo, prop) {
-  const sale = []; w.cx.notify = p => { sale.push(p); }; w.cx.schedGuardar_ = () => {}; w.bit = []; w.cx.bitLog_ = (t, d) => { w.bit.push(t + ': ' + d); };
+  const sale = []; w.cx.notify = p => { sale.push(p); return { sent: 1 }; }; w.cx.schedGuardar_ = () => {}; w.bit = []; w.cx.bitLog_ = (t, d) => { w.bit.push(t + ': ' + d); };
   w.cx.getConfig = () => { if (codigos instanceof Error) throw codigos; return { codigos, schedules: [] }; };
   w.cx.notificarDia_([{ id: 's', fecha, propiedad: prop || A, vendorEmail: TEC.email, tipo: 'Limpieza', habitaciones: 1, codigoAcceso: viejo }], [TEC], fecha, tipo || 'programacion');
   if (sale.length !== 1) throw new Error('salieron ' + sale.length + ' correos');
@@ -71,7 +71,7 @@ const FICHAS = [{ id: 'v9', email: 'sinaviso@prueba.test', notifEmail: '', name:
 function envio(filaRara, tipo) {
   const filas = [Object.assign({ id: 'raro', fecha: '2027-01-04', propiedad: 'Casa Rara', tipo: 'Limpieza', habitaciones: 1, estado: 'tentativa', codigoAcceso: '' }, filaRara), { id: 'bien', fecha: '2027-01-04', propiedad: A, vendorEmail: TEC.email, tipo: 'Limpieza', habitaciones: 1, estado: 'tentativa' }];
   const sale = [], bit = []; let hoja = filas;
-  Object.assign(w.cx, { getConfig: () => JSON.parse(JSON.stringify({ codigos: {}, schedules: filas })), schedGuardar_: l => { hoja = l; }, bitLog_: (t, d) => { bit.push(d); }, notify: p => { sale.push(p); } });
+  Object.assign(w.cx, { getConfig: () => JSON.parse(JSON.stringify({ codigos: {}, schedules: filas })), schedGuardar_: l => { hoja = l; }, bitLog_: (t, d) => { bit.push(d); }, notify: p => { sale.push(p); return { sent: 1 }; } });
   const cuantos = w.cx.notificarDia_(filas, FICHAS, '2027-01-04', tipo), de = id => JSON.stringify(hoja.find(x => x.id === id));
   return { solo: cuantos === 1 && sale.length === 1 && sale[0].to[0] === TEC.email && !/Casa Rara/.test(JSON.stringify(sale)), igual: de('raro') === JSON.stringify(filas[0]), bien: JSON.parse(de('bien')).estado === 'confirmada', bit: bit.join(' | ') };
 }
