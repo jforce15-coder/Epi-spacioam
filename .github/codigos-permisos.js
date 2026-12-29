@@ -43,7 +43,7 @@ for (const slim of [undefined, 1]) for (const q of FUERA) prueba('leer ' + q, ()
   ok(Array.isArray(c.props) && c.props.length === 6 && Array.isArray(c.schedules) && c.schedules.length === ruta().length && c.schedules.every(s => s.propiedad && s.fecha), cual + ': el programa y las propiedades sí llegan, para pintar la pantalla');
   ok(c.codigos && c.codigos.__sin === 1 && c.props.filter(x => x._sc).length === 2 && c.schedules.filter(s => s._sc).length === 3, cual + ': lo que salió sin código va marcado');
 });
-for (const slim of [undefined, 1]) for (const q of EQUIPO_EPI.concat(ADMIN)) prueba('leer ' + q, () => {
+for (const slim of [undefined, 1]) for (const q of ['ana', 'eva'].concat(ADMIN)) prueba('leer ' + q, () => {
   const c = lee(M(), q, { slim }), cual = NOMBRE[q] + (slim ? ' (ligera)' : '');
   ok(igual(c.codigos, codigos()) && igual(c.props, props()) && igual(c.schedules.map(s => s.codigoAcceso), ruta().map(s => s.codigoAcceso)) && !JSON.stringify(c).includes('_sc'), cual + ': recibe los códigos como siempre');
 });
@@ -54,8 +54,8 @@ prueba('versiones', () => {
 });
 prueba('yo', () => {
   const y = q => lee(M(), q).codigosYo;
-  ok(igual(y('ana'), { recibe: 'todos', cambia: false, pide: true, externo: false }) && igual(y('ext'), { recibe: 'todos', cambia: false, pide: true, externo: true }) && igual(y('segundo'), { recibe: 'todos', cambia: true, pide: true, externo: false })
-    && igual(y('nadie'), { recibe: 'ninguno', cambia: false, pide: false, externo: false }) && !('codigosYo' in lee(M(), '')), 'la pantalla sabe qué puede cada quien, sin recibir ningún código de más');
+  ok(igual(y('ana'), { recibe: 'todos', cambia: false, pide: true, externo: false, pedidos: 0 }) && igual(y('ext'), { recibe: 'suyos', cambia: false, pide: true, externo: true, pedidos: 0 }) && igual(y('segundo'), { recibe: 'todos', cambia: true, pide: true, externo: false, pedidos: 0 })
+    && igual(y('nadie'), { recibe: 'ninguno', cambia: false, pide: false, externo: false, pedidos: 0 }) && !('codigosYo' in lee(M(), '')), 'la pantalla sabe qué puede cada quien, sin recibir ningún código de más');
 });
 
 /* 2. Quién los cambia */
@@ -169,6 +169,114 @@ prueba('correo de la ruta', () => {
     const de = q => w.van.filter(x => x.a === q + T).map(x => x.html + x.t).join(' ');
     ok(n === 3 && [C.A, C.D].every(c => de('ana').includes(c)) && de('eva').includes(C.B) && de('ext').includes(C.C) && !de('ana').includes(C.B) && !de('ana').includes(C.E2), 'el correo de la ruta lleva a cada persona el código de sus trabajos' + (enc ? ' (con la etapa 2 encendida)' : ''));
   }
+});
+
+/* 7. Lo que pidió la revisión de seguridad: una comprobación por arreglo */
+const conEquipo = f => { const w = M(), l = EQUIPO(); f(l, w); w.cfg.find(x => x[0] === 'vendors')[1] = JSON.stringify(l); return w; };
+const ficha = (l, id) => l.find(v => v.id === id);
+const verPedidos = (w, q) => pide(w, q, { action: 'codigosPedidos' }), responde = (w, q, id, si) => pide(w, q, { action: 'responderCodigo', id, si });
+prueba('quién es del equipo', () => {
+  for (const [campo, como] of [['notifEmail', 'el correo de avisos'], ['prevEmails', 'un correo anterior']]) for (const q of ['otraapp', 'baja']) {
+    const w = conEquipo(l => { ficha(l, 'v3')[campo] = campo === 'prevEmails' ? [q + T] : q + T; }), c = lee(w, q), r = pedir(w, q, 'B');
+    ok(!lleva(c).length && c.codigosYo.recibe === 'ninguno' && !r.ok && !lleva(r).length, NOMBRE[q] + ' con un correo que es ' + como + ' de la ficha de otra persona: no recibe códigos ni los pide');
+  }
+  const w = M(); w.login['vieja' + T] = { user_id: 'U99', email: 'vieja' + T, apps: { epi: 'tecnico_limpieza' } };
+  ok(igual(lee(w, 'vieja').codigos, codigos()) && pedir(w, 'vieja', 'B').data.codigo === C.B, 'alguien del equipo que entra con el correo anterior de su ficha, con su permiso de Epi: los recibe como siempre');
+});
+prueba('quién es externo', () => {
+  for (const t of [undefined, '', 'Externo', 'proveedor']) {
+    const w = conEquipo(l => { if (t === undefined) delete ficha(l, 'v3').tipo; else ficha(l, 'v3').tipo = t; }), y = lee(w, 'ana').codigosYo, r = pedir(w, 'ana', 'B');
+    ok(y.externo === true && y.recibe === 'suyos' && r.ok && r.data.estado === 'espera' && !lleva(r).length, 'una ficha con tipo ' + JSON.stringify(t) + ' no es «interno»: recibe solo lo suyo y su pedido espera el sí');
+  }
+});
+prueba('guardar listas', () => {
+  for (const q of ['ana', 'jefa', 'robot']) for (const key of ['props', 'schedules']) {
+    const w = M(), antes = JSON.stringify([w.cfg, w.hojas.Programacion]), rs = [{}, { 0: {} }, 'hola', '{"a":1}', 7, null].map(v => guarda(w, q, key, v));
+    ok(rs.every(r => !r.ok && /lista/.test(r.error)) && JSON.stringify([w.cfg, w.hojas.Programacion]) === antes, NOMBRE[q] + ': «' + key + '» solo se guarda si es una lista');
+  }
+  for (const q of ['ana', 'ext', '']) {
+    const w = M(), c = lee(w, q);
+    let r = guarda(w, q, 'props', c.props.filter(x => x.id !== 'p3'));
+    ok(r.ok && val(w, 'props').length === 6 && val(w, 'props')[3].codigoAcceso === C.D, NOMBRE[q] + ': no quita una propiedad; la que falta se conserva con su código');
+    r = guarda(w, q, 'props', c.props.map(x => (x.id === 'p3' ? { id: 'p3', name: 'Casa A', cuartos: 5 } : x)).concat({ id: 'p9', name: 'Casa Z', codigoAcceso: 'PUESTA-9' }));
+    const v = val(w, 'props');
+    ok(r.ok && v.length === 6 && v[3].codigoAcceso === C.D && v[3].cuartos === 5 && v[3].name === 'Casa D' && !lleva(v, ['PUESTA-9']).length, NOMBRE[q] + ': tampoco agrega ni renombra propiedades, y lo demás que cambió sí queda');
+  }
+  const w = M(), r = guarda(w, 'segundo', 'props', props().slice(1).concat({ id: 'p9', name: 'Casa Z', codigoAcceso: 'NUEVA-9' }));
+  ok(r.ok && val(w, 'props').length === 6 && val(w, 'props')[5].codigoAcceso === 'NUEVA-9' && !val(w, 'props').some(x => x.id === 'p0'), 'un administrador sí agrega y quita propiedades');
+});
+prueba('lo que no es un dato no se copia', () => {
+  for (const q of ['ana', 'ext', '']) {
+    const w = M(), mala = '"__proto__":{"codigoAcceso":"COLADA-1"},"constructor":{"codigoAcceso":"COLADA-2"},"prototype":{"codigoAcceso":"COLADA-3"},';
+    const filas = lee(w, q).schedules.map(s => { const o = Object.assign({}, s); if (s.id === 's1') delete o.codigoAcceso; return o; }).concat((({ codigoAcceso, ...o }) => o)(fila('s20', HOY, 'ana', 'A')));
+    const texto = JSON.stringify(filas).replace('"id":"s1"', mala + '"id":"s1"').replace('"id":"s20"', mala + '"id":"s20"'), r = guarda(w, q, 'schedules', texto), h = hoja(w);
+    ok(texto.split('COLADA-1').length === 3 && r.ok && h.length === 10 && !lleva([h, w.cfg], ['COLADA-1', 'COLADA-2', 'COLADA-3']).length && igual(h.slice(0, 9).map(s => s.codigoAcceso), ruta().map(s => s.codigoAcceso)) && h[9].codigoAcceso === '',
+      NOMBRE[q] + ': una fila sin código y con llaves que no son datos no deja ningún código puesto');
+  }
+});
+prueba('tope de pedidos', () => {
+  let w = M(); const ids = ['A', 'B', 'D'].map(c => pedir(w, 'ext', c).data.id); let r = pedir(w, 'ext', 'E');
+  ok(ids.every(Boolean) && !r.ok && /pedidos/.test(r.error) && igual(verPedidos(w, 'jefa').data.pedidos.map(x => x.id), ids) && w.van.length === 9, 'tres pedidos por persona y día que necesitan el sí: el cuarto no entra, no manda correo y los tres siguen ahí');
+  w = M(); for (let i = 0; i < 6; i++) pedir(w, 'ana', 'B'); for (const c of ['C', 'D', 'A']) pedir(w, 'ana', c); r = pedir(w, 'ana', 'E');
+  ok(!r.ok && verPedidos(w, 'jefa').data.pedidos.length === 3, 'lo mismo para quien pasó del tope de pedidos seguidos');
+  w = M(); const id = pedir(w, 'ext', 'B').data.id; responde(w, 'jefa', id, false); const n = w.van.length, b = bit(w).length; r = pedir(w, 'ext', 'B');
+  ok(r.ok && r.data.estado === 'no' && !lleva(r).length && w.van.length === n && bit(w).length === b && verPedidos(w, 'jefa').data.pedidos.length === 1, 'después de un no, pedir otra vez esa propiedad ese día no abre otro pedido, ni correo, ni nota');
+  w = M(); const llena = Array.from({ length: 20 }, (_, i) => ({ id: 'x' + i, ficha: 'f' + i, correo: '', nombre: 'N' + i, propiedad: 'Casa A', k: 'casa a', fecha: HOY, motivo: MOTIVO, estado: 'espera', ts: i }));
+  w.props.EPI_COD_PEDIDOS = JSON.stringify(llena); r = pedir(w, 'ext', 'B');
+  ok(!r.ok && /Llama/.test(r.error) && igual(JSON.parse(w.props.EPI_COD_PEDIDOS), llena) && !w.van.length, 'con la lista del día llena, el pedido nuevo no entra y ninguno de los que esperaban se bota');
+  ok(pedir(w, 'ana', 'B').data.codigo === C.B, 'con la lista llena, quien es del equipo sigue recibiendo su código al momento');
+});
+prueba('proveedor externo: solo lo suyo', () => {
+  const w = M(); lee(w, 'jefa'); let c = lee(w, 'ext');
+  ok(c.codigosYo.recibe === 'suyos' && !lleva(c, [C.A, C.B, C.D, C.E, C.E2, C.M]).length && w.cx.codigoVigente_(c.codigos, 'Casa C', HOY, '') === C.C && c.schedules.length === ruta().length,
+    'con «cada quien sus códigos» apagado, el proveedor externo recibe solo los códigos de sus trabajos');
+  const id = pedir(w, 'ext', 'B').data.id;
+  ok(!lleva([lee(w, 'ext'), verPedidos(w, 'ext')], [C.B]).length && lee(w, 'ext').codigosYo.pedidos === 1, 'el de otra propiedad no le llega por ningún lado mientras espera el sí');
+  responde(w, 'segundo', id, true); c = lee(w, 'ext');
+  ok(verPedidos(w, 'ext').data.pedidos[0].codigo === C.B && !lleva(c, [C.B]).length && c.codigosYo.pedidos === 1, 'con el sí lo recibe en su pedido, y la pantalla sabe que tiene un pedido que mostrar');
+  const correo = w.van[w.van.length - 1];
+  ok(correo.a === 'ext' + T && /«Necesito un código»/.test(correo.t) && /tu pedido con el código/.test(correo.t) && !/aparece ahí/.test(correo.t), 'el correo del sí dice dónde está el código: en la tarjeta «Necesito un código»');
+  const src = fs.readFileSync(path.join(RAIZ, 'app.jsx'), 'utf8');
+  ok(/Tus pedidos de hoy/.test(src) && /EPI_COD\.pedidos>0/.test(src), 'y la tarjeta trae y muestra los pedidos de hoy al abrir, como dice el correo');
+});
+prueba('trabajos asignados sin un administrador', () => {
+  const pone = (w, q, id, a, mas) => guarda(w, q, 'schedules', (q && q !== 'robot' && !ADMIN.includes(q) ? lee(w, q).schedules : hoja(w)).map(s => (s.id === id ? Object.assign({}, s, { vendorEmail: a + T }, mas) : s)));
+  let w = M(), r = pone(w, 'ext', 's1', 'ext');
+  ok(r.ok && hoja(w).find(s => s.id === 's1').vendorEmail === 'ext' + T && !lleva(lee(w, 'ext'), [C.A]).length && w.cx.codigoVigente_(lee(w, 'ext').codigos, 'Casa C', HOY, '') === C.C,
+    'un trabajo que se pone alguien que no es administrador queda guardado, pero no le da el código; los suyos de antes siguen');
+  ok(pedir(w, 'ext', 'A').data.estado === 'espera', 'ese código se pide con el botón y espera el sí');
+  { const m = M(); guarda(m, 'ext', 'schedules', hoja(m).map(s => (s.id === 's1' ? Object.assign({}, s, { vendorEmail: 'ext' + T }) : s))); lee(m, 'ext'); lee(m, 'ext');
+    ok(pide(m, 'jefa', { action: 'codigosMedicion' }).data.externoSin === 1 && pide(m, 'jefa', { action: 'codigosMedicion' }).data.lecturas === 0 && bit(m).filter(f => /sin su código/.test(f[2])).length === 1, 'y queda contado y anotado para los administradores, una vez'); }
+  r = pone(w, 'segundo', 's2', 'ext');
+  ok(r.ok && lleva(lee(w, 'ext'), [C.B]).length === 1 && !lleva(lee(w, 'ext'), [C.A]).length, 'el trabajo que le asigna un administrador sí le da su código');
+  w = M(); w.cx.schedWrite_(hoja(w).map(s => (s.id === 's1' ? Object.assign({}, s, { vendorEmail: 'ext' + T }) : s)));
+  ok(lleva(lee(w, 'ext'), [C.A]).length === 1, 'el que le asigna el servidor también');
+  w = M(); guarda(w, 'ext', 'schedules', lee(w, 'ext').schedules.concat(fila('s30', HOY, 'ext', 'B')));
+  ok(hoja(w).length === 10 && !lleva(lee(w, 'ext'), [C.B]).length, 'un trabajo nuevo que se crea para sí tampoco');
+  w = M(); pone(w, 'ext', 's3', 'ext', { propiedad: 'Casa A' });
+  ok(!lleva(lee(w, 'ext'), [C.A]).length, 'cambiarle la propiedad a un trabajo suyo tampoco');
+  w = M({ props: { EPI_CODIGOS_POR_TRABAJO: '1' } }); pone(w, 'ana', 's2', 'ana');
+  ok(!lleva(lee(w, 'ana'), [C.B]).length && lleva(lee(w, 'ana'), [C.D]).length === 1 && pedir(w, 'ana', 'B').data.codigo === C.B, 'con «cada quien sus códigos» encendido vale igual para el equipo, que lo recibe al momento con el botón');
+  pone(w, 'ana', 's2', 'eva');
+  ok(igual(JSON.parse(w.props.EPI_COD_AUTOASIGNADAS), {}) && lleva(lee(w, 'eva'), [C.B]).length === 1, 'si el trabajo vuelve a quedar como estaba, la nota se va y nadie pierde su código');
+  w = M(); pone(w, 'ana', 's7', 'ext'); ok(!w.props.EPI_COD_AUTOASIGNADAS, 'un trabajo de días pasados no se anota: ya no da códigos');
+  /* La nota se hace con lo que quedó en la hoja: una hoja que guarda el correo distinto de como llegó no la burla. */
+  w = M(); const texto = w.cx.hojaTexto_; w.cx.hojaTexto_ = v => texto(typeof v === 'string' ? v.replace(/~/g, '') : v);
+  r = guarda(w, 'ext', 'schedules', lee(w, 'ext').schedules.map(s => (s.id === 's1' ? Object.assign({}, s, { vendorEmail: 'e~xt' + T }) : s)));
+  ok(r.ok && hoja(w).find(s => s.id === 's1').vendorEmail === 'ext' + T && !lleva(lee(w, 'ext'), [C.A]).length, 'aunque la hoja guarde el dato distinto de como llegó, el trabajo queda anotado');
+  w = M(); pone(w, 'ext', 's1', 'ext'); pone(w, 'segundo', 's1', 'eva'); pone(w, 'ext', 's1', 'ext'); pone(w, 'ext', 's1', 'eva');
+  ok(igual(JSON.parse(w.props.EPI_COD_AUTOASIGNADAS), {}) && !lleva(lee(w, 'ext'), [C.A]).length, 'lo que asignó un administrador sigue en firme si alguien lo cambia y lo devuelve');
+  w = M(); w.props.EPI_COD_AUTOASIGNADAS = '{mal'; ok(!lleva(lee(w, 'ext'), TODOS).length && pedir(w, 'ana', 'B').data.codigo === C.B, 'si la nota no se puede leer, ninguna asignación da códigos por sí sola, y el botón sigue');
+  w = M(); w.props.EPI_COD_AUTOASIGNADAS = JSON.stringify(Object.fromEntries(Array.from({ length: 180 }, (_, i) => ['k' + i, dia(1) + '|aaaaaaaa|bbbbbbbb']))); const antes = JSON.stringify(w.hojas.Programacion);
+  r = pone(w, 'ext', 's1', 'ext'); ok(!r.ok && /No se guardó/.test(r.error) && JSON.stringify(w.hojas.Programacion) === antes, 'con la nota llena, un cambio de ruta sin administrador no se guarda');
+  ok(pone(w, 'ext', 's1', 'ana', { hora: '12:00' }).ok && hoja(w).find(s => s.id === 's1').hora === '12:00' && pone(w, 'segundo', 's1', 'ext').ok, 'con la nota llena, lo que no cambia a quién le toca sí se guarda, y un administrador guarda como siempre');
+});
+prueba('la cuenta va con el candado', () => {
+  const w = M(), cache = w.cx.CacheService.getScriptCache(); let puesto = 0, dentro = 0, fuera = 0;
+  w.cx.LockService = Object.assign({}, w.cx.LockService, { getScriptLock: () => ({ waitLock() { puesto++; }, tryLock() { puesto++; return true; }, releaseLock() { puesto--; }, hasLock: () => puesto > 0 }) });
+  w.cx.CacheService = { getScriptCache: () => Object.assign({}, cache, { put: (k, v, t) => { if (/^codp_/.test(k)) { if (puesto > 0) dentro++; else fuera++; } cache.put(k, v, t); } }) };
+  const r = pedir(w, 'ana', 'B');
+  ok(r.ok && r.data.codigo === C.B && dentro === 1 && fuera === 0 && puesto === 0, 'la cuenta de pedidos seguidos se lleva con el candado puesto, y el candado se suelta');
 });
 
 /* 6. La pantalla */

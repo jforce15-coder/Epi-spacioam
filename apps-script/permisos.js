@@ -97,6 +97,9 @@ function epiClaveDeCuentas_(key) {
 /* saveConfig que llega de internet. La sesión ya se comprobó en route (sin ella, epiPideSesion_ respondió antes). */
 function saveConfigDe_(p, ses) {
   p = codAlGuardar_(p, ses);   // los códigos de acceso los cambia un administrador; los demás conservan el guardado (codigos.js)
+  try { return saveConfigSegunPapel_(p, ses); } finally { codTrasGuardar_(); }   // lo que cambió en la ruta quien no es administrador queda anotado (codigos.js)
+}
+function saveConfigSegunPapel_(p, ses) {
   var opts = { borrar: p.borrar };
   var cuentas = epiClaveDeCuentas_(p.key), parte = EPI_RX_PARTE_.test(p.key);
   if (/^(notifprefs|pagos_anulados)$/.test(p.key) && !esRobot_(p) && !epiEsPrincipal_(ses, epiVendors_())) throw new Error((p.key === "notifprefs" ? "Las notificaciones las" : "Los comprobantes anulados los") + " cambia el administrador principal. No se guardó nada.");

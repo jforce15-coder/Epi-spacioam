@@ -6,10 +6,18 @@
      respuesta les sale sin códigos: ni los de Configuración › Códigos, ni el de la propiedad, ni el de cada trabajo
      (tampoco en las versiones de la programación). Lo que salió sin código va marcado («__sin» en los códigos, «_sc» en
      una propiedad o un trabajo): si esa pantalla lo guarda de vuelta, el código guardado se conserva.
+   · Un proveedor externo (quien no tiene una ficha «interno») recibe solo los códigos de sus trabajos; otro, por el botón
+     y con el sí de un administrador.
+   · Un trabajo es de alguien, para los códigos, si se lo asignó un administrador o el servidor. Lo que asigna otra
+     pantalla (un intercambio, una ausencia) queda anotado en EPI_COD_AUTOASIGNADAS y no da códigos por sí solo: ese se
+     pide con el botón. La nota se hace después de guardar, con lo que quedó en la hoja (codTrasGuardar_). Deja de
+     contar cuando un administrador o el servidor cambian a quién le toca, cuando el trabajo vuelve a quedar como
+     estaba, o cuando pasa el día.
    · «Necesito un código» (pedirCodigo): para reemplazos y emergencias. Quien tiene ficha activa lo pide con un motivo y
      lo recibe al momento; queda en la Bitácora (quién, qué propiedad, motivo, hora) y sale aviso a los administradores
      por correo, como los demás avisos de Epi. El código nunca se escribe en la Bitácora ni en el correo. Un proveedor
-     externo, y quien pasa del tope, espera el sí de un administrador (responderCodigo).
+     externo, y quien pasa del tope, espera el sí de un administrador (responderCodigo). Los pedidos en espera tienen
+     tope por persona y por día; cuando se llena, el nuevo no entra y los que esperaban siguen ahí.
    · Cada quien, solo los códigos de sus trabajos: está escrito y APAGADO. Se enciende con la Propiedad del script
      EPI_CODIGOS_POR_TRABAJO = 1 y se apaga al instante borrándola. Mientras está apagado se mide (codigosMedicion)
      cuántas veces alguien habría quedado sin código; la medición se apaga con EPI_CODIGOS_MEDIR = 0.
@@ -19,7 +27,11 @@
 var COD_MOTIVO_MIN_ = 8;      // letras del motivo: «para qué lo necesitas»
 var COD_MOTIVO_MAX_ = 300;
 var COD_TOPE_ = 6;            // pedidos por persona cada 6 horas; del séptimo en adelante espera el sí de un administrador
-var COD_PEDIDOS_MAX_ = 20;    // pedidos en espera que se guardan (hoy y ayer)
+var COD_PEDIDOS_MAX_ = 20;    // pedidos del día que necesitan el sí: al llenarse, el nuevo no entra
+var COD_ESPERA_FICHA_ = 3;    // de esos, por persona y día
+var COD_AUTO_MAX_ = 180;      // trabajos que asignó una pantalla que no es de administrador y siguen anotados
+var COD_ANTES_ = null;        // en esta corrida: a quién le tocaba cada trabajo antes de que guardara esa pantalla
+var COD_PROP_MAX_ = 8500;     // letras que caben en una Propiedad del script, con margen
 
 function codProp_(k) { try { return String(PropertiesService.getScriptProperties().getProperty(k) || ""); } catch (e) { return ""; } }
 function codPorTrabajo_() { return codProp_("EPI_CODIGOS_POR_TRABAJO") === "1"; }
@@ -27,19 +39,82 @@ function codMide_() { return codProp_("EPI_CODIGOS_MEDIR") !== "0"; }
 function codHoy_() { return Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd"); }
 
 /* LA función: qué puede hacer con los códigos quien llama.
-   cambia: crear, cambiar y borrar · recibe: "todos", "suyos" (los de sus trabajos) o "ninguno" · fichas: sus fichas activas. */
+   cambia: crear, cambiar y borrar · recibe: "todos", "suyos" (los de sus trabajos) o "ninguno" · fichas: sus fichas activas.
+   Sus fichas son las de su correo. La de un correo anterior o de avisos vale solo si la sesión trae permiso de Epi y ese
+   correo no es hoy el de otra ficha, activa o de baja. Externo es quien no tiene ninguna ficha «interno», igual que en la pantalla. */
 function codQuien_(p, ses, lista) {
-  var L = epiLector_(p, ses, lista), fichas = L.propias.length ? L.propias : L.otras, admin = L.nivel >= 3;
+  var L = epiLector_(p, ses, lista), admin = L.nivel >= 3, conPermiso = !!(ses && epiRol_(ses)), m = L.correo || "";
+  var fichas = L.propias.length ? L.propias : conPermiso && m && !lista.some(function (v) { return v && epiCorreo_(v.email) === m; }) ? L.otras : [];
+  var externo = !admin && fichas.length > 0 && !fichas.some(function (v) { return v.tipo === "interno"; });
   return {
-    nivel: L.nivel, cambia: admin, fichas: fichas, correo: L.correo || "", conPermiso: !!(ses && epiRol_(ses)),
-    recibe: admin ? "todos" : !fichas.length ? "ninguno" : codPorTrabajo_() ? "suyos" : "todos",
-    externo: !admin && fichas.length > 0 && fichas.every(function (v) { return v.tipo === "externo"; })
+    nivel: L.nivel, cambia: admin, fichas: fichas, correo: m, conPermiso: conPermiso, externo: externo,
+    recibe: admin ? "todos" : !fichas.length ? "ninguno" : externo || codPorTrabajo_() ? "suyos" : "todos"
   };
 }
 /* Para la pantalla: va junto a «yo», como «codigosYo». Solo dice qué puede; no lleva ningún código. */
 function codYo_(p, ses, lista) {
-  var q = codQuien_(p, ses, lista);
-  return { recibe: q.recibe, cambia: q.cambia, pide: q.fichas.length > 0, externo: q.externo };
+  var q = codQuien_(p, ses, lista), ids = {}, hoy = codHoy_(); q.fichas.forEach(function (v) { ids[String(v.id)] = 1; });
+  var n = q.fichas.length ? codPedidosLee_().filter(function (x) { return x && x.fecha === hoy && ids[String(x.ficha)] === 1; }).length : 0;
+  return { recibe: q.recibe, cambia: q.cambia, pide: q.fichas.length > 0, externo: q.externo, pedidos: n };   // pedidos: cuántos suyos hay hoy, para que la pantalla los muestre
+}
+
+/* Una copia sin las llaves que no son datos. Lo que llega de internet nunca se copia con Object.assign. */
+function codCopia_(x) {
+  var o = {}; Object.keys(x).forEach(function (k) { if (!/^(__proto__|constructor|prototype|_sc)$/.test(k)) o[k] = x[k]; }); return o;
+}
+function codHuella_(t) { return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(t), Utilities.Charset.UTF_8)).slice(0, 8); }
+function codFilaId_(s) { return String(s.id || (String(s.fecha || "").slice(0, 10) + "|" + (s.propiedad || "") + "|" + (s.tipo || ""))); }
+/* A quién le toca, qué propiedad y qué día: lo que decide qué código ve. */
+function codAsig_(s) { return [String(s.vendorId == null ? "" : s.vendorId).trim(), String(s.vendorEmail == null ? "" : s.vendorEmail).replace(/\s+/g, "").toLowerCase(), String(s.fecha || "").slice(0, 10), normProp_(s.propiedad)].join("|"); }
+/* { huella del trabajo: huella de su asignación }, de las filas como están en la hoja. */
+function codAsigDe_(filas) { var m = Object.create(null); filas.forEach(function (s) { var h = codHuella_(codFilaId_(s)); if (!(h in m)) m[h] = codHuella_(codAsig_(s)); }); return m; }
+/* Los trabajos a los que una pantalla que no es de administrador les cambió a quién le toca:
+   { huella del trabajo: "fecha|asignaciones en firme|asignaciones sin firma" }. Con «__lleno» ninguna asignación cuenta (no cupo o no se pudo leer). */
+function codAutoLee_() {
+  var m; try { m = JSON.parse(codProp_("EPI_COD_AUTOASIGNADAS") || "{}"); } catch (e) { m = null; }
+  return m && typeof m === "object" && !Array.isArray(m) ? m : { __lleno: "1" };
+}
+function codAutoVivas_(m) {
+  var ayer = SCHED.shift(codHoy_(), -1), o = {};
+  Object.keys(m).forEach(function (k) { if (k === "__lleno" || (typeof m[k] === "string" && m[k].slice(0, 10) >= ayer)) o[k] = m[k]; });
+  return o;
+}
+function codAutoCabe_(o) { return Object.keys(o).length <= COD_AUTO_MAX_ && JSON.stringify(o).length <= COD_PROP_MAX_; }
+/* ¿La asignación de este trabajo está en firme? No, si es una de las que anotó una pantalla que no es de administrador. */
+function codEnFirme_(s, auto) {
+  if (auto.__lleno) return false;
+  var nota = auto[codHuella_(codFilaId_(s))]; if (typeof nota !== "string") return true;
+  var no = nota.split("|")[2] || "";
+  return no !== "*" && no.split(",").indexOf(codHuella_(codAsig_(s))) < 0;
+}
+/* Después de guardar la programación desde una pantalla que no es de administrador: se compara lo que quedó en la hoja
+   con lo que había (COD_ANTES_) y se anota cada trabajo al que le cambió a quién le toca, qué propiedad o qué día.
+   Se lee de la hoja, no de lo que mandó la pantalla: así la nota y la lectura cuentan lo mismo. Nunca rompe el guardado. */
+function codTrasGuardar_() {
+  var antes = COD_ANTES_; COD_ANTES_ = null; if (!antes) return;
+  try {
+    var auto = codAutoVivas_(codAutoLee_()), ayer = SCHED.shift(codHoy_(), -1), toca = false;
+    schedRead_().forEach(function (s) {
+      var f = String(s.fecha || "").slice(0, 10), h = codHuella_(codFilaId_(s)), a = codHuella_(codAsig_(s)), viva = h in antes ? antes[h] : "";
+      if (f < ayer || viva === a) return;
+      var t = typeof auto[h] === "string" ? auto[h].split("|") : null, ok = t && t[1] ? t[1].split(",") : [], no = t && t[2] ? t[2].split(",") : [];
+      /* Lo que había antes y no estaba anotado lo puso un administrador o el servidor: eso sí está en firme. */
+      if (viva && no.indexOf(viva) < 0 && ok.indexOf(viva) < 0) ok.push(viva);
+      toca = true;
+      if (ok.indexOf(a) >= 0 && no[0] !== "*") { delete auto[h]; return; }   // volvió a quedar como estaba en firme
+      if (no[0] !== "*" && no.indexOf(a) < 0) no.push(a);
+      auto[h] = f + "|" + ok.slice(-4).join(",") + "|" + (no.length > 6 || no[0] === "*" ? "*" : no.join(","));
+    });
+    if (!toca) return;
+    if (!codAutoCabe_(auto)) {   // no debería pasar (codRuta_ lo frena antes): si pasa, ninguna asignación cuenta hasta que un administrador lo revise
+      auto = codAutoVivas_(codAutoLee_()); auto.__lleno = "1";
+      bitLog_("error", "Hay demasiados cambios de ruta hechos sin un administrador y ya no caben en la nota. Hasta que se revise, los códigos de los proveedores externos se piden con «Necesito un código». Después de revisar la programación, borra la Propiedad EPI_COD_AUTOASIGNADAS.", "Sistema · códigos");
+    }
+    PropertiesService.getScriptProperties().setProperty("EPI_COD_AUTOASIGNADAS", JSON.stringify(auto));
+  } catch (e) {
+    try { PropertiesService.getScriptProperties().setProperty("EPI_COD_AUTOASIGNADAS", JSON.stringify({ __lleno: "1" })); } catch (e2) {}
+    try { bitLog_("error", "No se pudo anotar un cambio de ruta hecho sin un administrador: " + e + ". Hasta que se revise, los códigos de los proveedores externos se piden con «Necesito un código». Después de revisar la programación, borra la Propiedad EPI_COD_AUTOASIGNADAS.", "Sistema · códigos"); } catch (e3) {}
+  }
 }
 
 /* ¿Este trabajo es de esta persona? La misma regla que la pantalla (schedMatchesVendor): por ficha y, si no, por cualquiera de sus correos. */
@@ -72,8 +147,8 @@ function codSinVersiones_(sv) {
 /* Los códigos de los trabajos de una persona, de ayer en adelante: lo que la pantalla le muestra hoy, y nada más.
    Con ellos, codigoVigente da lo mismo que con todos (lo comprueba .github/codigos-permisos.js). */
 function codSuyos_(r, fichas, hoy) {
-  var todos = r.codigos && typeof r.codigos === "object" ? r.codigos : {}, desde = SCHED.shift(hoy, -1), out = { __sin: 1 }, cfg = {}, mias = {}, props = {};
-  var esMia = function (s) { return !!s && String(s.fecha || "").slice(0, 10) >= desde && codEsDe_(s, fichas); };
+  var todos = r.codigos && typeof r.codigos === "object" ? r.codigos : {}, desde = SCHED.shift(hoy, -1), out = { __sin: 1 }, cfg = {}, mias = {}, props = {}, auto = codAutoLee_();
+  var esMia = function (s) { return !!s && String(s.fecha || "").slice(0, 10) >= desde && codEsDe_(s, fichas) && codEnFirme_(s, auto); };
   (Array.isArray(r.schedules) ? r.schedules : []).forEach(function (s) {
     if (!esMia(s)) return;
     var k = normProp_(s.propiedad), f = String(s.fecha).slice(0, 10); props[k] = 1; mias[String(s.id)] = 1;
@@ -118,34 +193,62 @@ function codAlGuardar_(p, ses) {
     if (v && typeof v === "object" && "__sin" in v) throw new Error("Esta pantalla abrió sin los códigos. Recarga la página y vuelve a intentarlo. No se guardó nada.");
     return p;
   }
-  var llega = epiArr_(p.value); if (!llega) return p;
+  var llega = epiArr_(p.value); if (!llega) throw new Error("Guardado bloqueado: «" + key + "» debe ser una lista. No se tocó la hoja.");
   /* Quien no los cambia conserva siempre el código guardado. Un administrador, solo en lo que su pantalla recibió sin código («_sc»). */
   if (q.cambia && !llega.some(function (x) { return x && x._sc; })) return p;
-  var vivo = key === "props" ? codVivoProps_() : codVivoRuta_();
-  return Object.assign({}, p, { value: llega.map(function (x) {
-    if (!x || typeof x !== "object" || (q.cambia && !x._sc)) return x;
-    var c = vivo(x), o = Object.assign({}, x); delete o._sc;
-    if (c || "codigoAcceso" in x) o.codigoAcceso = c;
+  return Object.assign({}, p, { value: key === "props" ? codProps_(llega, q.cambia) : codRuta_(llega, q.cambia) });
+}
+/* Las propiedades guardadas, por su número y por su nombre. Si la lista guardada no se puede leer, no se guarda encima (estricto). */
+function codPropsVivas_(estricto) {
+  var l = getConfig({ slim: true }).props, porId = Object.create(null), porNombre = Object.create(null);
+  if (estricto && l != null && l !== "" && !Array.isArray(l)) throw new Error("La lista de propiedades guardada no se pudo leer. No se guardó nada: avísale al administrador principal.");
+  l = Array.isArray(l) ? l : [];
+  l.forEach(function (x, i) { if (!x || typeof x !== "object") return; if (x.id != null && !(String(x.id) in porId)) porId[String(x.id)] = i; var n = normProp_(x.name); if (!(n in porNombre)) porNombre[n] = i; });
+  return { lista: l, cual: function (x) { var i = x.id != null && String(x.id) in porId ? porId[String(x.id)] : porNombre[normProp_(x.name)]; return i == null ? -1 : i; } };
+}
+function codProps_(llega, cambia) {
+  var V = codPropsVivas_(true), de = function (i) { return i < 0 ? "" : String(V.lista[i].codigoAcceso || ""); };
+  if (cambia) return llega.map(function (x) { if (!x || typeof x !== "object" || !x._sc) return x; var o = codCopia_(x); o.codigoAcceso = de(V.cual(x)); return o; });
+  /* Quien no cambia códigos no agrega, no quita ni renombra propiedades: queda la lista guardada, con lo que cambió en cada una. */
+  var pone = {}; llega.forEach(function (x) { if (!x || typeof x !== "object") return; var i = V.cual(x); if (i >= 0 && !(i in pone)) pone[i] = x; });
+  return V.lista.map(function (v, i) {
+    if (!v || typeof v !== "object" || !pone[i]) return v;
+    var o = codCopia_(pone[i]); o.codigoAcceso = de(i);
+    ["id", "name"].forEach(function (k) { if (k in v) o[k] = v[k]; else delete o[k]; });
     return o;
-  }) });
+  });
 }
-/* El código guardado de cada propiedad y de cada trabajo, para ponerlo de vuelta. */
-function codVivoProps_() {
-  var porId = {}, porNombre = {}, l = getConfig({ slim: true }).props;
-  (Array.isArray(l) ? l : []).forEach(function (x) { if (!x) return; var c = String(x.codigoAcceso || ""); if (x.id != null) porId[String(x.id)] = c; porNombre[normProp_(x.name)] = c; });
-  return function (x) { return (x.id != null && String(x.id) in porId ? porId[String(x.id)] : porNombre[normProp_(x.name)]) || ""; };
-}
-function codVivoRuta_() {
-  var porId = {}, deProp = codVivoProps_(), id = function (s) { return String(s.id || (String(s.fecha || "").slice(0, 10) + "|" + (s.propiedad || "") + "|" + (s.tipo || ""))); };
-  schedRead_().forEach(function (s) { porId[id(s)] = String(s.codigoAcceso || ""); });
-  return function (s) { return id(s) in porId ? porId[id(s)] : deProp({ name: s.propiedad }); };   // un trabajo nuevo lleva el de su propiedad
+function codRuta_(llega, cambia) {
+  var vivas = Object.create(null), V = codPropsVivas_(), guardadas = schedRead_();
+  guardadas.forEach(function (s) { var id = codFilaId_(s); if (!(id in vivas)) vivas[id] = s; });
+  var out = llega.map(function (x) {
+    if (!x || typeof x !== "object" || (cambia && !x._sc)) return x;
+    var id = codFilaId_(x), o = codCopia_(x), i = V.cual({ name: x.propiedad });
+    o.codigoAcceso = id in vivas ? String(vivas[id].codigoAcceso || "") : i < 0 ? "" : String(V.lista[i].codigoAcceso || "");   // un trabajo nuevo lleva el de su propiedad
+    return o;
+  });
+  if (cambia) return out;
+  /* Quien no es administrador: lo que cambie de a quién le toca se anota después de guardar (codTrasGuardar_). Si la nota
+     ya está llena, no se guarda: así nunca queda un cambio sin anotar. */
+  var antes = codAsigDe_(guardadas), auto = codAutoVivas_(codAutoLee_()), ayer = SCHED.shift(codHoy_(), -1), cambian = 0, nuevas = 0;
+  out.forEach(function (o) {
+    if (!o || typeof o !== "object" || String(o.fecha || "").slice(0, 10) < ayer) return;
+    var h = codHuella_(codFilaId_(o)); if (antes[h] === codHuella_(codAsig_(o))) return;
+    cambian++; if (!(h in auto)) nuevas++;
+  });
+  if (cambian && (Object.keys(auto).length + nuevas > COD_AUTO_MAX_ || JSON.stringify(auto).length + cambian * 60 > COD_PROP_MAX_)) {
+    try { var c = CacheService.getScriptCache(); if (!c.get("cod_auto_lleno")) { c.put("cod_auto_lleno", "1", 3600); bitLog_("error", "Hay demasiados cambios de ruta hechos sin un administrador: los nuevos no se guardan. Revisa la programación; la nota está en la Propiedad EPI_COD_AUTOASIGNADAS.", "Sistema · códigos"); } } catch (e) {}
+    throw new Error("Hay demasiados cambios de ruta sin revisar. Pídele a un administrador que revise la programación. No se guardó nada.");
+  }
+  COD_ANTES_ = antes;
+  return out;
 }
 
 /* ═══ «NECESITO UN CÓDIGO» ═══ */
 function codPedidosLee_() { try { var l = JSON.parse(codProp_("EPI_COD_PEDIDOS") || "[]"); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
+/* Se guardan los de hoy: un pedido vale solo el día en que se hizo. Ninguno de hoy se bota para hacerle lugar a otro. */
 function codPedidosGuarda_(l) {
-  var ayer = SCHED.shift(codHoy_(), -1);
-  l = l.filter(function (x) { return x && String(x.fecha) >= ayer; }).slice(-COD_PEDIDOS_MAX_);
+  var hoy = codHoy_(); l = l.filter(function (x) { return x && x.fecha === hoy; });
   PropertiesService.getScriptProperties().setProperty("EPI_COD_PEDIDOS", JSON.stringify(l)); return l;
 }
 function codNombre_(v) { return String((v && (v.name || [v.primerNombre, v.primerApellido].filter(Boolean).join(" "))) || "Alguien del equipo").replace(/\s+/g, " ").trim().slice(0, 60); }
@@ -155,7 +258,7 @@ function codAvisar_(a, asunto, texto) {
   try { if (a.length) notify({ to: a, subject: asunto, body: texto }); }
   catch (e) { try { bitLog_("error", "No salió el aviso de un pedido de código: " + e, "Sistema · códigos"); } catch (e2) {} }
 }
-/* Cuántos pedidos lleva esta persona en las últimas horas (la caché dura 6). */
+/* Cuántos pedidos lleva esta persona en las últimas horas (la caché dura 6). Se cuenta con el candado puesto (codPedir_). */
 function codCuenta_(ficha) {
   var c = CacheService.getScriptCache(), k = "codp_" + String(ficha).replace(/[^A-Za-z0-9_\-]/g, "_").slice(0, 80), n = Number(c.get(k) || 0) + 1;
   c.put(k, String(n), 21600); return n;
@@ -187,21 +290,38 @@ function codPedir_(p, ses) {
       { ficha: String(ficha.id), propiedad: nombre, fecha: hoy, motivo: motivo, deSusTrabajos: suyo });
   };
   var texto = function (como) { return quien + " pidió el código de acceso de " + nombre + ".\n\nMotivo: " + motivo + "\n" + (suyo ? "Es uno de sus trabajos de hoy." : "No es uno de sus trabajos de hoy.") + "\n\n" + como; };
+  /* Con el candado puesto: la cuenta del tope y la lista de pedidos, para que dos pedidos a la vez no se salten nada. */
+  var caso = "", pedido = null, si = null, lock = LockService.getScriptLock();
+  try { lock.waitLock(20000); } catch (e) { throw new Error("Epi está ocupado en este momento. Vuelve a pedirlo en un minuto."); }
+  try {
+    var deHoy = codPedidosLee_().filter(function (x) { return x && x.fecha === hoy; }), mios = deHoy.filter(function (x) { return String(x.ficha) === String(ficha.id); }), deEsta = mios.filter(function (x) { return x.k === k; });
+    si = deEsta.filter(function (x) { return x.estado === "si"; })[0] || null;
+    pedido = deEsta.filter(function (x) { return x.estado === "espera"; })[0] || null;
+    if (q.cambia || si) caso = "entrega";
+    else if (pedido) caso = "ya_espera";
+    else if (deEsta.some(function (x) { return x.estado === "no"; })) caso = "no";   // el no vale por hoy para esa propiedad
+    else if (!q.externo && codCuenta_(ficha.id) <= COD_TOPE_) caso = "entrega";
+    else if (mios.length >= COD_ESPERA_FICHA_) caso = "tope";
+    else if (deHoy.length >= COD_PEDIDOS_MAX_) caso = "lleno";
+    else {
+      pedido = { id: "c" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), ficha: String(ficha.id), correo: String(ficha.email || q.correo).slice(0, 120), nombre: quien, propiedad: nombre.slice(0, 80), k: k, fecha: hoy, motivo: motivo.slice(0, 140), estado: "espera", ts: Date.now(), externo: q.externo };
+      if (JSON.stringify(deHoy.concat([pedido])).length > COD_PROP_MAX_) { pedido = null; caso = "lleno"; }
+      else { codPedidosGuarda_(deHoy.concat([pedido])); caso = "espera"; }
+    }
+  } finally { lock.releaseLock(); }
+  if (caso === "ya_espera") return { estado: "espera", id: pedido.id, propiedad: nombre };
+  if (caso === "no") return { estado: "no", propiedad: nombre };
+  if (caso === "tope") throw new Error("Hoy ya hiciste " + COD_ESPERA_FICHA_ + " pedidos que necesitan el sí de un administrador. Si es urgente, llámale.");
+  if (caso === "lleno") {
+    try { var cl = CacheService.getScriptCache(); if (!cl.get("cod_lleno")) { cl.put("cod_lleno", "1", 3600); bitLog_("error", "La lista de pedidos de código de hoy está llena: los nuevos no entran hasta mañana. Quien necesite un código tiene que llamar a un administrador.", "Sistema · códigos"); } } catch (e) {}
+    throw new Error("Hoy ya hay muchos pedidos de código. Llama a un administrador.");
+  }
   codContar_(suyo ? "botonDentro" : "botonFuera");
-
-  /* Ya tiene el sí de un administrador para esta propiedad, hoy. */
-  var pedidos = codPedidosLee_(), mio = function (x) { return x && String(x.ficha) === String(ficha.id) && x.k === k && x.fecha === hoy; };
-  var si = pedidos.filter(function (x) { return mio(x) && x.estado === "si"; })[0], enEspera = pedidos.filter(function (x) { return mio(x) && x.estado === "espera"; })[0];
-  if (enEspera) return { estado: "espera", id: enEspera.id, propiedad: nombre };
-  var espera = !q.cambia && !si && (q.externo || codCuenta_(ficha.id) > COD_TOPE_);
-  if (espera) {
-    var nuevo = { id: "c" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), ficha: String(ficha.id), correo: String(ficha.email || q.correo), nombre: quien, propiedad: nombre, k: k, fecha: hoy, motivo: motivo.slice(0, 140), estado: "espera", ts: Date.now(), externo: q.externo };
-    var lock = LockService.getScriptLock(); lock.waitLock(20000);
-    try { codPedidosGuarda_(codPedidosLee_().concat([nuevo])); } finally { lock.releaseLock(); }
+  if (caso === "espera") {
     anota(q.externo ? "Es un proveedor externo: espera el sí de un administrador." : "Pasó de " + COD_TOPE_ + " pedidos seguidos: espera el sí de un administrador.");
     codContar_("esperaAdmin");
     codAvisar_(admins, "Piden un código de acceso: " + nombre, texto("Espera tu sí o tu no. Entra a Epi, a Configuración › Códigos › Pedidos de código."));
-    return { estado: "espera", id: nuevo.id, propiedad: nombre };
+    return { estado: "espera", id: pedido.id, propiedad: nombre };
   }
   var d = codDeHoy_(cfg, nombre, hoy);
   if (d.noUsa) { anota("Esa propiedad no usa código."); return { estado: "no_usa", propiedad: nombre }; }
@@ -244,7 +364,7 @@ function codResponder_(p, ses) {
   } finally { lock.releaseLock(); }
   bitLog_("codigo", por + " dijo que " + (x.estado === "si" ? "sí" : "no") + " al pedido de código de «" + x.propiedad + "» de " + x.nombre + ".", q.correo || "robot", { pedido: x.id, ficha: x.ficha, propiedad: x.propiedad });
   codAvisar_([x.correo].filter(Boolean), x.estado === "si" ? "Ya puedes ver el código que pediste" : "Tu pedido de código no fue aprobado",
-    x.estado === "si" ? "Un administrador dijo que sí a tu pedido del código de " + x.propiedad + ".\n\nÁbrelo en Epi, en tu programación: el código aparece ahí. Vale solo por hoy."
+    x.estado === "si" ? "Un administrador dijo que sí a tu pedido del código de " + x.propiedad + ".\n\nAbre Epi y entra a tu programación. Al final, en «Necesito un código», está tu pedido con el código. Vale solo por hoy."
       : "Un administrador dijo que no a tu pedido del código de " + x.propiedad + ".\n\nSi lo necesitas, llámale para contarle.");
   return { ya: false, estado: x.estado };
 }
@@ -276,7 +396,7 @@ function codMedirLectura_(q, r, ses, lista) {
     bitLog_("codigo", "Una cuenta con permiso de Epi no recibió códigos: no tiene una ficha activa en el equipo. Si es de alguien del equipo, revisa su correo en Configuración › Equipo.", q.correo || "app");
     return;
   }
-  if (!codMide_() || codPorTrabajo_()) return;
+  if (!codMide_() || (codPorTrabajo_() && !q.externo)) return;
   c.put(k, "1", 21600);
   var m = q.correo, manana = SCHED.shift(hoy, 1), todos = r.codigos && typeof r.codigos === "object" ? r.codigos : {};
   /* La ficha con la que la pantalla reconoce a esta persona: por su correo o por uno anterior. */
@@ -288,6 +408,10 @@ function codMedirLectura_(q, r, ses, lista) {
     var ve = codigoVigente_(todos, s.propiedad, f, s.codigoAcceso);
     if (ve && codigoVigente_(suyos.codigos, s.propiedad, f, (filas[String(s.id)] || {}).codigoAcceso) !== ve) faltan++;
   });
+  if (q.externo) {   // a un proveedor externo ya le llegan solo los de sus trabajos: esto no es «habría», es lo que pasó
+    if (faltan) { codContar_("externoSin", faltan); bitLog_("codigo", "Un proveedor externo tiene " + faltan + (faltan === 1 ? " trabajo" : " trabajos") + " de hoy o mañana sin su código: no se lo asignó un administrador, o su correo no es el de su ficha. Puede pedirlo con «Necesito un código».", q.correo || "app"); }
+    return;
+  }
   codContar_("lecturas");
   if (faltan) { codContar_("sinCodigo", faltan); bitLog_("codigo", "Medición: con «cada quien sus códigos» encendido, una persona habría quedado hoy sin " + faltan + (faltan === 1 ? " código." : " códigos."), q.correo || "app"); }
 }
@@ -297,5 +421,5 @@ function codMedicion_(p, ses) {
   var m = {}; try { m = JSON.parse(codProp_("EPI_COD_MEDICION") || "{}") || {}; } catch (e) { m = {}; }
   var n = function (k) { return Number(m[k]) || 0; };
   return { porTrabajo: codPorTrabajo_(), mide: codMide_(), desde: m.desde || "", lecturas: n("lecturas"), sinCodigo: n("sinCodigo"), sinFicha: n("sinFicha"),
-    botonDentro: n("botonDentro"), botonFuera: n("botonFuera"), esperaAdmin: n("esperaAdmin"), dias: m.dias || {} };
+    botonDentro: n("botonDentro"), botonFuera: n("botonFuera"), esperaAdmin: n("esperaAdmin"), externoSin: n("externoSin"), dias: m.dias || {} };
 }

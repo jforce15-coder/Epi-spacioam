@@ -13283,7 +13283,8 @@ function CodigosPopupDash({schedules, codigos, onGo, onClose}){
 /* ═══ NECESITO UN CÓDIGO — para un reemplazo o una emergencia ═══
    El código lo entrega el servidor (pedirCodigo, codigos.js): pide un motivo, lo anota en la Bitácora y avisa a los
    administradores. Quien es del equipo lo recibe al momento. Un proveedor externo espera el sí de un administrador:
-   mientras espera, esta tarjeta pregunta cada 20 segundos. */
+   mientras espera, esta tarjeta pregunta cada 20 segundos. Los pedidos de hoy de la persona quedan a la vista en la
+   tarjeta («Tus pedidos de hoy»): ahí aparece el código cuando un administrador dice que sí, aunque haya cerrado la app. */
 function codigosSinRecibir(codigos){ return !!(codigos&&codigos.__sin)&&!(EPI_COD&&EPI_COD.recibe!=="ninguno"); }
 function codigoErrorTexto(e, que){
   var m=/^Error: ([\s\S]+)/.exec(String((e&&e.message)||""));
@@ -13302,26 +13303,37 @@ function NecesitoCodigo({props}){
   var externo=!!(EPI_COD&&EPI_COD.externo);
   var puede=IS_CLAUDE_SANDBOX||!!(EPI_COD&&EPI_COD.pide);
 
+  const [mios,setMios]=useState([]);
+  function traeMios(){
+    return apiCall("codigosPedidos",{},{tries:1,timeout:20000}).then(function(r){ var l=(r&&!r.admin&&r.pedidos)||[]; setMios(l); return l; });
+  }
   async function pedir(){
     if(!listo||busy) return;
     setBusy(true); setErr("");
-    try{ setRes((await apiCall("pedirCodigo",{propiedad:prop,motivo:motivo.trim()},{tries:2,timeout:30000}))||null); }
+    try{
+      var r=(await apiCall("pedirCodigo",{propiedad:prop,motivo:motivo.trim()},{tries:2,timeout:30000}))||null;
+      setRes(r);
+      if(r&&(r.estado==="espera"||r.estado==="no")) traeMios().catch(function(){});
+    }
     catch(e){ setErr(codigoErrorTexto(e,"pedir el código")); }
     setBusy(false);
   }
+  /* Al abrir: si hoy ya pidió alguno, se traen (el servidor lo dice en codigosYo.pedidos). */
+  useEffect(function(){ if(EPI_COD&&EPI_COD.pedidos>0&&!EPI_COD.cambia) traeMios().catch(function(){}); },[]);
   var esperaId=res&&res.estado==="espera"?res.id:"";
+  var hayEspera=!!esperaId||mios.some(function(x){ return x.estado==="espera"; });
   useEffect(function(){
-    if(!esperaId) return;
+    if(!hayEspera) return;
     var vivo=true;
     var t=setInterval(function(){
       if(typeof document!=="undefined"&&document.hidden) return;
-      apiCall("codigosPedidos",{},{tries:1,timeout:20000}).then(function(r){
-        var x=((r&&r.pedidos)||[]).filter(function(p){ return p.id===esperaId; })[0];
+      traeMios().then(function(l){
+        var x=l.filter(function(p){ return p.id===esperaId; })[0];
         if(vivo&&x&&x.estado!=="espera") setRes(Object.assign({},x,{estado:x.estado==="si"?"entregado":x.estado}));
       }).catch(function(){});
     },20000);
     return function(){ vivo=false; clearInterval(t); };
-  },[esperaId]);
+  },[hayEspera,esperaId]);
   function cerrar(){ setAbierto(false); setRes(null); setErr(""); setMotivo(""); setProp(""); }
 
   var CARD={background:"#fff",borderRadius:14,border:"1px solid "+C.gray,padding:"15px 16px"};
@@ -13334,6 +13346,20 @@ function NecesitoCodigo({props}){
     <div style={CARD}>
       <button onClick={function(){setAbierto(true);}} style={BTN}>Necesito un código</button>
       <div style={{fontSize:11,color:C.taupe,marginTop:8,lineHeight:1.6,textAlign:"center",textWrap:"pretty"}}>Para un reemplazo o una emergencia, cuando el código no está en tu programación.</div>
+      {mios.length>0&&<div style={{marginTop:13,borderTop:"1px solid "+C.gray,paddingTop:12}} role="status" aria-live="polite">
+        <div style={LBL}>Tus pedidos de hoy</div>
+        {mios.map(function(x){ return (
+          <div key={x.id} style={{padding:"6px 0"}}>
+            <div style={{fontSize:12.5,fontWeight:600,color:C.black,overflowWrap:"anywhere"}}>{x.propiedad}</div>
+            {x.estado==="si"&&x.codigo&&<div style={{fontSize:20,fontWeight:700,color:C.black,letterSpacing:".08em",background:C.surfaceWarm,padding:"10px 12px",borderRadius:10,fontVariantNumeric:"tabular-nums",overflowWrap:"anywhere",lineHeight:1.25,textAlign:"center",margin:"6px 0"}}>{x.codigo}</div>}
+            <div style={NOTA}>{x.estado==="si" ? "Un administrador dijo que sí."+(x.vence?" Vale hasta el "+fmtDate(x.vence)+".":"")
+              : x.estado==="espera" ? "Espera el sí de un administrador. El código aparece aquí."
+              : x.estado==="no" ? "Un administrador dijo que no. Si de verdad lo necesitas, llámale."
+              : x.estado==="no_usa" ? "Dijeron que sí, pero esta propiedad no usa código de acceso."
+              : "Dijeron que sí, pero todavía no hay un código cargado para hoy. Avísale a un administrador."}</div>
+          </div>
+        ); })}
+      </div>}
     </div>
   );
   if(res) return (
@@ -13345,7 +13371,7 @@ function NecesitoCodigo({props}){
       </>}
       {res.estado==="espera"&&<>
         <div style={{fontSize:13,fontWeight:600,color:C.black,lineHeight:1.5}}>Tu pedido espera el sí de un administrador.</div>
-        <div style={Object.assign({},NOTA,{marginTop:6})}>Ya les avisamos. Deja esta pantalla abierta: el código aparece aquí en cuanto digan que sí. También te llega un correo.</div>
+        <div style={Object.assign({},NOTA,{marginTop:6})}>Ya les avisamos. El código aparece aquí, en «Tus pedidos de hoy», en cuanto digan que sí. También te llega un correo.</div>
       </>}
       {res.estado==="sin_codigo"&&<div style={NOTA}><span style={{fontWeight:700,color:C.attentionText}}>Todavía no hay un código cargado para hoy.</span> Ya les avisamos a los administradores para que lo carguen. Vuelve a pedirlo en unos minutos.</div>}
       {res.estado==="no_usa"&&<div style={NOTA}>Esta propiedad no usa código de acceso.</div>}
