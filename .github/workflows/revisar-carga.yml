@@ -16,6 +16,7 @@ on:
       - ".github/codigo-vigente.js"
       - ".github/textos-documentos.js"
       - ".github/docs-adelanto.js"
+      - ".github/ruta-canceladas.js"
       - ".github/correo-cuenta.js"
       - ".github/permisos-equipo.js"
       - ".github/lecturas-equipo.js"
@@ -54,6 +55,9 @@ jobs:
 
       - name: Fotos adelantadas y ruta de la última vez
         run: node .github/instante.js .
+
+      - name: La ruta por correo no lleva trabajos cancelados ni los revive (con dobles)
+        run: node .github/ruta-canceladas.js .
 
       - name: El correo cambia solo cuando el login lo acepta
         run: node .github/correo-cuenta.js .

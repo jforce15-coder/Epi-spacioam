@@ -14,6 +14,7 @@ on:
       - ".github/red-salidas.js"
       - ".github/codigo-vigente.js"
       - ".github/aviso-resena.js"
+      - ".github/ruta-canceladas.js"
       - ".github/textos-documentos.js"
       - ".github/permisos-equipo.js"
       - ".github/lecturas-equipo.js"
@@ -97,6 +98,9 @@ jobs:
 
       - name: Una reseña nueva se lee de Hospitable (con dobles)
         run: node .github/aviso-resena.js .
+
+      - name: La ruta por correo no lleva trabajos cancelados ni los revive (con dobles)
+        run: node .github/ruta-canceladas.js .
 
       - name: Las direcciones que se guardan son las que se pueden abrir
         run: node .github/textos-documentos.js .

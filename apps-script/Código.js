@@ -2699,7 +2699,7 @@ function cancelarHuerfanas_(existentes, reservas, vendors, hoy) {
     var f = String(s0.fecha || "").slice(0, 10);
     if (f !== hoy && f !== manana) return false;
     if (s0.origen === "manual" || s0.origen === "visita") return false;
-    if (s0.estado === "cancelada") return false;
+    if (trabajoCancelado_(s0)) return false;
     if (SCHED.esProfunda(s0.tipo)) return false;
     var clave = (s0.cubreCheckout ? String(s0.cubreCheckout).slice(0, 10) : f) + "|" + nk_(s0.propiedad);
     return !salidas[clave];
@@ -2708,7 +2708,7 @@ function cancelarHuerfanas_(existentes, reservas, vendors, hoy) {
 
   var enVentana = lista.filter(function (s0) {
     var f = String(s0 && s0.fecha || "").slice(0, 10);
-    return (f === hoy || f === manana) && s0.estado !== "cancelada" && !SCHED.esProfunda(s0.tipo);
+    return (f === hoy || f === manana) && !trabajoCancelado_(s0) && !SCHED.esProfunda(s0.tipo);
   }).length;
 
   /* Cerrojo 3 — cancelación masiva: que se caiga más de la mitad apunta a un
@@ -2843,7 +2843,12 @@ function normProp_(s) {
    en silencio, que es la peor forma de fallar. */
 function mailKey_(x) { return String(x == null ? "" : x).replace(/\s+/g, "").toLowerCase(); }
 
-/* ─── Un correo por técnico con su ruta del día. */
+/* Un trabajo cancelado sigue en la programación para que se vea y se pueda deshacer, pero ya no es una parada. La misma
+   regla de la app (enviarRuta, app.jsx); quien necesite saberlo pregunta aquí. */
+function trabajoCancelado_(s) { return !!s && String(s.estado || "") === "cancelada"; }
+
+/* ─── Un correo por técnico con su ruta del día. Lo cancelado no va en el correo ni cambia de estado al mandarlo; a quien
+   solo le quedan trabajos cancelados ese día no le sale ruta. */
 function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
   var filtro = null;
   if (soloEmails && soloEmails.length) {
@@ -2852,7 +2857,7 @@ function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
   }
   var porTec = {};
   asignaciones.forEach(function (s) {
-    if (String(s.fecha).slice(0, 10) !== fecha) return;
+    if (String(s.fecha).slice(0, 10) !== fecha || trabajoCancelado_(s)) return;
     var k = mailKey_(s.vendorEmail);
     if (filtro && !filtro[k]) return;
     if (!porTec[k]) porTec[k] = [];
@@ -2919,7 +2924,7 @@ function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
       var cfg = getConfig();
       var sc = Array.isArray(cfg.schedules) ? cfg.schedules : [];
       schedGuardar_(sc.map(function (s) {
-        if (String(s.fecha).slice(0, 10) !== fecha) return s;
+        if (String(s.fecha).slice(0, 10) !== fecha || trabajoCancelado_(s)) return s;
         if (avisados.indexOf(String(s.vendorEmail || "").toLowerCase()) < 0) return s;
         return Object.assign({}, s, { estado: "confirmada", notificadoEn: hoyIso });
       }), "Ruta del " + fecha + " enviada al equipo (" + avisados.length + " técnico(s))", "Sistema · correo");
@@ -3013,7 +3018,7 @@ function cronAlertaLimpiezas13(e) {
     var schedules = Array.isArray(cfg.schedules) ? cfg.schedules : [];
     var hoy = Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd");
     var delDia = schedules.filter(function (s) {
-      return s && String(s.fecha).slice(0, 10) === hoy && String(s.estado || "") !== "cancelada";
+      return s && String(s.fecha).slice(0, 10) === hoy && !trabajoCancelado_(s);
     });
     if (!delDia.length) return { ok: true, sinRuta: true };
 
@@ -3079,7 +3084,7 @@ function cronRecordatorio19(e) {
     var schedules = Array.isArray(cfg.schedules) ? cfg.schedules : [];
     var hoy = Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd");
     var delDia = schedules.filter(function (s) {
-      return s && String(s.fecha).slice(0, 10) === hoy && String(s.estado || "") !== "cancelada";
+      return s && String(s.fecha).slice(0, 10) === hoy && !trabajoCancelado_(s);
     });
     if (!delDia.length) return { ok: true, sinRuta: true };
 
