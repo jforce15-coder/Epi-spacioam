@@ -1,6 +1,7 @@
 /* El correo automático de la ruta (notificarDia_, apps-script/Código.js) deja fuera los trabajos cancelados y no les cambia
    el estado, igual que el correo que se manda desde la app (enviarRuta, app.jsx). Con dobles y sin red: corre las dos
    funciones de verdad con las mismas filas y compara a quién le sale, qué paradas lleva y cómo quedan las filas.
+   Después revisa que solo se confirme lo que salió, de quién es cada trabajo y que las corridas lean el equipo completo.
    node .github/ruta-canceladas.js [carpeta] */
 process.env.TZ = 'America/Guatemala';   // la zona del Apps Script (appsscript.json)
 const fs = require('fs'), path = require('path'), vm = require('vm');
@@ -17,7 +18,7 @@ const w = mundo();
 function servidor(filas, tipo, solo, enHoja) {
   const correos = []; let guardadas = null;
   Object.assign(w.cx, { getConfig: () => copia({ codigos: {}, schedules: enHoja || filas }), bitLog_() {}, schedGuardar_: l => { guardadas = copia(l); },
-    notify: p => { const m = w.cx.buildEmailByType_(p.type, p.data); correos.push({ a: p.to[0], tipo: p.type, total: p.data.total, paradas: p.data.paradas.map(x => x.propiedad), todo: p.data.limpiezas + m.html + m.text }); } });
+    notify: p => { const m = w.cx.buildEmailByType_(p.type, p.data); correos.push({ a: p.to[0], tipo: p.type, total: p.data.total, paradas: p.data.paradas.map(x => x.propiedad), todo: p.data.limpiezas + m.html + m.text }); return { sent: 1 }; } });
   const n = w.cx.notificarDia_(copia(filas), copia(EQUIPO), F, tipo, solo);
   return { n, correos, filas: guardadas || copia(enHoja || filas) };
 }
@@ -52,5 +53,59 @@ const c = servidor([fila('A9', 'ana')], 'programacionCambio', undefined, [fila('
 ok(c.n === 1 && igual(estados(c.filas), [['A2', 'cancelada', true], ['A9', 'confirmada', true]]), 'un trabajo nuevo de la mañana no vuelve a confirmar el que tenía cancelado');
 /* Volver a mandar no lo revive */
 ok(servidor(servidor(FILAS, 'programacion').filas, 'programacion').filas.filter(x => x.estado === 'cancelada').length === 3, 'mandar la ruta dos veces tampoco lo cambia');
+
+/* ── Solo se confirma lo que salió ── */
+function manda(filas, o) {   // o: { hoja, fichas, tipo, solo, sale: correo → cuántos salieron }
+  o = o || {}; const correos = [], bit = []; let hoja = copia(o.hoja || filas);
+  Object.assign(w.cx, { getConfig: () => copia({ codigos: {}, schedules: o.hoja || filas }), bitLog_: (t, d) => { bit.push(d); }, schedGuardar_: l => { hoja = copia(l); },
+    notify: p => { const sent = o.sale ? o.sale(p.to[0]) : 1; correos.push([p.to[0], p.data.paradas.map(x => x.propiedad)]); return { sent }; } });
+  let n; try { n = w.cx.notificarDia_(copia(filas), copia(o.fichas || EQUIPO), F, o.tipo || 'programacion', o.solo); } catch (e) { n = 'se cortó'; }
+  return { n, correos, bit: bit.join(' | '), hechas: hoja.filter(x => x.notificadoEn).map(x => x.id), hoja };
+}
+const dos = [fila('A1', 'ana'), fila('L1', 'leo')];
+for (const [que, sale] of [['no sale', a => (a === 'ana' + T ? 0 : 1)], ['falla', a => { if (a === 'ana' + T) throw new Error('x'); return 1; }]]) {
+  const r = manda(dos, { sale });
+  ok(r.n === 1 && igual(r.hechas, ['L1']) && igual(r.hoja[0], dos[0]) && /no salió a ana@/.test(r.bit) && !/enviada a ana@/.test(r.bit), 'si un correo ' + que + ', sus filas quedan como estaban, la Bitácora dice «no salió» y los demás siguen');
+}
+const enHoja = [fila('vieja', 'ana'), fila('nueva', 'ana'), Object.assign(fila('nueva', 'ana'), { propiedad: 'Casa otra' }), fila('nueva', 'leo')];
+ok(igual(manda([enHoja[1]], { hoja: enHoja, tipo: 'programacionCambio' }).hoja.map(x => !!x.notificadoEn), [false, true, false, false]), 'el correo de la mañana confirma solo las filas que llevaba, aunque esa persona tenga otras ese día o se repita un id');
+
+/* ── De quién es cada trabajo: la regla de la app (schedMatchesVendor) ── */
+const cxa = vm.createContext({}), i = jsx.indexOf('function emailKey('), j = jsx.indexOf('function repMatchesVendor(', i);
+if (i < 0 || j < 0) throw new Error('app.jsx cambió: no encuentro schedMatchesVendor');
+vm.runInContext(jsx.slice(i, j), cxa);
+const FICHAS = [{ id: 'v1', email: 'nueva' + T, prevEmails: ['Vieja' + T], name: 'Ana', active: true }, { id: 'v2', email: 'leo' + T, notifEmail: 'avisos' + T, name: 'Leo', active: true }, { id: 'v3', email: 'baja' + T, name: 'Baja', active: false }];
+const de = (vendorEmail, vendorId) => Object.assign(fila('x', ''), { vendorEmail, vendorId });
+for (const [que, f, a] of [['con un correo anterior de la persona', de('vieja' + T), 'nueva' + T], ['con su id y sin correo', de('', 'v1'), 'nueva' + T], ['con su id y un correo que ya no está', de('nadie' + T, 'v1'), 'nueva' + T], ['con espacios y mayúsculas', de(' Leo@prueba.test\n'), 'avisos' + T], ['con el correo de avisos', de('avisos' + T), 'avisos' + T]]) {
+  const r = manda([f], { fichas: FICHAS }); ok(igual(r.correos, [[a, ['Casa x']]]) && igual(r.hechas, ['x']), 'un trabajo ' + que + ' le llega a su ficha y queda confirmado → ' + JSON.stringify(r.correos));
+}
+const j2 = manda([Object.assign(de('vieja' + T), { id: 'a' }), Object.assign(de('nueva' + T, 'v1'), { id: 'b' })], { fichas: FICHAS });
+ok(j2.n === 1 && j2.correos.length === 1 && j2.hechas.length === 2, 'los trabajos de una persona con su correo anterior y el nuevo van en una sola ruta');
+ok(manda([de('vieja' + T)], { fichas: FICHAS, tipo: 'programacionAnticipada', solo: ['nueva' + T] }).n === 1 && manda([de('leo' + T)], { fichas: FICHAS, tipo: 'programacionAnticipada', solo: ['nueva' + T] }).n === 0, 'el anticipado reconoce el correo anterior y no le sale a nadie más');
+const distintas = [];
+for (const e of ['', ' ', undefined, 'nueva' + T, 'VIEJA' + T + ' ', 'leo' + T, 'avisos' + T, 'baja' + T, 'nadie' + T]) for (const id of [undefined, '', 'v1', ' v2 ', 'v3', 'v9']) {
+  const f = de(e, id), r = w.cx.fichaDe_ ? w.cx.fichaDe_(f, FICHAS) : undefined, suyas = FICHAS.filter(v => cxa.schedMatchesVendor(f, v));
+  if (r === undefined || (r ? !suyas.includes(r) : suyas.length)) distintas.push(JSON.stringify([e, id]));
+}
+ok(!distintas.length, 'la ficha que encuentra siempre es una de las que da la app, y si la app no da ninguna tampoco hay' + (distintas.length ? ' → ' + distintas.length + ' distintas' : ''));
+
+/* ── Las corridas automáticas leen el equipo completo (vendors, vendors_2…) ── */
+const c0 = mundo().cx, HOY = c0.Utilities.formatDate(new Date(), 'GMT-6', 'yyyy-MM-dd');
+const PARTIDO = { vendors: [{ id: 'p1', email: 'uno' + T, name: 'Uno', active: true }], vendors_n: 2, vendors_2: [{ id: 'p2', email: 'dos' + T, name: 'Dos', active: true, isAdmin: true, avisoDias: 3 }], props: [], ausencias: [],
+  reservas: [{ id: 'r', propiedad: 'Casa 1', checkIn: '2020-01-01', checkOut: HOY }], reservasSync: '', schedules: [{ id: 'h', fecha: HOY, propiedad: 'Casa 1', vendorEmail: 'dos' + T, tipo: 'Limpieza', estado: 'confirmada', notificadoEn: HOY }] };
+function corrida(nombre, sync, cfg = PARTIDO) {
+  const cx = mundo().cx, vio = [], correos = [], tipos = [], ve = l => vio.push((l || []).map(v => v.email).join());
+  Object.assign(cx, { getConfig: () => copia(cfg), syncReservas: () => sync || { ok: true, reservas: PARTIDO.reservas }, schedGuardar_() {}, bitLog_() {}, formulariosDelDia_: () => [], reportesRecientes_: () => [], ratingsGuardados_: () => ({}), avisarAdmins_() {},
+    notificarDia_: (a, v, f, tipo) => { ve(v); tipos.push(tipo); return 0; }, cancelarHuerfanas_: (l, r, v) => { ve(v); return { lista: l, canceladas: [] }; }, notify: p => { correos.push(String(p.to)); return { sent: 1 }; } });
+  cx.SCHED.programar = o => { ve(o.vendors); return { asignaciones: [], sinAsignar: [], alertas: [], desde: HOY, hasta: HOY }; };
+  cx.SCHED.revisionMatutina = o => { ve(o.vendors); return { nuevas: [], sinAsignar: [], alertas: [] }; };
+  if (nombre === 'redSalidas_') cx.redSalidas_(HOY, { lectura: { ok: true, reservas: [{ id: 'q', propiedad: 'Casa 2', checkIn: '2020-01-01', checkOut: HOY }] } }); else { cx.redSalidas_ = () => null; cx[nombre](); }
+  return { vio, correos, tipos };
+}
+const TODOS = 'uno' + T + ',dos' + T;
+for (const n of ['cronProgramar18', 'cronRevisar06', 'redSalidas_']) { const r = corrida(n); ok(r.vio.length > 0 && r.vio.every(x => x === TODOS), n + ' reparte con el equipo completo → ' + JSON.stringify(r.vio)); }
+for (const [n, sync] of [['cronAlertaLimpiezas13'], ['cronRecordatorio19'], ['cronVerificarCheckouts', { ok: false, error: 'x' }]]) { const r = corrida(n, sync); ok(r.correos.some(x => x.includes('dos' + T)), n + ' encuentra a quien está en la segunda parte → ' + JSON.stringify(r.correos)); }
+const en3 = quien => corrida('cronProgramar18', undefined, Object.assign({}, PARTIDO, { vendors_n: 1, vendors: [Object.assign({ avisoDias: 3 }, FICHAS[0]), FICHAS[1]], schedules: [Object.assign(de(quien + T), { fecha: c0.SCHED.shift(HOY, 3), origen: 'manual' })] })).tipos.includes('programacionAnticipada');
+ok(en3('vieja') && en3('nueva') && !en3('leo'), 'el aviso de tres días también reconoce el correo anterior, y solo para quien lo pide');
 
 console.log(bien + ' bien'); process.exitCode = fallo;
