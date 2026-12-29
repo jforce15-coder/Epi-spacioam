@@ -2860,12 +2860,9 @@ function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
   });
   var dias = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
   var nombreDia = dias[new Date(fecha + "T12:00:00").getDay()] || "";
-  /* Códigos de acceso de la semana que corresponde a esta fecha. */
-  var codSemana = {};
-  try {
-    var cfgCod = getConfig().codigos;
-    if (cfgCod && typeof cfgCod === "object") codSemana = cfgCod[SCHED.lunesDe(fecha)] || {};
-  } catch (eC) { }
+  /* El código que sirve ese día, con la misma cuenta que la app (codigovigente.js). */
+  var codigos = codigosGuardados_();
+  function codigoDe(s) { return codigos ? codigoVigente_(codigos, s.propiedad, fecha, s.codigoAcceso) : ""; }
   var n = 0;
   Object.keys(porTec).forEach(function (em) {
     var v = null;
@@ -2895,11 +2892,11 @@ function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
           return {
             propiedad: s.propiedad, habitaciones: s.habitaciones || 1, tipo: s.tipo,
             entrada: !!s.entradaHoy,
-            codigo: String(codSemana[normProp_(s.propiedad)] || s.codigoAcceso || "").trim()
+            codigo: codigoDe(s)
           };
         }),
         limpiezas: lista.map(function (s, i) {
-          var cod = String(codSemana[normProp_(s.propiedad)] || s.codigoAcceso || "").trim();
+          var cod = codigoDe(s);
           return (i + 1) + ". " + s.propiedad + " — " + (s.habitaciones || 1) + " hab · " + s.tipo +
                  (s.entradaHoy ? " · TIENE ENTRADA HOY" : "") + (cod ? " · código " + cod : "");
         }).join("\n")
