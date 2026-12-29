@@ -140,7 +140,7 @@ function redSalidas_(fecha, o) {
   }
   var reservas = (lec.reservas || []).filter(function (r) { return r && String(r.propiedad || "").trim(); });
   var props = Array.isArray(cfg.props) ? cfg.props : [];
-  var vendors = Array.isArray(cfg.vendors) ? cfg.vendors : [];
+  var vendors = epiListaDe_(cfg);
   var lectura = { ok: !!lec.ok, edadH: lec.edadH == null ? null : Math.round(lec.edadH * 10) / 10, error: lec.ok ? "" : (lec.error || "") };
   /* Con una copia vieja (o ninguna) no se puede decir qué sale: se avisa de eso. */
   if (!lec.ok && !lec.usable) {

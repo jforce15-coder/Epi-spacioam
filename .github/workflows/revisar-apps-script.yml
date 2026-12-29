@@ -13,7 +13,9 @@ on:
       - ".github/entrar-sin-cupo.js"
       - ".clasp.json"
       - ".github/red-salidas.js"
+      - ".github/codigo-vigente.js"
       - ".github/aviso-resena.js"
+      - ".github/ruta-canceladas.js"
       - ".github/textos-documentos.js"
       - ".github/permisos-equipo.js"
       - ".github/lecturas-equipo.js"
@@ -21,6 +23,7 @@ on:
       - ".github/reportes-equipo.js"
       - ".github/seguimiento-reporte.js"
       - ".github/mant-oferta.js"
+      - ".github/adelantos-una-vez.js"
       - ".github/workflows/revisar-apps-script.yml"
 
 jobs:
@@ -94,8 +97,14 @@ jobs:
       - name: Red de salidas (con dobles)
         run: node .github/red-salidas.js apps-script
 
+      - name: El correo de la ruta lleva el mismo código que la app (con dobles)
+        run: node .github/codigo-vigente.js .
+
       - name: Una reseña nueva se lee de Hospitable (con dobles)
         run: node .github/aviso-resena.js .
+
+      - name: La ruta por correo no lleva trabajos cancelados ni los revive (con dobles)
+        run: node .github/ruta-canceladas.js .
 
       - name: Las direcciones que se guardan son las que se pueden abrir
         run: node .github/textos-documentos.js .
@@ -115,3 +124,5 @@ jobs:
 
       - name: Mantenimiento en día de salida y oferta con reloj (con dobles)
         run: node .github/mant-oferta.js .
+      - name: Un arreglo de una sola vez ya corrido solo mira su marca y nunca escribe (con dobles)
+        run: node .github/adelantos-una-vez.js .
