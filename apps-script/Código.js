@@ -295,6 +295,7 @@ function cronSyncHospitable(e) {
       }
       return s;
     }));
+    if (typeof codHereda_ === "function") codHereda_(existing, merged);   // un trabajo que cambia de día conserva su nota (codigos.js)
     schedGuardar_(merged, "Sincronización con Hospitable", "Sistema · sync");
   } catch (e) { console.error("cronSyncHospitable:", e); }
 }

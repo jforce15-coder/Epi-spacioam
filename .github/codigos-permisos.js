@@ -225,6 +225,10 @@ prueba('tope de pedidos', () => {
   w.props.EPI_COD_PEDIDOS = JSON.stringify(llena); r = pedir(w, 'ext', 'B');
   ok(!r.ok && /Llama/.test(r.error) && igual(JSON.parse(w.props.EPI_COD_PEDIDOS), llena) && !w.van.length, 'con la lista del día llena, el pedido nuevo no entra y ninguno de los que esperaban se bota');
   ok(pedir(w, 'ana', 'B').data.codigo === C.B, 'con la lista llena, quien es del equipo sigue recibiendo su código al momento');
+  /* La lista se mide en bytes, que es lo que cabe en la Propiedad: con motivos de letras con tilde tampoco se pasa. */
+  w = M(); const larga = Array.from({ length: 12 }, (_, i) => Object.assign({}, llena[i], { motivo: 'ñ'.repeat(300) }));
+  w.props.EPI_COD_PEDIDOS = JSON.stringify(larga); r = pedir(w, 'ext', 'B', 'ñandú '.repeat(50));
+  ok(!r.ok && /Llama/.test(r.error) && Buffer.byteLength(w.props.EPI_COD_PEDIDOS, 'utf8') <= 9000 && igual(JSON.parse(w.props.EPI_COD_PEDIDOS), larga), 'la lista de pedidos nunca pasa de lo que cabe, aunque los motivos lleven tildes');
 });
 prueba('proveedor externo: solo lo suyo', () => {
   const w = M(); lee(w, 'jefa'); let c = lee(w, 'ext');
@@ -239,11 +243,15 @@ prueba('proveedor externo: solo lo suyo', () => {
   const src = fs.readFileSync(path.join(RAIZ, 'app.jsx'), 'utf8');
   ok(/Tus pedidos de hoy/.test(src) && /EPI_COD\.pedidos>0/.test(src), 'y la tarjeta trae y muestra los pedidos de hoy al abrir, como dice el correo');
 });
+const notas = w => Object.keys(w.props).filter(k => /^EPI_COD_NOTA_/.test(k));
+const codPesa = t => Buffer.byteLength(String(t), 'utf8');
+const pone = (w, q, id, a, mas) => guarda(w, q, 'schedules', (q && q !== 'robot' && !ADMIN.includes(q) ? lee(w, q).schedules : hoja(w)).map(s => (s.id === id ? Object.assign({}, s, { vendorEmail: a + T }, mas) : s)));
 prueba('trabajos asignados sin un administrador', () => {
-  const pone = (w, q, id, a, mas) => guarda(w, q, 'schedules', (q && q !== 'robot' && !ADMIN.includes(q) ? lee(w, q).schedules : hoja(w)).map(s => (s.id === id ? Object.assign({}, s, { vendorEmail: a + T }, mas) : s)));
   let w = M(), r = pone(w, 'ext', 's1', 'ext');
   ok(r.ok && hoja(w).find(s => s.id === 's1').vendorEmail === 'ext' + T && !lleva(lee(w, 'ext'), [C.A]).length && w.cx.codigoVigente_(lee(w, 'ext').codigos, 'Casa C', HOY, '') === C.C,
     'un trabajo que se pone alguien que no es administrador queda guardado, pero no le da el código; los suyos de antes siguen');
+  const nota = JSON.parse(w.props['EPI_COD_NOTA_' + HOY] || 'null');
+  ok(igual(notas(w), ['EPI_COD_NOTA_' + HOY]) && nota && !Array.isArray(nota) && Object.values(nota).length === 1 && Object.values(nota).every(e => e.n && !Array.isArray(e.n) && Object.keys(e.n).length === 1 && e.o && typeof e.h === 'string') && !/prueba\.test|v5|Casa/.test(w.props['EPI_COD_NOTA_' + HOY]), 'la nota es un objeto por día: de cada propiedad, quién quedó puesto sin un administrador');
   ok(pedir(w, 'ext', 'A').data.estado === 'espera', 'ese código se pide con el botón y espera el sí');
   { const m = M(); guarda(m, 'ext', 'schedules', hoja(m).map(s => (s.id === 's1' ? Object.assign({}, s, { vendorEmail: 'ext' + T }) : s))); lee(m, 'ext'); lee(m, 'ext');
     ok(pide(m, 'jefa', { action: 'codigosMedicion' }).data.externoSin === 1 && pide(m, 'jefa', { action: 'codigosMedicion' }).data.lecturas === 0 && bit(m).filter(f => /sin su código/.test(f[2])).length === 1, 'y queda contado y anotado para los administradores, una vez'); }
@@ -258,18 +266,103 @@ prueba('trabajos asignados sin un administrador', () => {
   w = M({ props: { EPI_CODIGOS_POR_TRABAJO: '1' } }); pone(w, 'ana', 's2', 'ana');
   ok(!lleva(lee(w, 'ana'), [C.B]).length && lleva(lee(w, 'ana'), [C.D]).length === 1 && pedir(w, 'ana', 'B').data.codigo === C.B, 'con «cada quien sus códigos» encendido vale igual para el equipo, que lo recibe al momento con el botón');
   pone(w, 'ana', 's2', 'eva');
-  ok(igual(JSON.parse(w.props.EPI_COD_AUTOASIGNADAS), {}) && lleva(lee(w, 'eva'), [C.B]).length === 1, 'si el trabajo vuelve a quedar como estaba, la nota se va y nadie pierde su código');
-  w = M(); pone(w, 'ana', 's7', 'ext'); ok(!w.props.EPI_COD_AUTOASIGNADAS, 'un trabajo de días pasados no se anota: ya no da códigos');
-  /* La nota se hace con lo que quedó en la hoja: una hoja que guarda el correo distinto de como llegó no la burla. */
-  w = M(); const texto = w.cx.hojaTexto_; w.cx.hojaTexto_ = v => texto(typeof v === 'string' ? v.replace(/~/g, '') : v);
-  r = guarda(w, 'ext', 'schedules', lee(w, 'ext').schedules.map(s => (s.id === 's1' ? Object.assign({}, s, { vendorEmail: 'e~xt' + T }) : s)));
-  ok(r.ok && hoja(w).find(s => s.id === 's1').vendorEmail === 'ext' + T && !lleva(lee(w, 'ext'), [C.A]).length, 'aunque la hoja guarde el dato distinto de como llegó, el trabajo queda anotado');
+  ok(!notas(w).length && lleva(lee(w, 'eva'), [C.B]).length === 1, 'si el trabajo vuelve a quedar como estaba, la nota se va y nadie pierde su código');
+  w = M(); pone(w, 'ana', 's7', 'ext'); ok(!notas(w).length, 'un trabajo de días pasados no se anota: ya no da códigos');
   w = M(); pone(w, 'ext', 's1', 'ext'); pone(w, 'segundo', 's1', 'eva'); pone(w, 'ext', 's1', 'ext'); pone(w, 'ext', 's1', 'eva');
-  ok(igual(JSON.parse(w.props.EPI_COD_AUTOASIGNADAS), {}) && !lleva(lee(w, 'ext'), [C.A]).length, 'lo que asignó un administrador sigue en firme si alguien lo cambia y lo devuelve');
-  w = M(); w.props.EPI_COD_AUTOASIGNADAS = '{mal'; ok(!lleva(lee(w, 'ext'), TODOS).length && pedir(w, 'ana', 'B').data.codigo === C.B, 'si la nota no se puede leer, ninguna asignación da códigos por sí sola, y el botón sigue');
-  w = M(); w.props.EPI_COD_AUTOASIGNADAS = JSON.stringify(Object.fromEntries(Array.from({ length: 180 }, (_, i) => ['k' + i, dia(1) + '|aaaaaaaa|bbbbbbbb']))); const antes = JSON.stringify(w.hojas.Programacion);
-  r = pone(w, 'ext', 's1', 'ext'); ok(!r.ok && /No se guardó/.test(r.error) && JSON.stringify(w.hojas.Programacion) === antes, 'con la nota llena, un cambio de ruta sin administrador no se guarda');
-  ok(pone(w, 'ext', 's1', 'ana', { hora: '12:00' }).ok && hoja(w).find(s => s.id === 's1').hora === '12:00' && pone(w, 'segundo', 's1', 'ext').ok, 'con la nota llena, lo que no cambia a quién le toca sí se guarda, y un administrador guarda como siempre');
+  ok(!notas(w).length && !lleva(lee(w, 'ext'), [C.A]).length, 'lo que asignó un administrador sigue en firme si alguien lo cambia y lo devuelve');
+  w = M(); w.props['EPI_COD_NOTA_' + HOY] = '{mal'; ok(!lleva(lee(w, 'ext'), TODOS).length && pedir(w, 'ana', 'B').data.codigo === C.B, 'si la nota de un día no se puede leer, ese día ninguna asignación da códigos por sí sola, y el botón sigue');
+  for (const mala of ['[]', '"*"', '{"x":{"n":"*","o":{},"h":""}}', '{"x":{"n":{"a":1},"o":{},"h":""}}', '{"x":{"n":["a"],"o":[],"h":""}}', '{"x":7}']) { w = M(); w.props['EPI_COD_NOTA_' + HOY] = mala; ok(!lleva(lee(w, 'ext'), TODOS).length, 'una nota que no tiene la forma esperada (' + mala + ') tampoco da códigos'); }
+});
+prueba('fechas', () => {
+  const malas = ['2026-13-45', '2026-02-30', HOY + '|x', HOY + 'T00:00', 'zzzz', '', 20261230, HOY.slice(0, 9) + 'é', HOY.slice(0, 8) + '٣١', ' ' + HOY, null];
+  for (const q of ['ext', 'ana', '']) {
+    const w = M(), antes = JSON.stringify(w.hojas.Programacion), filas = lee(w, q).schedules;
+    const rs = malas.map(f => guarda(w, q, 'schedules', filas.map(s => (s.id === 's1' ? Object.assign({}, s, { fecha: f, vendorEmail: 'ext' + T }) : s)))).concat(malas.map(f => guarda(w, q, 'schedules', filas.concat(fila('s40', f, 'ext', 'A')))));
+    ok(rs.every(r => !r.ok && /AAAA-MM-DD/.test(r.error)) && JSON.stringify(w.hojas.Programacion) === antes && !notas(w).length, NOMBRE[q] + ': un trabajo nuevo o cambiado solo se guarda con una fecha AAAA-MM-DD de verdad');
+  }
+  /* Una fila que ya está en la hoja con otra forma de fecha: nunca es de nadie para los códigos, y no tumba nada. */
+  for (const f of ['9999-99-99', '2099-02-31', 'zzzz-zz-zz', HOY.slice(0, 9) + 'x']) {
+    const w = M(); w.cx.schedWrite_(hoja(w).concat(fila('s50', f, 'ext', 'A')));
+    const r = pide(w, 'ext', { action: 'getConfig' });
+    ok(r.ok && r.data.schedules.length === 10 && !lleva(r.data, [C.A]).length && w.cx.codigoVigente_(r.data.codigos, 'Casa C', HOY, '') === C.C, 'una fila guardada con la fecha «' + f + '»: la pantalla abre, esa fila no da código y las demás sí');
+    ok(pone(w, 'ana', 's2', 'eva', { hora: '12:00' }).ok && hoja(w).find(s => s.id === 's2').hora === '12:00', 'y con esa fila en la hoja el equipo sigue guardando lo suyo');
+  }
+  for (const rota of ['codEnFirme_', 'codEsDe_', 'codSuyos_', 'quincenaLlave_']) {
+    const w = M(); lee(w, 'jefa'); w.cx[rota] = () => { throw new Error('rota'); };
+    const r = pide(w, 'ext', { action: 'getConfig' });
+    ok(r.ok && r.data.schedules.length === 9 && r.data.props.length === 6 && !lleva(r.data).length, 'si revisar un trabajo falla (' + rota + '), la pantalla abre y sale sin códigos');
+  }
+  let w = M(), r = pone(w, 'ana', 's6', 'ana', { fecha: dia(93) });
+  ok(!r.ok && /días adelante/.test(r.error) && hoja(w).find(s => s.id === 's6').fecha === dia(1), 'quien no es administrador no cambia la ruta a más de 92 días');
+  ok(pone(w, 'ana', 's6', 'ana', { fecha: dia(92) }).ok && pone(w, 'segundo', 's6', 'ana', { fecha: dia(200) }).ok && hoja(w).find(s => s.id === 's6').fecha === dia(200), 'hasta 92 días sí, y un administrador sin ese límite');
+  w = M(); r = pone(w, 'ana', 's1', 'fantasma'); const r2 = pone(w, 'ana', 's1', 'ana', { vendorId: 'v999' });
+  ok(!r.ok && !r2.ok && /equipo/.test(r.error) && hoja(w).find(s => s.id === 's1').vendorEmail === 'ana' + T && pone(w, 'ana', 's1', 'ana', { vendorEmail: '', vendorId: '' }).ok, 'quien no es administrador solo deja un trabajo a nombre de alguien del equipo, o sin nadie');
+});
+prueba('la nota no se llena', () => {
+  const vacia = (n, d) => JSON.stringify(Object.fromEntries(Array.from({ length: n }, (_, i) => ['j' + i, { n: { aaaaaaaa: 'otro', bbbbbbbb: 'otro' }, o: {}, h: '' }])));
+  let w = M(); pone(w, 'ext', 's1', 'ext'); w.cx.schedWrite_(hoja(w).filter(s => s.id !== 's1')); pone(w, 'ana', 's2', 'eva', { hora: '12:00' });
+  ok(!notas(w).length, 'la nota de un trabajo que ya no está en la hoja se bota');
+  w = M(); w.props['EPI_COD_NOTA_' + dia(2)] = vacia(90); w.props['EPI_COD_NOTA_' + dia(-5)] = '{}';
+  let r = guarda(w, 'ext', 'schedules', lee(w, 'ext').schedules.concat(fila('s60', dia(2), 'ext', 'A')));
+  ok(r.ok && Object.keys(JSON.parse(w.props['EPI_COD_NOTA_' + dia(2)])).length === 1 && !('EPI_COD_NOTA_' + dia(-5) in w.props), 'lo anotado de trabajos que no están en la hoja no ocupa lugar, y la nota de un día que ya pasó se borra');
+  w = M(); const muchas = (n, a) => Array.from({ length: n }, (_, i) => fila('m' + a + i, dia(2), a, 'A', { propiedad: 'Lugar ' + a + ' ' + i }));
+  r = guarda(w, 'ext', 'schedules', lee(w, 'ext').schedules.concat(muchas(60, 'ext'))); const antes = JSON.stringify(w.hojas.Programacion);
+  const r2 = guarda(w, 'ext', 'schedules', lee(w, 'ext').schedules.concat(fila('m99', dia(2), 'ext', 'A', { propiedad: 'Lugar 99' })));
+  ok(r.ok && !r2.ok && /muchos cambios/.test(r2.error) && JSON.stringify(w.hojas.Programacion) === antes, 'una misma persona deja anotadas hasta 60 asignaciones por día: la siguiente no se le guarda');
+  ok(guarda(w, 'ana', 'schedules', lee(w, 'ana').schedules.concat(fila('m98', dia(2), 'ana', 'B'))).ok && guarda(w, 'eva', 'schedules', lee(w, 'eva').schedules.concat(muchas(30, 'eva'))).ok && pone(w, 'eva', 's1', 'eva').ok
+    && pone(w, 'ext', 's3', 'ext', { hora: '09:00' }).ok && guarda(w, 'ext', 'schedules', lee(w, 'ext').schedules.concat(fila('m97', dia(3), 'ext', 'A'))).ok,
+    'y eso no frena a los demás, ni a esa persona en otro día o en lo que no cambia a quién le toca');
+  ok(codPesa(w.props['EPI_COD_NOTA_' + dia(2)]) < 6000, 'lo que dos personas pueden dejar anotado en un día cabe en la nota');
+  w = M(); for (let k = 2; k < 7; k++) guarda(w, 'ext', 'schedules', lee(w, 'ext').schedules.concat(muchas(60, 'ext').map(s => Object.assign({}, s, { id: s.id + 'd' + k, fecha: dia(k) }))));
+  r = guarda(w, 'ext', 'schedules', lee(w, 'ext').schedules.concat(fila('m96', dia(9), 'ext', 'A')));
+  ok(hoja(w).length === 309 && !r.ok && /muchos cambios/.test(r.error) && guarda(w, 'ana', 'schedules', lee(w, 'ana').schedules.concat(fila('m95', dia(9), 'ana', 'B'))).ok, 'y hasta 300 entre todos los días; a los demás no los frena');
+  /* Si aun así la nota de un día no cabe, nadie deja de guardar: ese día los códigos se piden con el botón. */
+  w = M(); w.cx.schedWrite_(hoja(w).concat(Array.from({ length: 152 }, (_, i) => fila('z' + i, HOY, 'eva', 'A', { propiedad: 'Sitio ' + i }))));
+  const I = w.cx.codIndice_(w.cx.epiVendors_()), eva = w.cx.codTokens_({ vendorEmail: 'eva' + T }, I)[0];
+  w.props['EPI_COD_NOTA_' + HOY] = JSON.stringify(Object.fromEntries(Array.from({ length: 149 }, (_, i) => [w.cx.codTrabajo_({ propiedad: 'Sitio ' + i }), { n: { [eva]: 'otro' + i }, o: {}, h: '' }])));
+  r = pone(w, 'ana', 's2', 'ana');
+  ok(r.ok && hoja(w).find(s => s.id === 's2').vendorEmail === 'ana' + T && w.props['EPI_COD_NOTA_' + HOY] === '{"__todo":1}' && !lleva(lee(w, 'ext'), TODOS).length && bit(w).filter(f => /demasiados cambios de ruta/.test(f[2])).length === 1 && pone(w, 'eva', 's1', 'eva').ok,
+    'con la nota de un día llena, el equipo sigue guardando; ese día ninguna asignación da códigos por sí sola y queda el aviso');
+});
+prueba('antes de la hoja y con el candado', () => {
+  const w = M(), lock = w.cx.LockService.getScriptLock(), escribe = w.cx.schedWrite___base, pr = w.cx.PropertiesService, filas = lee(w, 'ext').schedules; let alEscribir = null, sinCandado = 0;
+  w.cx.schedWrite___base = function () { alEscribir = { nota: notas(w).length, candado: lock.hasLock() }; return escribe.apply(this, arguments); };
+  w.cx.PropertiesService = { getScriptProperties: () => { const a = pr.getScriptProperties(); return Object.assign({}, a, { setProperty: (k, v) => { if (/^EPI_COD_NOTA_/.test(k) && !lock.hasLock()) sinCandado++; a.setProperty(k, v); }, deleteProperty: k => { if (/^EPI_COD_NOTA_/.test(k) && !lock.hasLock()) sinCandado++; a.deleteProperty(k); } }); } };
+  let r = guarda(w, 'ext', 'schedules', filas.map(s => (s.id === 's1' ? Object.assign({}, s, { vendorEmail: 'ext' + T }) : s)));
+  ok(r.ok && alEscribir && alEscribir.nota === 1 && alEscribir.candado === true && sinCandado === 0 && !lock.hasLock(), 'el cambio se anota antes de escribir la hoja, con el candado puesto, y el candado se suelta al terminar');
+  r = guarda(w, 'segundo', 'schedules', hoja(w).map(s => (s.id === 's1' ? Object.assign({}, s, { vendorEmail: 'eva' + T }) : s)));
+  ok(r.ok && sinCandado === 0 && !lock.hasLock(), 'cuando guarda un administrador, la nota también se toca con el candado puesto');
+  r = guarda(w, 'ext', 'schedules', [{ id: 's1', fecha: 'mala' }]); ok(!r.ok && !lock.hasLock(), 'si el guardado se rechaza, el candado también se suelta');
+  /* Después de escribir, la nota se cuadra con lo que quedó en la hoja. */
+  const m = M(), texto = m.cx.hojaTexto_; m.cx.hojaTexto_ = v => texto(v === 'eva' + T ? 'ext' + T : v);
+  r = pone(m, 'ext', 's1', 'eva');
+  ok(r.ok && hoja(m).find(s => s.id === 's1').vendorEmail === 'ext' + T && !lleva(lee(m, 'ext'), [C.A, C.B]).length, 'si la hoja guarda un dato distinto de como llegó, lo que quedó en la hoja es lo que queda anotado');
+});
+prueba('el aviso dice quién lo asignó', () => {
+  const w = M(); pone(w, 'ext', 's1', 'ext'); pedir(w, 'ext', 'A');
+  ok(w.van.length === 3 && w.van.every(x => /Se lo asignó sin un administrador\./.test(x.t) && !/Es uno de sus trabajos de hoy/.test(x.t)) && /se lo asignó sin un administrador/.test(bit(w).filter(f => f[1] === 'codigo')[0][2]), 'un trabajo que se puso sin un administrador no se presenta como suyo: el correo y la Bitácora lo dicen');
+  w.van.length = 0; pedir(w, 'ext', 'C'); pedir(w, 'ext', 'B');
+  ok(/Es uno de sus trabajos de hoy\./.test(w.van[0].t) && /No es uno de sus trabajos de hoy\./.test(w.van[3].t), 'el que le asignó un administrador sí, y el que no es suyo tampoco cambia');
+});
+prueba('el servidor reescribe la programación', () => {
+  let w = M(); pone(w, 'ext', 's1', 'ext', { vendorId: 'v5' });
+  w.cx.schedWrite_(hoja(w).map(s => (s.id === 's1' ? Object.assign({}, s, { id: 'hosp_1', vendorEmail: '', orden: 3, motivo: 'sync' }) : s)));
+  ok(hoja(w).find(s => s.id === 'hosp_1').vendorId === 'v5' && !lleva(lee(w, 'ext'), [C.A]).length, 'si el servidor reescribe la fila y conserva a la persona, sigue anotada');
+  w.cx.schedWrite_(hoja(w).map(s => (s.id === 'hosp_1' ? Object.assign({}, s, { vendorId: '', vendorEmail: 'EXT' + T.toUpperCase() }) : s)));
+  ok(!lleva(lee(w, 'ext'), [C.A]).length, 'también si la deja solo con su correo, escrito de otra forma');
+  w = M(); for (const a of ['ext', 'eva', 'ext', 'ana', 'ext', 'eva', 'ext', 'eva', 'ext', 'eva']) pone(w, 'ext', 's1', a);
+  ok(!lleva(lee(w, 'ext'), [C.A]).length && pone(w, 'segundo', 's1', 'ext').ok && lleva(lee(w, 'ext'), [C.A]).length === 1, 'después de muchos cambios, cuando un administrador pone a esa persona en el trabajo, queda en firme');
+  w = M(); pone(w, 'ext', 's1', 'ext'); pone(w, 'segundo', 's1', 'eva'); pone(w, 'segundo', 's1', 'ext');
+  ok(lleva(lee(w, 'ext'), [C.A]).length === 1 && !notas(w).length, 'y la nota de ese trabajo se limpia');
+  w = M(); pone(w, 'ext', 's1', 'ext'); pone(w, 'segundo', 's2', 'ana');
+  ok(!lleva(lee(w, 'ext'), [C.A]).length, 'un administrador que guarda sin tocar ese trabajo no lo deja en firme');
+  /* La sincronización conserva a la persona en un trabajo que cambió de día: la nota va con él. */
+  w = M(); guarda(w, 'ext', 'schedules', lee(w, 'ext').schedules.concat(fila('hosp_9', dia(2), 'ext', 'A', { vendorId: 'v5' })));
+  const antes = hoja(w), despues = antes.map(s => (s.id === 'hosp_9' ? Object.assign({}, s, { fecha: HOY, vendorEmail: '' }) : s));
+  w.cx.codHereda_(antes, despues); w.cx.schedWrite_(despues);
+  ok(hoja(w).find(s => s.id === 'hosp_9').fecha === HOY && !lleva(lee(w, 'ext'), [C.A]).length && !w.cx.LockService.getScriptLock().hasLock(), 'si el servidor mueve de día un trabajo y conserva a la persona, sigue anotada en el día nuevo');
+  w = M(); const a2 = hoja(w), d2 = a2.map(s => (s.id === 's3' ? Object.assign({}, s, { fecha: dia(1) }) : s)); w.cx.codHereda_(a2, d2); w.cx.schedWrite_(d2);
+  ok(!notas(w).length, 'y un trabajo en firme que el servidor mueve de día no queda anotado');
 });
 prueba('la cuenta va con el candado', () => {
   const w = M(), cache = w.cx.CacheService.getScriptCache(); let puesto = 0, dentro = 0, fuera = 0;
