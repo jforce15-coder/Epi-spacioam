@@ -96,9 +96,8 @@ function epiClaveDeCuentas_(key) {
 }
 /* saveConfig que llega de internet. La sesión ya se comprobó en route (sin ella, epiPideSesion_ respondió antes). */
 function saveConfigDe_(p, ses) {
-  /* Los códigos de acceso los cambia un administrador; los demás conservan el guardado. Lo que cambia en la ruta quien no
-     es administrador se anota antes de escribir la hoja y se cuadra después (codigos.js). */
-  try { return saveConfigSegunPapel_(codAlGuardar_(p, ses), ses); } finally { codTrasGuardar_(); }
+  p = codAlGuardar_(p, ses);   // los códigos de acceso los cambia un administrador; los demás conservan el guardado (codigos.js)
+  return saveConfigSegunPapel_(p, ses);
 }
 function saveConfigSegunPapel_(p, ses) {
   var opts = { borrar: p.borrar };

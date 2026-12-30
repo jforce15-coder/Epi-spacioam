@@ -17955,7 +17955,7 @@ function VendorSchedule({vendor, propsLista, schedules, codigos, ausencias, onSv
           {!codigoVigente(codigos, s.propiedad, s.fecha, s.codigoAcceso)&&codeCfgOf(codigos,s.propiedad).mode!=="none"&&(
             <div style={{flexBasis:"100%",minWidth:0,marginTop:2,borderTop:"1px solid "+C.line,paddingTop:11}}>
               <div style={{fontSize:8.5,color:C.taupe,letterSpacing:".14em",textTransform:"uppercase",marginBottom:4}}>Código de acceso</div>
-              <div style={{fontSize:11.5,fontWeight:600,color:C.attentionText,background:"var(--sa-attention-tint,#FDECE7)",padding:"8px 12px",borderRadius:8}}>{codigosSinRecibir(codigos)?"Entra con tu cuenta de Spacio AM para ver el código.":"Pendiente — lo cargamos antes de tu llegada"}</div>
+              <div style={{fontSize:11.5,fontWeight:600,color:C.attentionText,background:"var(--sa-attention-tint,#FDECE7)",padding:"8px 12px",borderRadius:8}}>{codigosSinRecibir(codigos)?"Entra con tu cuenta de Spacio AM para ver el código.":(EPI_COD&&EPI_COD.externo)?"Pídelo con «Necesito un código», al final de esta pantalla.":"Pendiente — lo cargamos antes de tu llegada"}</div>
             </div>
           )}
         </div>

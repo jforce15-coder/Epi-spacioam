@@ -295,7 +295,6 @@ function cronSyncHospitable(e) {
       }
       return s;
     }));
-    if (typeof codHereda_ === "function") codHereda_(existing, merged);   // un trabajo que cambia de día conserva su nota (codigos.js)
     schedGuardar_(merged, "Sincronización con Hospitable", "Sistema · sync");
   } catch (e) { console.error("cronSyncHospitable:", e); }
 }
@@ -2928,7 +2927,8 @@ function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
   var nombreDia = dias[new Date(fecha + "T12:00:00").getDay()] || "";
   /* El código que sirve ese día, con la misma cuenta que la app (codigovigente.js). */
   var codigos = codigosGuardados_();
-  function codigoDe(s) { return codigos ? codigoVigente_(codigos, s.propiedad, fecha, s.codigoAcceso) : ""; }
+  /* A un proveedor externo la ruta le llega sin códigos: cada uno lo pide en Epi y lo ve con el sí de un administrador (codigos.js). */
+  function codigoDe(s, v) { return codigos && !(codFichaExterna_(v) && v.isAdmin !== true) ? codigoVigente_(codigos, s.propiedad, fecha, s.codigoAcceso) : ""; }
   /* Un envío dirigido (soloEmails) no habla del resto del día: eso lo anota el envío a todo el equipo. */
   if (sinPersona.length && !filtro) {
     try { bitLog_("programacion", "Ruta de " + fecha + ": " + sinPersona.length + " trabajo(s) sin asignar, no se le mandaron a nadie: " + sinPersona.join(", "), "aviso"); } catch (eS) {}
@@ -2957,11 +2957,11 @@ function notificarDia_(asignaciones, vendors, fecha, tipo, soloEmails) {
           return {
             propiedad: s.propiedad, habitaciones: s.habitaciones || 1, tipo: s.tipo,
             entrada: !!s.entradaHoy,
-            codigo: codigoDe(s)
+            codigo: codigoDe(s, v)
           };
         }),
         limpiezas: lista.map(function (s, i) {
-          var cod = codigoDe(s);
+          var cod = codigoDe(s, v);
           return (i + 1) + ". " + s.propiedad + " — " + (s.habitaciones || 1) + " hab · " + s.tipo +
                  (s.entradaHoy ? " · TIENE ENTRADA HOY" : "") + (cod ? " · código " + cod : "");
         }).join("\n")
