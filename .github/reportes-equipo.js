@@ -4,7 +4,7 @@
 const { mundo, EQUIPO, ROBOT } = require('./permisos-equipo.js');
 let fallo = 0, bien = 0; const ok = (c, m) => { if (c) { bien++; console.log('✓ ' + m); } else { fallo = 1; console.log('::error::' + m); } };
 const prueba = (m, f) => { try { f(); } catch (e) { fallo = 1; console.log('::error::' + m + ': ' + e.message); } }, igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const COL = mundo().cx.COLS, HOY = Date.now(), DIA = new Date(HOY - 216e5).toISOString().slice(0, 10), T = '@prueba.test';
+const COL = mundo().cx.COLS, HOY = Date.now(), DIA = new Date(HOY).toISOString().slice(0, 10), T = '@prueba.test';
 const REP = mas => Object.assign({ id: HOY, createdAt: HOY, propiedad: 'Casa 1', fecha: '2026-12-01', categoria: 'Limpieza tradicional', reportadoPor: 'ana' + T, descripcion: 'd', comentarios: '', total: '40', paid: false, pagadoPor: 'Spacio AM', fotoAntes: [], fotoDespues: [], factura: null, qaStatus: 'pendiente' }, mas);
 const M = (filas, o) => { const w = mundo(Object.assign({ cfg: [['vendors', JSON.stringify(EQUIPO().map(v => Object.assign(v, { tarifaLimpieza: 40 })))], ['vendors_n', '1'], ['company', '{}'], ['props', JSON.stringify([{ name: 'Casa 1' }, { name: 'Casa 2', tarifaEspecial: 90 }])]] }, o));
   w.hojas.Reportes = [COL.slice(), ...(filas || []).map(r => COL.map(c => (r[c] == null ? '' : typeof r[c] === 'object' ? JSON.stringify(r[c]) : r[c])))]; w.subidos = [];
