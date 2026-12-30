@@ -302,6 +302,41 @@ prueba('una fila que falla no tumba la lectura', () => {
     ok(r.ok && r.data.schedules.length === 9 && r.data.props.length === 6 && !lleva(r.data).length, 'etapa 2 encendida, si revisar un trabajo falla (' + rota + '): la pantalla abre y sale sin códigos');
   }
 });
+prueba('la respuesta de un guardado', () => {
+  const src = fs.readFileSync(path.join(RAIZ, 'app.jsx'), 'utf8');
+  const deLaApp = [...src.matchAll(/saveConfigItem\("([A-Za-z_0-9]+)"/g)].map(m => (m[1] === 'pin' ? 'adminpin' : m[1]));
+  const CLAVES = [...new Set(deLaApp.concat(['schedules', 'schedvers', 'props', 'codigos', 'vendors', 'vendors_2', 'vendors_n', 'adelantos', 'nomAjustes', 'regSol', 'notifprefs', 'pagos_anulados', 'adminpin', 'company', 'una_clave_nueva']))];
+  ok(deLaApp.length >= 15 && CLAVES.includes('schedvers') && CLAVES.includes('swaps'), 'la prueba recorre todas las claves que la app guarda (' + CLAVES.length + ')');
+  const version = (id, f) => ({ id, ts: id === 'v1' ? 1 : 2, autor: 'x', motivo: 'm', n: f.length, filas: f });
+  const mundoCon = o => { const w = M(o); w.cx.svWrite_({ [HOY]: [version('v1', ruta().slice(3, 5))] }); return w; };
+  const valor = (w, q, k) => {
+    const c = lee(w, q);
+    if (k === 'schedvers') return { [HOY]: [version('v2', [fila('s1', HOY, 'ana', 'A', { codigoAcceso: 'OTRA-111' })])] };
+    if (k === 'vendors_n') return 1;
+    return k in c ? c[k] : k === 'una_clave_nueva' ? [{ id: 1, codigoAcceso: 'OTRA-222' }] : [];
+  };
+  const limpia = r => !lleva(r).length && !/OTRA-/.test(JSON.stringify(r)) && !/"(codigoAcceso|permCode|codigo)":"[^"]/.test(JSON.stringify(r)) && !/"codigos":\{(?!"__sin":1\})/.test(JSON.stringify(r));
+  const PAPELES = [['ext', {}], ['nadie', {}], ['otraapp', {}], ['baja', {}], ['', {}], ['ana', { props: { EPI_CODIGOS_POR_TRABAJO: '1' } }]];
+  for (const [q, o] of PAPELES) {
+    const mal = [];
+    for (const k of CLAVES) { const w = mundoCon(o), r = guarda(w, q, k, valor(w, q, k)); if (!limpia(r)) mal.push(k); }
+    ok(!mal.length, (q === 'ana' ? 'técnica con «cada quien sus códigos» encendido' : NOMBRE[q]) + ': guardar cualquier clave responde sin ningún código' + (mal.length ? ' → ' + mal.join(', ') : ''));
+  }
+  /* Por diseño: una clave que mañana responda con códigos, en la forma que sea, sale por el mismo filtro. */
+  const rara = () => ({ saved: true, hist: { [HOY]: [version('v1', ruta().slice(3, 5))] }, lista: [{ id: 1, codigoAcceso: C.A }], codigos: codigos(), texto: JSON.stringify([{ codigoAcceso: C.B }]), roto: '{"codigoAcceso":"' + C.D, hondo: { a: { b: [{ c: { permCode: C.C, codigo: C.E } }] } } });
+  for (const [q, o] of PAPELES) { const w = M(o); w.cx.saveConfigSegunPapel_ = rara; const r = guarda(w, q, 'una_clave_nueva', []); ok((q ? r.ok && r.data.saved === true && r.data.lista[0]._sc === 1 && r.data.hist[HOY][0].filas.length === 2 : !r.ok || limpia(r)) && limpia(r), (q === 'ana' ? 'técnica con «cada quien sus códigos» encendido' : NOMBRE[q]) + ': una respuesta nueva con códigos en cualquier forma sale sin ellos'); }
+  for (const q of ['ana', 'eva', 'segundo', 'jefa', 'robot']) { const w = M(); w.cx.saveConfigSegunPapel_ = rara; const r = guarda(w, q, 'una_clave_nueva', []); ok(r.ok && igual(r.data, rara()), NOMBRE[q] + ': recibe la respuesta entera, como siempre'); }
+  const w = mundoCon(), r = guarda(w, 'ana', 'schedvers', valor(w, 'ana', 'schedvers'));
+  ok(r.ok && lleva(r.data, [C.D, C.E2]).length === 2 && igual(guarda(M(), 'ext', 'schedules', lee(M(), 'ext').schedules).data.saved, true), 'quien recibe todos los códigos sigue viendo el historial que devuelve el guardado, y una respuesta sin códigos sale tal cual');
+});
+prueba('una ficha sin número no pide', () => {
+  for (const [como, f] of [['sin número', l => { delete ficha(l, 'v5').id; }], ['con el número vacío', l => { ficha(l, 'v5').id = ' '; }], ['sin número, como otra', l => { delete ficha(l, 'v5').id; delete ficha(l, 'v3').id; }]]) {
+    const w = conEquipo(f), r = pedir(w, 'ext', 'B');
+    ok(!r.ok && /ficha/.test(r.error) && !w.props.EPI_COD_PEDIDOS && !w.van.length && !lleva(r).length, 'una ficha ' + como + ': el pedido de código se niega y no queda nada anotado');
+  }
+  const w = conEquipo(l => { delete ficha(l, 'v5').id; delete ficha(l, 'v3').id; });
+  ok(!pedir(w, 'ana', 'B').ok && pedir(w, 'eva', 'B').data.codigo === C.B && pedir(w, 'segundo', 'B').data.codigo === C.B, 'a quien sí tiene su número, y a un administrador, no los frena');
+});
 prueba('la cuenta va con el candado', () => {
   const w = M(), cache = w.cx.CacheService.getScriptCache(); let puesto = 0, dentro = 0, fuera = 0;
   w.cx.LockService = Object.assign({}, w.cx.LockService, { getScriptLock: () => ({ waitLock() { puesto++; }, tryLock() { puesto++; return true; }, releaseLock() { puesto--; }, hasLock: () => puesto > 0 }) });

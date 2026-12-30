@@ -190,6 +190,36 @@ function codRuta_(llega, cambia) {
   });
 }
 
+/* ═══ LA SALIDA DE UN GUARDADO ═══ Toda respuesta de saveConfig que sale por internet pasa por aquí (saveConfigDe_, en
+   permisos.js), sea de la clave que sea. A quien no recibe todos los códigos le llega sin ninguno, venga en la forma que
+   venga: una clave nueva no necesita su propio filtro. Lo que se quitó va marcado («_sc»), igual que en la lectura. */
+function codSinCodigos_(x, st, hondo) {
+  hondo = hondo || 0;
+  if (typeof x === "string") {
+    if (!/codigoAcceso|permCode|codigos|"codigo"/.test(x)) return x;
+    var j; try { j = JSON.parse(x); } catch (e) { st.n++; return ""; }   // un texto que habla de códigos y no se puede revisar no viaja
+    var antes = st.n, limpio = codSinCodigos_(j, st, hondo + 1); return st.n === antes ? x : JSON.stringify(limpio);
+  }
+  if (!x || typeof x !== "object") return x;
+  if (hondo > 14) { st.n++; return null; }
+  if (Array.isArray(x)) return x.map(function (y) { return codSinCodigos_(y, st, hondo + 1); });
+  var o = {};
+  Object.keys(x).forEach(function (k) {
+    if (/^(__proto__|constructor|prototype)$/.test(k)) return;
+    var v = x[k];
+    if (k === "codigoAcceso" || k === "permCode" || k === "codigo") { if (v != null && String(v).trim() !== "") { st.n++; o[k] = ""; o._sc = 1; } else o[k] = v; }
+    else if (k === "codigos") { if (v != null && !(typeof v === "object" && v.__sin)) st.n++; o[k] = { __sin: 1 }; }
+    else o[k] = codSinCodigos_(v, st, hondo + 1);
+  });
+  return o;
+}
+function codSalida_(r, p, ses) {
+  var st = { n: 0 }, limpio = codSinCodigos_(r, st);
+  if (!st.n) return r;   // no traía ningún código: sale como está, sin leer nada más
+  var todos = false; try { todos = codQuien_(p, ses, epiVendors_()).recibe === "todos"; } catch (e) { todos = false; }
+  return todos ? r : limpio;
+}
+
 /* ═══ «NECESITO UN CÓDIGO» ═══ */
 function codPedidosLee_() { try { var l = JSON.parse(codProp_("EPI_COD_PEDIDOS") || "[]"); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
 /* Se guardan los de hoy: un pedido vale solo el día en que se hizo. Ninguno de hoy se bota para hacerle lugar a otro. */
@@ -224,6 +254,8 @@ function codPedir_(p, ses) {
   if (!ses) throw new Error("Entra con tu cuenta de Spacio AM para pedir un código.");
   var cfg = getConfig({ slim: true }), lista = epiListaDe_(cfg), q = codQuien_(p, ses, lista);
   if (q.recibe === "ninguno") throw new Error("Tu usuario no tiene una ficha activa en el equipo de Epi. Pídele a un administrador que la revise.");
+  /* Los pedidos se llevan por el número de la ficha: sin número no hay cómo saber de quién es cada uno. */
+  if (!q.cambia && q.fichas.some(function (v) { return String(v.id == null ? "" : v.id).trim() === ""; })) throw new Error("A tu ficha del equipo le falta un dato. Pídele a un administrador que la revise para poder pedir códigos.");
   var motivo = String(p.motivo == null ? "" : p.motivo).replace(/\s+/g, " ").trim();
   if (motivo.replace(/[^A-Za-zÀ-ÿ0-9]/g, "").length < COD_MOTIVO_MIN_) throw new Error("Escribe el motivo: cuéntanos para qué necesitas el código.");
   motivo = motivo.slice(0, COD_MOTIVO_MAX_);

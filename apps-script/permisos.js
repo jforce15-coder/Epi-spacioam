@@ -97,7 +97,7 @@ function epiClaveDeCuentas_(key) {
 /* saveConfig que llega de internet. La sesión ya se comprobó en route (sin ella, epiPideSesion_ respondió antes). */
 function saveConfigDe_(p, ses) {
   p = codAlGuardar_(p, ses);   // los códigos de acceso los cambia un administrador; los demás conservan el guardado (codigos.js)
-  return saveConfigSegunPapel_(p, ses);
+  return codSalida_(saveConfigSegunPapel_(p, ses), p, ses);   // la única salida de un guardado: sin códigos para quien no los recibe todos (codigos.js)
 }
 function saveConfigSegunPapel_(p, ses) {
   var opts = { borrar: p.borrar };
