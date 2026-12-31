@@ -13,6 +13,7 @@ on:
       - ".github/entrar-sin-cupo.js"
       - ".clasp.json"
       - ".github/red-salidas.js"
+      - ".github/red-llegadas.js"
       - ".github/codigo-vigente.js"
       - ".github/aviso-resena.js"
       - ".github/ruta-canceladas.js"
@@ -98,6 +99,10 @@ jobs:
       # 16-nov-2026 (Narama 623, 15-nov): una salida nunca se queda sin limpieza en silencio.
       - name: Red de salidas (con dobles)
         run: node .github/red-salidas.js apps-script
+
+      # 31-dic-2026 (dos apartamentos, 30-dic): ningún huésped llega a un apartamento sin limpiar sin que administración se entere antes.
+      - name: Red de llegadas (con dobles)
+        run: node .github/red-llegadas.js apps-script
 
       - name: El correo de la ruta lleva el mismo código que la app (con dobles)
         run: node .github/codigo-vigente.js .
