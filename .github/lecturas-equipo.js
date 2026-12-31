@@ -161,11 +161,11 @@ prueba('avisos', () => {
 /* 5. Lo que queda en el dispositivo */
 prueba('copias', () => {
   const src = fs.readFileSync(PAGINAS[0][1], 'utf8'), corta = (m, fin) => { const i = src.indexOf(m); if (i < 0) throw new Error('falta ' + m); return src.slice(i, src.indexOf(fin, i) + fin.length); };
-  const abre = salir => { const m = { 'sam_c:v': JSON.stringify(equipo()), 'sam_c:regsol': '[1]', 'sam_c:nomaj': '[1]', sam_adelantos: '[1]', 'epi:mailLog': '[1]', sam_pagos: JSON.stringify([pago('p1', ['ana']), pago('p3', ['eva'], { nomina: {} })]) };
-    const cx = vm.createContext({ IS_CLAUDE_SANDBOX: false, localStorage: { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = v; }, removeItem: k => { delete m[k]; } } });
-    vm.runInContext('var PG_SEEN_MAX = 0;' + corta('var V_COPIA=', ';\n') + ['v_copia', 'limpiarCopias', 'pg_guardarLocal', 'pg_load'].map(f => corta('function ' + f + '(', '\n}\n')).join('') + 'this.V = V_COPIA; limpiarCopias(' + salir + ');', cx); m.V = cx.V; return m; };
-  let m = abre(false); ok(JSON.parse(m['sam_c:v']).every(v => Object.keys(v).every(k => LARGA.includes(k))) && !m['sam_c:regsol'] && !m['sam_c:nomaj'] && !m.sam_adelantos && JSON.parse(m.sam_pagos).length === 2, 'al abrir: la copia del equipo queda en lo general y se quitan las demás');
+  const abre = salir => { const m = { 'sam_c:v': JSON.stringify(equipo()), 'sam_c:regsol': '[1]', 'sam_c:nomaj': '[1]', sam_adelantos: '[1]', 'sam_ruta:v1': '{}', 'epi:mailLog': '[1]', sam_pagos: JSON.stringify([pago('p1', ['ana']), pago('p3', ['eva'], { nomina: {} })]) };
+    const cx = vm.createContext({ IS_CLAUDE_SANDBOX: false, localStorage: new Proxy({ getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = v; }, removeItem: k => { delete m[k]; } }, { ownKeys: () => Object.keys(m).concat('getItem', 'setItem', 'removeItem'), getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) }) });
+    vm.runInContext('var PG_SEEN_MAX = 0;' + corta('var V_COPIA=', ';\n') + corta('var RutaDia=', '\n};\n') + ['v_copia', 'limpiarCopias', 'pg_guardarLocal', 'pg_load'].map(f => corta('function ' + f + '(', '\n}\n')).join('') + 'this.V = V_COPIA; limpiarCopias(' + salir + ');', cx); m.V = cx.V; return m; };
+  let m = abre(false); ok(JSON.parse(m['sam_c:v']).every(v => Object.keys(v).every(k => LARGA.includes(k))) && !m['sam_c:regsol'] && !m['sam_c:nomaj'] && !m.sam_adelantos && m['sam_ruta:v1'] && JSON.parse(m.sam_pagos).length === 2, 'al abrir: la copia del equipo queda en lo general y se quitan las demás');
   ok(igual([...m.V], [...M().cx.EPI_FICHA_TODOS_]), 'la página y el servidor tienen la misma lista de campos generales');
-  m = abre(true); ok(!m['sam_c:v'] && !m['epi:mailLog'] && con(JSON.parse(m.sam_pagos), 'p1'), 'al salir: no queda el equipo; solo los pagos que faltan por subir');
+  m = abre(true); ok(!m['sam_c:v'] && !m['epi:mailLog'] && !m['sam_ruta:v1'] && con(JSON.parse(m.sam_pagos), 'p1'), 'al salir: no queda el equipo ni su ruta de hoy; solo los pagos que faltan por subir');
 });
 console.log(bien + ' bien'); process.exit(fallo);

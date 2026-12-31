@@ -37,7 +37,7 @@ function route(e) {
     else if (p.action === "getReport")      r = segPara_(getReport_(p.id), p, __ses);
     else if (p.action === "saveReport")     { r = epiGuardarReporte_(p, __ses); if (r && r.action === "created") epiContarEnvio_("reporte", p, __ses); }   // un reporte cuenta una vez (reportes.js)
     else if (p.action === "deleteReport")   r = deleteReport(p.id);
-    else if (p.action === "getConfig")      { var __cfg = getConfig({ slim: truthy_(p.slim) }); epiRecordarFicha_(__ses, __cfg); r = epiCfgPara_(__cfg, p, __ses); if (__ses) r.yo = epiYo_(__ses, epiListaDe_(__cfg)); }   // según quién lee (lecturas.js); «yo»: con qué papel lo ve el servidor
+    else if (p.action === "getConfig")      { var __cfg = getConfig({ slim: truthy_(p.slim) }); epiRecordarFicha_(__ses, __cfg); r = epiCfgPara_(__cfg, p, __ses); if (__ses) { r.yo = epiYo_(__ses, epiListaDe_(__cfg)); if (typeof srPantalla_ === "function" && srPantalla_(p, __ses, epiListaDe_(__cfg))) r.yo.ruta = 1; } }   // según quién lee (lecturas.js); «yo»: con qué papel lo ve el servidor
     else if (p.action === "miPapel")        r = epiMiPapel_(p);   // lo mismo, preguntado al login en ese momento (permisos.js)
     else if (p.action === "listaDashboard") r = listaDashboard_();
     else if (p.action === "getHeavy")       r = getHeavy_();

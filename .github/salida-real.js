@@ -6,6 +6,7 @@
    4. quién puede mandar cada señal, y lo que se rechaza;
    5. lo que sale: apartamento, estado, texto fijo y hora; nadie recibe un aviso;
    6. la hoja: una fila por apartamento y día, nada de lo dicho se borra, lo repetido no se suma, y a los 60 días se limpia.
+   7. la pantalla «La ruta»: a quién le sale, encenderla con una sola persona y lo que se tocó sin señal.
    node .github/salida-real.js [carpeta apps-script] */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const DIR = process.argv[2] || path.join(__dirname, '..', 'apps-script');
@@ -179,5 +180,33 @@ const ver = (r, prop) => (r.salidas || []).filter(x => x.propiedad === prop)[0] 
   ok(c.S.hojas.SalidaReal.borradas === 2 && c.filas().length === 2 && c.filas()[1][0] === HOY + '|z10ejemplo102', 'lo de hace más de 60 días se limpia y lo de hoy queda');
   const d = caja('1'); d.anota('robot', 'salio', { ts: gt('08:05') }); d.S.hojas.SalidaReal.filas[1][1] = 'roto';
   ok(d.anota('ana', 'vacio').error === 'fila' && d.S.hojas.SalidaReal.filas[1][1] === 'roto' && d.lee('jefe').ok, 'una fila que no se puede leer no se pisa ni tumba la lectura');
+})();
+/* 7 · la pantalla «La ruta»: a quién le sale, una sola persona y lo que se toca sin señal */
+(() => {
+  const yo = (c, q) => c.pide(q, { action: 'getConfig' }).yo || {};
+  const sale = modo => { const c = caja(modo); return ['ana', 'luz', 'sup', 'adm', 'jefe', 'ajeno'].filter(q => yo(c, q).ruta === 1).join(); };
+  ok(sale(null) === '' && sale('0') === '' && sale('si') === '' && sale('solo:') === '', 'apagada, la pantalla no le sale a nadie');
+  ok(!('ruta' in yo(caja(null), 'ana')) && yo(caja(null), 'ana').ficha === 'v1', 'y lo que recibe la app al abrir es lo mismo de siempre');
+  ok(sale('ensayo') === 'jefe' && sale('1') === 'ana,luz,sup,adm,jefe', 'en ensayo, solo el administrador principal; encendida, el equipo');
+  ok(sale('solo:v1') === 'ana,jefe' && sale(' SOLO:V1 ') === 'ana,jefe' && sale('solo:v99') === 'jefe', 'con una sola persona, ella y el administrador principal');
+  const c = caja('solo:v1');
+  ok(c.lee('ana').modo === 'piloto' && c.anota('ana', 'vacio').ok, 'esa persona lee y anota');
+  ['luz', 'sup', 'adm'].forEach(q => ok(c.lee(q).error === 'apagado' && c.anota(q, 'vacio', { propiedad: B }).error === 'apagado', 'para ' + q + ' no existe'));
+  ok(c.lee('').ok === false && c.lee('ajeno').ok === false && c.anota('robot', 'salio').ok, 'sin sesión nada, y el Hub sigue anotando');
+  const baja = caja('solo:b1', { papeles: { eva: 'x' }, vendors: [{ id: 'b1', email: 'eva@prueba.test', active: false, tipo: 'interno', categoria: 'Limpieza' }] });
+  ok(baja.lee('eva').ok === false && !yo(baja, 'eva').ruta, 'si esa ficha está inactiva, no la ve');
+  ok(caja('1').lee('ana').ruta.join() === 'z10ejemplo101' && !('ruta' in caja('1').lee('robot')), 'la lectura trae los apartamentos de quien pregunta, para notar un cambio de ruta');
+
+  const h = caja('1'); h.S.ahora = gt('10:00');
+  ok(h.anota('ana', 'vacio', { hace: 80 * 60000 }).salida.hora === '08:40', 'lo que tocó sin señal lleva la hora en que lo tocó');
+  [-1, 'x', 11 * 3600000, {}].forEach(x => ok(h.anota('ana', 'hay_alguien', { hace: x }).error === 'fecha', 'un «hace» que no vale: ' + String(x)));
+  ok(h.anota('ana', 'vacio', { ts: gt('07:00') }).ya, 'el equipo no pone la hora: solo cuánto hace');
+  const dos = { schedules: [{ id: 's8', fecha: HOY, propiedad: A, vendorId: 'v2', tipo: 'Limpieza profunda', estado: 'confirmada' }] };
+  const t = caja('1', dos); t.S.ahora = gt('10:00'); t.anota('ana', 'vacio'); t.anota('luz', 'hay_alguien', { hace: 60 * 60000 });
+  ok(ver(t.lee('ana'), A).estado === 'ya_salio' && ver(t.lee('ana'), A).hora === '10:00', 'un «todavía hay alguien» viejo de otra persona, que llega tarde, no tapa el «está vacío» de después');
+  t.S.ahora = gt('10:30'); ok(!t.anota('ana', 'hay_alguien').ya && ver(t.lee('ana'), A).estado === 'hay_huesped', 'y uno nuevo sí cuenta, aunque el viejo haya llegado de último');
+  ok(t.anota('ana', 'hay_alguien', { hace: 1000 }).ya, 'mandar dos veces lo mismo no lo suma');
+  const z = caja('1'); z.S.ahora = gt('10:00') + 20000; z.anota('ana', 'vacio', { hace: 1000 }); z.anota('ana', 'hay_alguien', { hace: 15000 });
+  ok(ver(z.lee('ana'), A).estado === 'hay_huesped', 'lo de una misma persona queda en el orden en que lo tocó, aunque la primera haya tardado más en llegar');
 })();
 process.exit(fallo);

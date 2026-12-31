@@ -2083,6 +2083,7 @@ function limpiarCopias(salir){
   try{
     ["sam_c:regsol","sam_c:nomaj","sam_adelantos"].concat(salir?["sam_c:v","epi:mailLog"]:[]).forEach(function(k){ localStorage.removeItem(k); });
     var cv=JSON.parse(localStorage.getItem("sam_c:v")||"null"); if(Array.isArray(cv)) localStorage.setItem("sam_c:v",JSON.stringify(cv.map(function(v){ return v_copia(v); })));
+    if(salir) RutaDia.limpiar();
     if(salir) pg_guardarLocal((pg_load()||[]).filter(function(p){ return p&&!p.nomina; }));   /* la planilla se vuelve a generar sola */
   }catch(e){}
 }
@@ -2800,7 +2801,7 @@ function App() {
       <div className="vercomo-wrap" style={{paddingTop:40}}>
         {vcV.isAdmin
           ? <AdminApp pagosReady={pagosReady} reservas={reservas} onSvReservas={svReservas} ausencias={ausencias} onSvAusencias={svAusencias} formCfg={formCfg} onSvFormCfg={svFormCfg} regSol={regSol} onSvRegSol={svRegSol} nomAjustes={nomAjustes} onSvNomAjustes={svNomAjustes} reviews={reviews} onSvReviews={svReviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} onSvRvIA={svRvIA} reps={reps} vendors={vendors} props={props} adminPin={pin} company={company} extCats={extCats} schedules={schedules} schedVers={schedVers} codigos={codigos} onSvCodigos={svCodigos} schedErr={schedErr} onVerComo={setVerComo} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} feedback={feedback} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} syncing={syncing} syncMsg={syncMsg} sheetsOk={sheetsOk} retryQ={retryQ} setRetryQ={setRetryQ} setReps={setReps} adminVendor={vcV} swaps={swaps} onSvSwaps={svSwaps} onUpsert={upsert} onDelete={del} onSvV={svV} onSvP={svP} onSvPin={svPin} onSvCo={svCo} onSvExtCats={svExtCats} onSvSchedules={svSchedules} onSvHospUrlDay={svHospUrlDay} onSvHospUrlWeek={svHospUrlWeek} onSvFeedback={svFeedback} onRefresh={refresh} onLogout={function(){setVerComo(null);}} notifPrefs={notifPrefs} onSvNotifPrefs={svNotifPrefs}/>
-          : <VendorApp vendor={vcV} allVendors={vendors} allReps={reps} reps={reps.filter(function(r){return repMatchesVendor(r,vcV);})} props={props} company={company} schedules={vcSched} codigos={codigos} ausencias={ausencias} onSvAusencias={svAusencias} swaps={swaps} onSvSwaps={svSwaps} allSchedules={schedules} onSvSchedules={svSchedules} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} onSubmit={upsert} onUpdate={upsert} onSvV={svV} onSvFeedback={function(fb){ svFeedback((feedback||[]).concat([fb])); }} onLogout={function(){setVerComo(null);}} reviews={reviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} reservas={reservas}/>}
+          : <VendorApp vendor={vcV} allVendors={vendors} allReps={reps} reps={reps.filter(function(r){return repMatchesVendor(r,vcV);})} props={props} company={company} schedules={vcSched} codigos={codigos} ausencias={ausencias} onSvAusencias={svAusencias} swaps={swaps} onSvSwaps={svSwaps} allSchedules={schedules} onSvSchedules={svSchedules} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} onSubmit={upsert} onUpdate={upsert} onSvV={svV} onSvFeedback={function(fb){ svFeedback((feedback||[]).concat([fb])); }} onLogout={function(){setVerComo(null);}} reviews={reviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} reservas={reservas} sinRed={sheetsOk===false} soloVer={true} onActualizar={refresh}/>}
       </div>
     </>);
   } else if (sess.role==="vendor"&&sess.vendor) {
@@ -2812,7 +2813,7 @@ function App() {
     var needsOnb = isEpiLimpieza(freshV) && (!freshV.notifSetupDone || onbVivo.current===freshV.id) && !onbDone;
     if(needsOnb) onbVivo.current=freshV.id;
     try{ if(localStorage.getItem("epi_onboard_done_"+freshV.id)) needsOnb=false; }catch(_){}
-    inner = (<><VendorApp vendor={freshV} allVendors={vendors} allReps={reps} reps={reps.filter(function(r){return repMatchesVendor(r,freshV);})} props={props} company={company} schedules={misSchedules} codigos={codigos} ausencias={ausencias} onSvAusencias={svAusencias} swaps={swaps} onSvSwaps={svSwaps} allSchedules={schedules} onSvSchedules={svSchedules} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} onSubmit={upsert} onUpdate={upsert} onSvV={svV} onSvFeedback={function(fb){ svFeedback((feedback||[]).concat([fb])); }} onLogout={logout} reviews={reviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} reservas={reservas}/>{needsOnb&&<OnboardModal vendor={freshV} allVendors={vendors} onSvV={svV} onClose={function(){setOnbDone(true);}}/>}</>);
+    inner = (<><VendorApp vendor={freshV} allVendors={vendors} allReps={reps} reps={reps.filter(function(r){return repMatchesVendor(r,freshV);})} props={props} company={company} schedules={misSchedules} codigos={codigos} ausencias={ausencias} onSvAusencias={svAusencias} swaps={swaps} onSvSwaps={svSwaps} allSchedules={schedules} onSvSchedules={svSchedules} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} onSubmit={upsert} onUpdate={upsert} onSvV={svV} onSvFeedback={function(fb){ svFeedback((feedback||[]).concat([fb])); }} onLogout={logout} reviews={reviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} reservas={reservas} sinRed={sheetsOk===false} onActualizar={refresh}/>{needsOnb&&<OnboardModal vendor={freshV} allVendors={vendors} onSvV={svV} onClose={function(){setOnbDone(true);}}/>}</>);
   } else {
     inner = <AdminApp pagosReady={pagosReady} reservas={reservas} onSvReservas={svReservas} ausencias={ausencias} onSvAusencias={svAusencias} formCfg={formCfg} onSvFormCfg={svFormCfg} regSol={regSol} onSvRegSol={svRegSol} nomAjustes={nomAjustes} onSvNomAjustes={svNomAjustes} reviews={reviews} onSvReviews={svReviews} rvCasos={rvCasos} onSvRvCasos={svRvCasos} rvIA={rvIA} onSvRvIA={svRvIA} reps={reps} vendors={vendors} props={props} adminPin={pin} company={company} extCats={extCats} schedules={schedules} schedVers={schedVers} codigos={codigos} onSvCodigos={svCodigos} schedErr={schedErr} onVerComo={setVerComo} hospUrlDay={hospUrlDay} hospUrlWeek={hospUrlWeek} feedback={feedback} adelantos={adelantos} onSvAdelantos={svAdelantos} pagos={pagos} onSvPagos={svPagos} syncing={syncing} syncMsg={syncMsg} sheetsOk={sheetsOk} retryQ={retryQ} setRetryQ={setRetryQ} setReps={setReps} adminVendor={adminFresco} swaps={swaps} onSvSwaps={svSwaps} onUpsert={upsert} onDelete={del} onSvV={svV} onSvP={svP} onSvPin={svPin} onSvCo={svCo} onSvExtCats={svExtCats} onSvSchedules={svSchedules} onSvHospUrlDay={svHospUrlDay} onSvHospUrlWeek={svHospUrlWeek} onSvFeedback={svFeedback} onRefresh={refresh} onLogout={logout} notifPrefs={notifPrefs} onSvNotifPrefs={svNotifPrefs}/>;
   }
@@ -9469,12 +9470,7 @@ function VendorInicio({vendor, schedules, allSchedules, reps, pnd, allVendors, p
             <span style={{display:"flex",alignItems:"center",gap:14,color:C.earth,fontSize:12.5,width:"100%"}}>
               <span style={{display:"inline-flex",alignItems:"center",gap:6}}><Icon name="home" size={15} stroke={C.earth}/>{siguiente.habitaciones||1}</span>
             </span>
-            <button className="vin-cta" onClick={function(){
-              var pm=(props||[]).find(function(x){ return normalize(x.name||"")===normalize(siguiente.propiedad||""); });
-              EPI_PREFILL={propiedad:pm?pm.name:siguiente.propiedad, cat:SCHED.esProfunda(siguiente.tipo)?"Limpieza profunda":"Limpieza tradicional", ts:Date.now()};
-              try{ window.dispatchEvent(new Event("epi:prefill")); }catch(_){}
-              onIr("new");
-            }}>
+            <button className="vin-cta" onClick={function(){ rutaLlenar(siguiente, props, onIr); }}>
               <Icon name="edit" size={18} stroke="#fff"/>{epiT("Llenar formulario","Fill out form")}
             </button>
           </div>
@@ -9509,6 +9505,237 @@ function VendorInicio({vendor, schedules, allSchedules, reps, pnd, allVendors, p
       </div>
     </div>
   );
+}
+
+/* ═══ LA RUTA · la pantalla de hoy de quien limpia (Juan eligió C · La ruta, 31-dic-2026: «muy intuitivo, muy sencillo… con
+   opciones muy claras»; specs/2026-12-31-epi-app-limpieza) ══════════════════════════════════════════════════════════
+   El orden del día en una línea, a cuál ir ahora, si ya salió el huésped y una acción grande por apartamento.
+   · Sale solo cuando el servidor lo dice al abrir (EPI_YO.ruta, el interruptor EPI_SALIDA_REAL). Apagado, el inicio es el de siempre.
+   · Si ya salió el huésped lo decide apps-script/salidareal.js; aquí solo se muestra. Va el apartamento, el estado y la hora:
+     ni nombres de huéspedes, ni montos, ni códigos (esos siguen en Programa).
+   · «Voy» y «Terminé» son el avance de cada quien y viven en su teléfono, solo ese día. «Está vacío» y «Todavía hay alguien» van
+     al servidor; sin señal esperan aquí y salen solas. «Listo» solo lo pone el formulario con sus fotos, como en Programa.
+   · El orden de la ruta nunca cambia solo: «Ahora» señala, no mueve.
+   Las reglas (rutaFilas, rutaAhora, rutaTitular, rutaAccion) son puras y se prueban en .github/la-ruta.js. */
+var RUTA_ESTADO={por_salir:"Por salir",hay_huesped:"Hay huésped",ya_salio:"Ya salió",debio_salir:"Debió salir",sin_salida:"Sin salida hoy",sin_dato:"Sin confirmar",limpiando:"Limpiando",listo:"Listo"};
+var RUTA_PASOS=["Voy","Llegué","Limpio","Fotos"];
+var RUTA_TOCA="toca antes de entrar";
+function rutaClave(p){ return normalize(p).replace(/[^a-z0-9]/g,""); }   /* la misma llave que nk_ en el servidor */
+function rutaHM(ms){ var t=new Date(ms); return isNaN(t)?"":new Date(t.getTime()-6*3600000).toISOString().slice(11,16); }   /* hora de Guatemala */
+function rutaNombre(p){ var x=SCHED.partes(p); return x.unidad?{grande:x.unidad,chico:x.edificio,todo:x.edificio+" "+x.unidad}:{grande:x.edificio||x.full,chico:x.zona,todo:[x.zona,x.edificio].filter(Boolean).join(" ")||x.full}; }
+/* Las limpiezas de hoy de esta persona, con lo mínimo. Es lo que se guarda para abrir sin señal. */
+function rutaLista(mias, ix, hoy){
+  return (mias||[]).filter(function(s){ return String(s.fecha||"").slice(0,10)===hoy && /^(limpieza|repaso|$)/i.test(String(s.tipo||"").trim()); }).map(function(s,i){
+    var c=cierreDe(s,ix,hoy);
+    return {id:String(s.id||rutaClave(s.propiedad)+i), propiedad:String(s.propiedad||"").slice(0,80), profunda:!!SCHED.esProfunda(s.tipo), entra:!!s.entradaHoy, hora:horaOk(s.hora,SCHED.HORA_INI), hecha:c.estado==="hecha"?(rutaHM(Number(c.rep.createdAt))||"hoy"):""};
+  });
+}
+/* o = { lista, salidas, ruta, pasos, cola, hm } → una fila por limpieza, en el orden de la ruta. rango: qué tan pronto toca (null = todavía no). */
+function rutaFilas(o){
+  var sal={}, mia=null;
+  (o.salidas||[]).forEach(function(x){ sal[rutaClave(x.propiedad)]=x; });
+  if(o.ruta){ mia={}; o.ruta.forEach(function(k){ mia[k]=1; }); }
+  return (o.lista||[]).map(function(s,i){
+    var c=rutaClave(s.propiedad), x=sal[c], q=(o.cola||[]).filter(function(z){ return rutaClave(z.propiedad)===c; }).pop(), p=(o.pasos||{})[s.id]||{n:0,ts:0}, n=p.n, e;
+    if(q) e=q.senal==="vacio"?{estado:"ya_salio",texto:"Lo confirmaste tú",hora:rutaHM(q.ts)}:{estado:"hay_huesped",texto:"Dijiste que todavía hay alguien",hora:rutaHM(q.ts)};
+    else if(x) e={estado:x.estado,texto:x.texto,hora:x.hora};
+    else if(!o.salidas||(mia&&!mia[c])) e={estado:"sin_dato",texto:"No sabemos si ya salió: "+RUTA_TOCA,hora:s.hora};
+    else e={estado:"sin_salida",texto:"Hoy no sale nadie de aquí: "+RUTA_TOCA,hora:s.hora};
+    if(p.hay&&!q&&/^sin_/.test(e.estado)) e={estado:"hay_huesped",texto:"Dijiste que todavía hay alguien",hora:rutaHM(p.ts)};
+    if(e.estado==="por_salir") e=o.hm>=e.hora?{estado:"debio_salir",texto:"Ya pasó la hora de salida: "+RUTA_TOCA,hora:e.hora}:{estado:"por_salir",texto:"Sale a las "+e.hora,hora:e.hora};
+    if(e.estado==="hay_huesped"&&n>1) n=1;   /* avisaron que hay alguien: se vuelve a la puerta */
+    var est=s.hecha?"listo":n>1?"limpiando":e.estado;
+    var rango=s.hecha?null:n>0?0:est==="ya_salio"||est==="sin_salida"?1:est==="debio_salir"?2:est==="sin_dato"&&o.hm>=s.hora?3:null;
+    return {id:s.id, propiedad:s.propiedad, nombre:rutaNombre(s.propiedad), profunda:s.profunda, entra:s.entra, est:est, salida:e.estado, n:s.hecha?4:n, ts:p.ts||0, i:i, rango:rango, espera:!!q,
+      hora:s.hecha?(s.hecha==="hoy"?"":s.hecha):e.hora, texto:s.hecha?"Con su formulario":n===3?"Falta subir las fotos":n===2?(p.ts?"Empezaste a las "+rutaHM(p.ts):"En eso estás"):e.texto};
+  });
+}
+/* A cuál ir: la que ya empezó; si no, la que ya quedó libre, y primero donde entra alguien hoy. null = ninguna todavía. */
+function rutaAhora(filas){
+  return filas.filter(function(f){ return f.rango!==null; }).sort(function(a,b){ return a.rango-b.rango||(a.rango===0?b.ts-a.ts:0)||(b.entra?1:0)-(a.entra?1:0)||a.i-b.i; })[0]||null;
+}
+function rutaTitular(filas, ahora){
+  if(!filas.length) return "Hoy no tienes limpiezas";
+  var faltan=filas.filter(function(f){ return f.est!=="listo"; });
+  if(!faltan.length) return "Terminaste por hoy. ¡Gracias!";
+  if(ahora) return (ahora.n>1?"Estás en ":ahora.n===1?"Vas a ":"Ahora ve a ")+ahora.nombre.todo;
+  var h=faltan.filter(function(f){ return f.est!=="hay_huesped"; }).map(function(f){ return f.hora; }).sort()[0];
+  return h?"Todavía no hay uno libre. El primero, a las "+h:"Todavía hay alguien adentro. Espera un momento";
+}
+function rutaAccion(f){
+  if(f.est==="listo") return null;
+  return [{t:"Voy para allá",hace:"voy",suave:f.rango===null},{t:"Llegué y está vacío",hace:"vacio"},{t:"Terminé de limpiar",hace:"limpio"},{t:"Subir las fotos",hace:"fotos"}][f.n];
+}
+/* Lo de hoy en este teléfono: la ruta con la última respuesta, el avance y lo que espera señal. Vale un día y se borra al salir. */
+var RutaDia={
+  PRE:"sam_ruta:",
+  nuevo:function(dia){ return {dia:dia, at:0, lista:[], salidas:null, ruta:null, leido:0, pasos:{}, cola:[]}; },
+  leer:function(id){ try{ var o=JSON.parse(localStorage.getItem(this.PRE+id)||"null"); return o&&o.dia===SCHED.hoyGT()&&Array.isArray(o.lista)&&Array.isArray(o.cola)&&o.pasos?o:null; }catch(_){ return null; } },
+  guardar:function(id,o){ try{ localStorage.setItem(this.PRE+id,JSON.stringify(o)); }catch(_){} },
+  limpiar:function(){ try{ var p=this.PRE; Object.keys(localStorage).forEach(function(k){ if(k.indexOf(p)===0) localStorage.removeItem(k); }); }catch(_){} }
+};
+var RUTA_DIB={
+  dentro:<><path d="M3 18v-8M3 15h18v3M21 15v-1a3 3 0 0 0-3-3H9v4"/><circle cx="6" cy="12" r="1"/></>,
+  reloj:<><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></>,
+  salio:<path d="M7 9h10v11H7zM10 9V5h4v4M10 13v3M14 13v3"/>,
+  puerta:<path d="M6 20V5h12v15M4 20h16M14.5 12.5v.1"/>,
+  limpia:<path d="M15 4 11 13M8 13h7l1 7H6z"/>,
+  listo:<path d="m5 12.5 4.5 4.5L19 7.5"/>
+};
+var RUTA_FIGURA={por_salir:"reloj",hay_huesped:"dentro",ya_salio:"salio",debio_salir:"puerta",sin_salida:"puerta",sin_dato:"puerta",limpiando:"limpia",listo:"listo"};
+function RutaFigura({est}){ return <span className={"rut-ic "+est} aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">{RUTA_DIB[RUTA_FIGURA[est]]}</svg></span>; }
+var RUTA_NOTA={permiso:"Esta limpieza ya no está en tu ruta.",demasiadas:"No se guardó: avísale a tu administrador.",fila:"No se guardó: avísale a tu administrador."};
+
+/* soloVer: «Ver como» del administrador. Mira la pantalla y no toca nada. */
+function LaRuta({vendor, schedules, allSchedules, reps, props, activa, sinRed, soloVer, onIr, onActualizar, onApagada}){
+  var hoy=SCHED.hoyGT();
+  var guarda=useRef(null); if(!guarda.current) guarda.current=(!soloVer&&RutaDia.leer(vendor.id))||RutaDia.nuevo(hoy);
+  if(guarda.current.dia!==hoy) guarda.current=RutaDia.nuevo(hoy);   /* pasó la medianoche con la app abierta */
+  const [,repinta]=useState(0);
+  const [reloj,setReloj]=useState(Date.now());
+  const [falla,setFalla]=useState(function(){ return typeof navigator!=="undefined"&&navigator.onLine===false; });
+  const [abre,setAbre]=useState("");
+  const [nota,setNota]=useState("");
+  var vivo=useRef(true), enviando=useRef(false), turno=useRef(0), toque=useRef(0), pidio=useRef("");
+  var D=guarda.current;
+  function pon(c){ if(!vivo.current) return; guarda.current=Object.assign({},guarda.current,c); if(!soloVer) RutaDia.guardar(vendor.id,guarda.current); repinta(function(n){ return n+1; }); }
+
+  var mias=vinRuta(vendor, allSchedules, schedules);
+  var ix=React.useMemo(function(){ return cierresIndex(reps); },[reps]);
+  var fresca=sinRed?null:rutaLista(mias, ix, hoy), firma=fresca?JSON.stringify(fresca):"";
+  var lista=fresca||D.lista;
+  /* Con la hoja al día, se renueva la copia de este teléfono. */
+  useEffect(function(){ if(fresca) pon({lista:fresca, at:Date.now()}); },[firma,hoy]);
+
+  function leer(){
+    var t=++turno.current;
+    apiCall("salidaReal",{},{tries:2}).then(function(r){
+      if(!vivo.current||t!==turno.current) return;   /* llegó tarde: ya hay algo más nuevo */
+      if(!r||!r.ok){ if(r&&r.error==="apagado") onApagada(); else setFalla(true); return; }
+      setFalla(false); if(r.fecha===SCHED.hoyGT()) pon({salidas:r.salidas||[], ruta:!soloVer&&r.ruta||null, leido:Date.now()});
+    }).catch(function(){ if(vivo.current&&t===turno.current) setFalla(true); });
+  }
+  /* Lo que tocó sale en orden, de una en una. Repetir una no la duplica. Sin señal, se queda esperando. */
+  function mandar(){
+    var q=guarda.current.cola[0]; if(soloVer||enviando.current||!q) return;
+    enviando.current=true;
+    apiCall("salidaRealAnotar",{propiedad:q.propiedad, senal:q.senal, hace:Math.max(0,Date.now()-q.ts)},{tries:1}).then(function(r){
+      enviando.current=false; if(!vivo.current) return;
+      if(!r||r.error==="ocupado"||r.error==="sesion"){ setFalla(true); return; }   /* pasajero: se reintenta solo */
+      var c=guarda.current; turno.current++;
+      pon({cola:c.cola.filter(function(z){ return !(z.ts===q.ts&&z.senal===q.senal&&z.propiedad===q.propiedad); }),
+        salidas:r.ok&&r.salida?(c.salidas||[]).filter(function(x){ return rutaClave(x.propiedad)!==rutaClave(r.salida.propiedad); }).concat([r.salida]):c.salidas});
+      setFalla(false);
+      if(r.error==="apagado"){ onApagada(); return; }
+      if(!r.ok&&RUTA_NOTA[r.error]) setNota(RUTA_NOTA[r.error]);
+      if(guarda.current.cola.length) mandar(); else leer();
+    }).catch(function(){ enviando.current=false; if(vivo.current) setFalla(true); });
+  }
+  function alDia(){ setReloj(Date.now()); if(guarda.current.cola.length&&!soloVer) mandar(); else leer(); }
+  var filas=rutaFilas({lista:lista, salidas:D.salidas, ruta:D.ruta, pasos:D.pasos, cola:D.cola, hm:rutaHM(reloj)});
+  var faltan=filas.filter(function(f){ return f.est!=="listo"; }).length;
+  useEffect(function(){ vivo.current=true; return function(){ vivo.current=false; }; },[]);
+  /* Pregunta al abrir, al volver a la app o a la señal, y cada minuto mientras falte una. Con todo listo, no pregunta más. */
+  useEffect(function(){
+    if(!activa) return;
+    alDia();
+    if(!faltan) return;
+    function ver(){ if(document.visibilityState==="visible") alDia(); }
+    function sin(){ setFalla(true); }
+    var iv=setInterval(ver,60000);
+    document.addEventListener("visibilitychange",ver); window.addEventListener("online",ver); window.addEventListener("offline",sin);
+    return function(){ clearInterval(iv); document.removeEventListener("visibilitychange",ver); window.removeEventListener("online",ver); window.removeEventListener("offline",sin); };
+  },[activa,!faltan,hoy]);
+  /* Le cambiaron una limpieza: el servidor ya la tiene y esta pantalla no. Se actualiza una vez por cambio. */
+  useEffect(function(){
+    if(!D.ruta||!fresca||soloVer) return;
+    var aqui=fresca.map(function(s){ return rutaClave(s.propiedad); }).sort().filter(function(k,i,l){ return l.indexOf(k)===i; }).join(), alla=D.ruta.join();
+    if(aqui===alla||pidio.current===alla) return;
+    pidio.current=alla; onActualizar&&onActualizar();
+  },[D.ruta&&D.ruta.join(),firma]);
+
+  var ahora=rutaAhora(filas);
+  var abierta=filas.find(function(f){ return f.id===abre&&f.est!=="listo"; })||ahora||filas.find(function(f){ return f.est!=="listo"; })||null;
+  /* Un segundo toque, o una tarjeta que cambió bajo el dedo, no cuenta: el botón de «voy» y el de «está vacío» ocupan el mismo lugar. */
+  var firmaBoton=abierta?abierta.id+abierta.n+abierta.salida:"";
+  React.useLayoutEffect(function(){ toque.current=Date.now(); },[firmaBoton]);
+  /* Tras un toque, la tarjeta abierta queda entera a la vista, arriba del botón roca. Lo que llega solo no mueve la página. */
+  var caja=useRef(null), acomoda=useRef(false);
+  useEffect(function(){ if(!acomoda.current) return; acomoda.current=false; try{ caja.current&&caja.current.scrollIntoView({block:"nearest"}); }catch(_){} });
+  function hacer(f, que){
+    if(soloVer||Date.now()-toque.current<700) return;
+    toque.current=Date.now(); setNota("");
+    var c=guarda.current, pasos=Object.assign({},c.pasos), t=Date.now(), va={};
+    if(que==="fotos"){ rutaLlenar(f, props, onIr); return; }
+    pasos[f.id]={n:que==="voy"?1:que==="vacio"?2:que==="limpio"?3:0, ts:que==="limpio"&&pasos[f.id]?pasos[f.id].ts:t, hay:que==="hay_alguien"};
+    va.pasos=pasos;
+    /* Se avisa solo de un apartamento con salida hoy; en los demás no hay a quién esperar. */
+    if((que==="vacio"||que==="hay_alguien")&&f.salida!=="sin_salida"&&!(f.salida==="sin_dato"&&c.salidas)) va.cola=c.cola.concat([{propiedad:f.propiedad, senal:que, ts:t}]);
+    acomoda.current=true; pon(va); setAbre(que==="hay_alguien"?"":f.id);
+    if(va.cola) mandar();
+  }
+  var deManana=sinRed?0:mias.filter(function(s){ return String(s.fecha).slice(0,10)===SCHED.shift(hoy,1); }).length;
+  var nombre=vendor.primerNombre||String(vendorDisplay(vendor)).split(" ")[0]||"";
+  var red=(sinRed||falla), desde=D.leido||D.at, fin=!faltan;
+  return (
+    <div className="rut">
+      <SaludoNavidad nombre={nombre}/>
+      <div className="rut-hola">
+        <h1>Hola, {nombre}</h1>
+        {filas.length>0&&<span className="rut-cuenta">{filas.length-faltan} de {filas.length} {filas.length===1?"lista":"listas"}</span>}
+      </div>
+      <p className="rut-tit" role="status">{rutaTitular(filas,ahora)}</p>
+      {soloVer&&<p className="rut-red">Estás viendo su pantalla. Aquí no se toca nada.</p>}
+      {red&&(
+        <div className="rut-red" role="status">
+          <span><b>Sin conexión.</b> {desde?"Así estaba a las "+rutaHM(desde)+". ":""}Puede haber cambiado: {RUTA_TOCA}.</span>
+          <button type="button" onClick={function(){ alDia(); if(sinRed) onActualizar&&onActualizar(); }}>Reintentar</button>
+        </div>
+      )}
+      {nota&&<p className="rut-red" role="alert">{nota}</p>}
+      {fin&&(
+        <div className="rut-fin">
+          <RutaFigura est={filas.length?"listo":"sin_dato"}/>
+          <span>{deManana?"Mañana tienes "+deManana+(deManana===1?" limpieza":" limpiezas"):filas.length?"Descansa: lo de hoy ya quedó":"Si crees que es un error, avísale a tu administrador"}</span>
+        </div>
+      )}
+      <ol className="rut-l">
+        {filas.map(function(f){
+          var on=abierta===f, a=rutaAccion(f), listo=f.est==="listo";
+          return (
+            <li key={f.id} className={listo?"ya":""}>
+              <time>{f.hora}</time>
+              <RutaFigura est={f.est}/>
+              <div className={"rut-cj"+(on?" on":"")} ref={on?caja:undefined}>
+                <button type="button" className="rut-mini" aria-expanded={listo?undefined:on} disabled={listo} onClick={function(){ acomoda.current=true; setAbre(f.id); }}>
+                  <span className="rut-nom"><b>{f.nombre.grande}</b> <span>{f.nombre.chico}</span></span>
+                  <span className="rut-etq">
+                    {ahora===f&&<i className="ahora">Ahora</i>}
+                    {f.entra&&!listo&&<i>Entra hoy</i>}
+                    {f.profunda&&<i>Profunda</i>}
+                  </span>
+                  <span className="rut-tx"><b className={f.est}>{RUTA_ESTADO[f.est]}.</b> {f.texto}</span>
+                </button>
+                {on&&f.n>0&&<ol className="rut-pasos" aria-label="Tu avance">{RUTA_PASOS.map(function(p,k){ return <li key={p} className={k<f.n?"ya":""}>{p}{k<f.n&&<span className="rut-oculto">, hecho</span>}</li>; })}</ol>}
+                {on&&f.espera&&<p className="rut-esp">Guardado aquí. Se manda solo al volver la señal.</p>}
+                {on&&a&&<button key="gran" type="button" className={"rut-gran"+(a.suave?" suave":"")} disabled={soloVer} onClick={function(){ hacer(f,a.hace); }}>{a.t}</button>}
+                {on&&f.n===1&&<button type="button" className="rut-gran suave" disabled={soloVer} onClick={function(){ hacer(f,"hay_alguien"); }}>Todavía hay alguien</button>}
+                {on&&f.n===2&&<button type="button" className="rut-corrige" disabled={soloVer} onClick={function(){ hacer(f,"hay_alguien"); }}>Me equivoqué, hay alguien</button>}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <button type="button" className="rut-gran suave" onClick={function(){ onIr("sched"); }}>Ver códigos y mi semana</button>
+    </div>
+  );
+}
+/* Abre el formulario de esa limpieza ya con su apartamento y su tipo. Lo usan el inicio y La ruta. */
+function rutaLlenar(s, props, onIr){
+  var pm=(props||[]).find(function(x){ return normalize(x.name||"")===normalize(s.propiedad||""); });
+  EPI_PREFILL={propiedad:pm?pm.name:s.propiedad, cat:(s.profunda!=null?s.profunda:SCHED.esProfunda(s.tipo))?"Limpieza profunda":"Limpieza tradicional", ts:Date.now()};
+  try{ window.dispatchEvent(new Event("epi:prefill")); }catch(_){}
+  onIr("new");
 }
 
 /* ═══ AVISOS PUSH Y OFERTAS DE MANTENIMIENTO (Epi como Oscar, paso 1; 23-dic-2026) ════════════════════════════
@@ -9858,10 +10085,14 @@ function EpiOfertaDelDano({rep, vendors}){
   );
 }
 
-function VendorApp({vendor,allVendors,allReps,reps,props,company,schedules,codigos,ausencias,onSvAusencias,swaps,onSvSwaps,allSchedules,onSvSchedules,hospUrlDay,hospUrlWeek,adelantos,onSvAdelantos,pagos,onSvPagos,onSubmit,onUpdate,onSvV,onSvFeedback,onLogout,reviews,rvCasos,onSvRvCasos,rvIA,reservas}) {
+function VendorApp({vendor,allVendors,allReps,reps,props,company,schedules,codigos,ausencias,onSvAusencias,swaps,onSvSwaps,allSchedules,onSvSchedules,hospUrlDay,hospUrlWeek,adelantos,onSvAdelantos,pagos,onSvPagos,onSubmit,onUpdate,onSvV,onSvFeedback,onLogout,reviews,rvCasos,onSvRvCasos,rvIA,reservas,sinRed,soloVer,onActualizar}) {
   /* Lo primero que abre cualquiera del equipo —limpieza, mantenimiento o
      proveedor externo— es su ruta: es la pregunta con la que entran al app. */
   const [view,setView] = useState("inicio");
+  /* La ruta (la pantalla de hoy de quien limpia) solo si el servidor lo dijo al abrir. Sin señal, si hoy ya la tenía en este teléfono. */
+  const [rutaFuera,setRutaFuera] = useState(false);
+  var laRuta = !rutaFuera && isEpiLimpieza(vendor) && (EPI_YO ? EPI_YO.ruta===1 : !soloVer&&sinRed===true&&!!RutaDia.leer(vendor.id));
+  function irA(v){ setView(v); try{ window.scrollTo({top:0,behavior:"auto"}); }catch(_){} }
   /* El permiso de galería del día abre el selector de fotos a la galería. Se lee
      en cada render: si el admin lo quita, el siguiente repintado ya lo respeta. */
   GAL_PERMISO = galeriaHoy(vendor);
@@ -9904,7 +10135,7 @@ function VendorApp({vendor,allVendors,allReps,reps,props,company,schedules,codig
     var isInternal = vendor.tipo==="interno";
     /* El programa va de primero y lo ve todo el mundo: al externo también le
        llega su ruta por correo la noche anterior, así que tiene dónde verla. */
-    var navItems = [["inicio","Inicio","home"],["sched","Programa","calendar"],["jobs","Mis trabajos","list"],["new","Nuevo reporte","edit"]];
+    var navItems = [["inicio",laRuta?"Hoy":"Inicio","home"],["sched","Programa","calendar"],["jobs","Mis trabajos","list"],["new","Nuevo reporte","edit"]];
     if(isInternal) navItems.push(["hist","Calidad","star"]);
     if(vendor.isSupervisor) navItems.push(["sup","Supervisión","star"]);
     if(vendor.puedeVisitas) navItems.push(["visitas","Visitas","grid"]);
@@ -9928,7 +10159,9 @@ function VendorApp({vendor,allVendors,allReps,reps,props,company,schedules,codig
       <EpiAvisosFranja vendor={vendor}/>
       <EpiOfertas vendor={vendor}/>
       {vendor.tipo==="interno"&&<QAPopupGate reps={cleaningReps} onRespond={vendorRespond} onGoCalidad={function(){setView("hist");}}/>}
-      <div style={{display:view==="inicio" ?"block":"none"}}><VendorInicio vendor={vendor} schedules={schedules} allSchedules={allSchedules} reps={reps} pnd={pnd} allVendors={allVendors} props={props} pendingCorrections={pendingCorrections} isInternal={vendor.tipo==="interno"} onIr={function(v){ setView(v); try{ window.scrollTo({top:0,behavior:"auto"}); }catch(_){} }}/></div>
+      <div style={{display:view==="inicio" ?"block":"none"}}>{laRuta
+        ? <LaRuta key={vendor.id} vendor={vendor} schedules={schedules} allSchedules={allSchedules} reps={reps} props={props} activa={view==="inicio"} sinRed={sinRed} soloVer={soloVer} onIr={irA} onActualizar={onActualizar} onApagada={function(){ if(!soloVer) RutaDia.limpiar(); setRutaFuera(true); }}/>
+        : <VendorInicio vendor={vendor} schedules={schedules} allSchedules={allSchedules} reps={reps} pnd={pnd} allVendors={allVendors} props={props} pendingCorrections={pendingCorrections} isInternal={vendor.tipo==="interno"} onIr={irA}/>}</div>
       <div style={{display:view==="jobs"   ?"block":"none"}}><VendorJobsView reps={reps} tot={tot} cob={cob} pnd={pnd} adelantos={adelantos} pendingCorrections={pendingCorrections} onNew={function(){setView("new");}} onGoAccount={function(){setView("account");}} vendor={vendor} allVendors={allVendors} reviews={reviews} allReps={allReps} rvCasos={rvCasos} rvIA={rvIA} onGoCalidad={vendor.tipo==="interno"?function(){setView("hist");}:null}/></div>
       <div style={{display:view==="new"    ?"block":"none"}}><RepForm vendors={allVendors||[]} props={props} company={company} defaultVendor={vendor.email} myReps={reps} allReps={allReps||[]} onSubmit={async function(r){await onSubmit(r);setView("jobs");}} onSaveFeedback={function(fb){onSvFeedback&&onSvFeedback(fb);}}/></div>
       <div style={{display:view==="sched"  ?"block":"none"}}><VendorSchedule vendor={vendor} schedules={schedules} codigos={codigos||{}} ausencias={ausencias||[]} onSvAusencias={onSvAusencias} reps={reps} allVendors={allVendors||[]} swaps={swaps||[]} onSvSwaps={onSvSwaps} allSchedules={allSchedules||[]} onSvSchedules={onSvSchedules}/></div>
@@ -22750,6 +22983,30 @@ function GS() {
     + "@keyframes nav-bola{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}"
     + "@keyframes nav-copo{from{transform:translate(0,-10px)}to{transform:translate(18px,420px)}}"
     + "@media (prefers-reduced-motion:reduce){.nav-bola{animation:none}.nav-copo{display:none}}"
+    + ".rut{user-select:none;-webkit-user-select:none;max-width:640px;margin:0 auto;padding:20px 14px calc(120px + env(safe-area-inset-bottom));font-family:Montserrat,sans-serif;color:#3E3F3F;display:flex;flex-direction:column;gap:10px;}"
+    + ".rut button{font-family:inherit;-webkit-tap-highlight-color:transparent;}.rut button:focus-visible{outline:2px solid #3E3F3F;outline-offset:2px;}"
+    + ".rut-hola{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 2px;}.rut-hola h1{margin:0;min-width:0;overflow-wrap:anywhere;font:400 29px/1.1 'Valky','Cormorant Garamond',serif;}"
+    + ".rut-cuenta{flex:none;font-weight:700;font-size:13.5px;background:#fff;border-radius:999px;padding:8px 13px;}"
+    + ".rut-tit{margin:-4px 2px 6px;font-size:16px;font-weight:600;line-height:1.35;text-wrap:balance;}"
+    + ".rut-red{margin:0;background:var(--sa-attention-tint);color:#3E3F3F;border-radius:16px;padding:11px 14px;font-size:14px;line-height:1.4;display:flex;align-items:center;justify-content:space-between;gap:10px;}"
+    + ".rut-red button{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:999px;background:#fff;color:#3E3F3F;font-size:14px;font-weight:700;cursor:pointer;}"
+    + ".rut-fin{background:#fff;border-radius:18px;padding:16px;display:flex;align-items:center;gap:12px;font-size:16px;font-weight:600;line-height:1.35;}"
+    + ".rut-l{list-style:none;margin:0;padding:0;}.rut-l>li{display:grid;grid-template-columns:46px 34px minmax(0,1fr);gap:8px;position:relative;padding-bottom:12px;}"
+    + ".rut-l>li:not(:last-child)::after{content:'';position:absolute;left:69px;top:40px;bottom:-4px;width:4px;border-radius:4px;background:#E3DCD3;}.rut-l>li.ya:not(:last-child)::after{background:var(--sa-ruta-listo-v);}"
+    + ".rut-l time{font-weight:700;font-size:14px;padding-top:11px;text-align:right;font-variant-numeric:tabular-nums;}"
+    + ".rut-ic{width:34px;height:34px;margin-top:3px;border-radius:50%;display:grid;place-items:center;flex:none;}.rut-ic svg{width:20px;height:20px;}.rut-fin .rut-ic{margin:0;}"
+    + ".rut-ic.por_salir,.rut-ic.hay_huesped{background:var(--sa-ruta-dentro-bg);color:var(--sa-ruta-dentro-tx);}.rut-ic.ya_salio,.rut-ic.limpiando{background:var(--sa-ruta-libre-bg);color:var(--sa-ruta-libre-tx);}"
+    + ".rut-ic.listo{background:var(--sa-ruta-listo-bg);color:var(--sa-ruta-listo-tx);}.rut-ic.debio_salir,.rut-ic.sin_salida,.rut-ic.sin_dato{background:#EFEAE3;color:#3E3F3F;}"
+    + ".rut-cj{scroll-margin:80px 0 calc(130px + env(safe-area-inset-bottom));background:#fff;border-radius:18px;padding:0 14px;min-width:0;}.rut-cj.on{box-shadow:0 0 0 2px #3E3F3F;padding-bottom:14px;}"
+    + ".rut-mini{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:3px;width:100%;min-height:56px;padding:10px 0;cursor:pointer;}.rut-mini:disabled{cursor:default;}"
+    + ".rut-nom{font-size:14px;color:var(--sa-earth);overflow-wrap:anywhere;}.rut-nom b{font:400 25px/1.1 'Valky','Cormorant Garamond',serif;color:#3E3F3F;margin-right:4px;}"
+    + ".rut-etq{display:flex;flex-wrap:wrap;gap:5px;}.rut-etq:empty{display:none;}.rut-etq i{font-style:normal;font-size:12.5px;font-weight:700;border-radius:999px;padding:3px 10px;background:#EFEAE3;}.rut-etq i.ahora{background:#3E3F3F;color:#fff;}"
+    + ".rut-tx{font-size:14.5px;line-height:1.4;color:var(--sa-earth);text-wrap:pretty;}.rut-tx b{color:#3E3F3F;}.rut-tx b.por_salir,.rut-tx b.hay_huesped{color:var(--sa-ruta-dentro-tx);}.rut-tx b.ya_salio,.rut-tx b.limpiando{color:var(--sa-ruta-libre-tx);}.rut-tx b.listo{color:var(--sa-ruta-listo-tx);}"
+    + ".rut-gran{border:0;border-radius:18px;min-height:58px;width:100%;margin-top:8px;padding:8px 14px;font-weight:700;font-size:17px;line-height:1.2;background:#3E3F3F;color:#fff;cursor:pointer;}.rut-gran.suave{background:#EFEAE3;color:#3E3F3F;font-size:15.5px;min-height:52px;}.rut-gran:disabled{opacity:.55;cursor:default;}"
+    + ".rut-corrige{all:unset;box-sizing:border-box;cursor:pointer;width:100%;min-height:44px;margin-top:4px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px;}"
+    + ".rut-pasos{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:4px 0 6px;padding:0;font-size:12.5px;font-weight:600;color:var(--sa-earth);text-align:center;}.rut-pasos li::before{content:'';display:block;height:6px;border-radius:6px;background:#E3DCD3;margin-bottom:5px;transition:background .3s;}.rut-pasos li.ya{color:#3E3F3F;}.rut-pasos li.ya::before{background:var(--sa-ruta-libre-v);}"
+    + ".rut-esp{margin:4px 0 0;font-size:13.5px;line-height:1.4;font-weight:600;}.rut-oculto{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}"
+    + "@media (prefers-reduced-motion:reduce){.rut-pasos li::before{transition:none}}"
     + ".vin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}"
     + ".vin-tile{all:unset;box-sizing:border-box;cursor:pointer;border-radius:22px;padding:16px;min-height:132px;display:flex;flex-direction:column;justify-content:space-between;gap:12px;-webkit-tap-highlight-color:transparent;transition:transform .16s cubic-bezier(.22,.61,.36,1),box-shadow .2s;animation:vin-in .5s cubic-bezier(.22,.61,.36,1) backwards;font-family:Montserrat,sans-serif;}"
     + ".vin-tile:active{transform:scale(.97);}"

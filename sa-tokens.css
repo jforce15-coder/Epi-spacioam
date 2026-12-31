@@ -40,6 +40,12 @@
   --sa-b-canc-bg:#F3E8ED; --sa-b-canc-tx:#913B66; /* Cancelación */
   --sa-b-wifi-bg:#E8F1F3; --sa-b-wifi-tx:#357682; /* Wi-Fi */
 
+  /* La ruta de hoy (quien limpia): el color dice lo mismo que la palabra y la figura, nunca va solo.
+     Texto sobre su tinte, 4.5:1 o más; «-v» es solo gráfico (línea y barras). */
+  --sa-ruta-dentro-bg:#E1ECF5; --sa-ruta-dentro-tx:#2B6796;                             /* todavía hay huésped */
+  --sa-ruta-libre-bg:#FCEBC8;  --sa-ruta-libre-tx:#8F5600; --sa-ruta-libre-v:#F2A93B;   /* ya salió, limpiando */
+  --sa-ruta-listo-bg:#DDF0E5;  --sa-ruta-listo-tx:#23704B; --sa-ruta-listo-v:#5DBB8A;   /* listo */
+
   /* easing único del DS (mismo cubic-bezier de mi-spacioam) */
   --sa-ease:cubic-bezier(0.22,0.61,0.36,1);
   --ease:cubic-bezier(0.22,0.61,0.36,1);

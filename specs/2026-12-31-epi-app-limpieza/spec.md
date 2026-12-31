@@ -66,5 +66,11 @@ Un dato por salida del día: qué se sabe, quién lo dijo y a qué hora. Gana la
 - Epi junta y decide (`apps-script/salidareal.js`); el Hub solo cuenta que el huésped lo escribió. Nadie recibe avisos todavía (T3).
 - Un interruptor por repo, apagados: `SALIDA_REAL` en el Hub y `EPI_SALIDA_REAL` en Epi (`ensayo` primero, luego `1`).
 
-## Por decidir
-- La pantalla de hoy: A · La siguiente, B · El edificio o C · La ruta (en Alma › Pruebas).
+## Cómo quedó T2
+- Juan eligió C · La ruta. Es el inicio de quien limpia, con el mismo interruptor de T1; apagada, su inicio es el de siempre.
+- Un botón grande por momento: Voy para allá · Llegué y está vacío · Terminé de limpiar · Subir las fotos. En la puerta, al
+  lado, «Todavía hay alguien». «Listo» solo sale con el formulario guardado.
+- «Ahora» es la que ya empezó; si no, la que ya quedó libre, primero donde entra alguien hoy. El orden de la ruta no cambia.
+- Sin señal se ve lo último que se supo, con su hora, y lo que se toca sale solo al volver, con la hora en que se tocó.
+- En el teléfono queda solo el día de hoy (apartamento, estado y hora) y se borra al salir.
+- `EPI_SALIDA_REAL` acepta `solo:<id de su ficha>`: la ven esa persona y el administrador principal, para empezar con una sola.
