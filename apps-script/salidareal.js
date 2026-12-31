@@ -30,8 +30,9 @@ var SR_SENALES_ = {
   hay_alguien: { de: "equipo",    pide: "ruta",  sale: false },
   hora:        { de: "admin",     pide: 3 }
 };
+var SR_MAX_HUESPED_ = 50;                          // lo del huésped lleva su propio cupo, aparte del equipo y de recepción
 var SR_FUERZA_ = { equipo: 3, recepcion: 2, huesped: 1 };
-var SR_TEXTO_ = { huesped: "El huésped escribió que ya salió", recepcion: "Lo avisó recepción", equipo: "Lo confirmó el equipo",
+var SR_TEXTO_ = { huesped: "El huésped escribió que ya salió: toca antes de entrar", recepcion: "Lo avisó recepción", equipo: "Lo confirmó el equipo",
   debio_salir: "Ya pasó la hora de salida: toca antes de entrar", hay_huesped: "Todavía hay alguien", por_salir: "Sale hoy" };
 
 function srModo_() {
@@ -128,7 +129,7 @@ function srHoraVale_(o, deReserva) {
 }
 
 /* ¿Todas sus fichas están inactivas? Las de su correo; si no hay, la que quedó anotada para su número de usuario (epiRecordarFicha_) o
-   las que lo tienen como correo anterior. */
+   las que lo tienen como correo anterior o de avisos. */
 function srInactiva_(ses, vendors) {
   var m = epiCorreo_(ses && ses.email); if (!m) return false;
   var si = vendors.filter(function (v) { return epiCorreo_(v.email) === m; });
@@ -136,7 +137,7 @@ function srInactiva_(ses, vendors) {
     var nota = PropertiesService.getScriptProperties().getProperty(epiFichaKey_(ses));
     if (nota) si = vendors.filter(function (v) { return String(v.id) + "|" + epiCorreo_(v.email) === nota; });
   }
-  if (!si.length) si = vendors.filter(function (v) { return (v.prevEmails || []).some(function (e) { return epiCorreo_(e) === m; }); });
+  if (!si.length) si = vendors.filter(function (v) { return [v.notifEmail].concat(v.prevEmails || []).some(function (e) { return epiCorreo_(e) === m; }); });
   return si.length > 0 && si.every(function (v) { return v.active === false; });
 }
 
@@ -188,8 +189,13 @@ function srAnotar_(p, ses, robot, modo, L, fecha, hoy, salen, ruta, vendors) {
     var u = o.senales[o.senales.length - 1], ya = o.senales.some(function (z) { return z.que === s.que && z.ts === s.ts; }) || !!(u && u.que === s.que && u.hora === s.hora && d.de !== "huesped");   // repetir lo mismo no agrega nada; lo del huésped lleva la hora de su mensaje y puede llegar en otro orden
     var antes = srResolver_({ fecha: fecha, hora: hora, senales: o.senales, ahora: ahora });
     if (!ya) {
-      if (o.senales.length >= SR_MAX_ - (d.de === "equipo" ? 100 : 0)) return no("demasiadas");   // tocar muchas veces no deja sin lugar a los demás
+      var delHuesped = function (z) { return !!(z && SR_SENALES_[z.que] && SR_SENALES_[z.que].de === "huesped"); };
+      if (d.de !== "huesped" && o.senales.filter(function (z) { return !delHuesped(z); }).length >= SR_MAX_ - (d.de === "equipo" ? 100 : 0)) return no("demasiadas");   // tocar muchas veces no deja sin lugar a los demás
       o.senales.push(s);
+      if (d.de === "huesped") {   // pasado su cupo se suelta lo más viejo que escribió: siempre queda lo último
+        var suyas = o.senales.filter(delHuesped).sort(function (a, b) { return a.ts - b.ts; }), sobran = suyas.slice(0, Math.max(0, suyas.length - SR_MAX_HUESPED_));
+        o.senales = o.senales.filter(function (z) { return sobran.indexOf(z) < 0; });
+      }
       if (x) sh.getRange(x.fila, 2).setValue(hojaTexto_(JSON.stringify(o)));
       else { sh.appendRow(hojaFila_([c, JSON.stringify(o)])); srLimpiar_(sh, filas, hoy); }
     }

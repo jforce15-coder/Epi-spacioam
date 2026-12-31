@@ -118,12 +118,12 @@ const ver = (r, prop) => (r.salidas || []).filter(x => x.propiedad === prop)[0] 
 
 /* 3b · una ficha inactiva no lee ni anota, aunque su cuenta conserve un papel */
 (() => {
-  const papeles = { eva: 'x', rita: 'supervisor', olga: 'admin_secundario', vera: 'admin_principal', nora: 'supervisor', sara: 'supervisor', activa: 'supervisor' };
+  const papeles = { eva: 'x', rita: 'supervisor', olga: 'admin_secundario', vera: 'admin_principal', nora: 'supervisor', sara: 'supervisor', noti: 'supervisor', activa: 'supervisor' };
   const vendors = ['eva', 'rita', 'olga', 'vera'].map((n, i) => ({ id: 'b' + i, email: n + '@prueba.test', active: false, tipo: 'interno', categoria: 'Limpieza', isSupervisor: true }))
-    .concat([{ id: 'b8', email: 'nora.otro@prueba.test', prevEmails: ['nora@prueba.test'], active: false }, { id: 'b9', email: 'sara.antes@prueba.test', active: false }, { id: 'b10', email: 'activa@prueba.test', active: false }, { id: 'b11', email: 'activa@prueba.test', active: true }]);
+    .concat([{ id: 'b8', email: 'nora.otro@prueba.test', prevEmails: ['nora@prueba.test'], active: false }, { id: 'b9', email: 'sara.antes@prueba.test', active: false }, { id: 'b12', email: 'otra@prueba.test', notifEmail: 'noti@prueba.test', active: false }, { id: 'b13', email: 'otra2@prueba.test', notifEmail: 'activa@prueba.test', active: false }, { id: 'b10', email: 'activa@prueba.test', active: false }, { id: 'b11', email: 'activa@prueba.test', active: true }]);
   const c = caja('1', { papeles, vendors, schedules: [{ id: 's9', fecha: HOY, propiedad: A, vendorId: 'b0', vendorEmail: 'eva@prueba.test', tipo: 'Limpieza', estado: 'confirmada' }] });
   c.S.props.EPI_FICHA_sara = 'b9|sara.antes@prueba.test';
-  ['eva', 'rita', 'olga', 'vera', 'nora', 'sara'].forEach(q => { const l = c.lee(q); ok(l.ok === false && !l.salidas && ['vacio', 'recepcion', 'hora'].every(s => c.anota(q, s, { hora: '14:00' }).ok === false), 'ficha inactiva con papel «' + papeles[q] + '»: no lee ni anota (' + q + ')'); });
+  ['eva', 'rita', 'olga', 'vera', 'nora', 'sara', 'noti'].forEach(q => { const l = c.lee(q); ok(l.ok === false && !l.salidas && ['vacio', 'recepcion', 'hora'].every(s => c.anota(q, s, { hora: '14:00' }).ok === false), 'ficha inactiva con papel «' + papeles[q] + '»: no lee ni anota (' + q + ')'); });
   ok(!c.filas().length, 'y no quedó nada guardado');
   ok(c.lee('activa').ok && c.lee('sup').ok && c.lee('robot').ok, 'quien tiene una ficha activa sigue igual, también si tiene otra de baja');
 })();
@@ -149,7 +149,7 @@ const ver = (r, prop) => (r.salidas || []).filter(x => x.propiedad === prop)[0] 
 (() => {
   const c = caja('1');
   const r = c.anota('robot', 'salio', { ts: gt('08:05'), propiedad: 'z10-ejemplo-101', huesped: 'Nombre Inventado', mensaje: 'texto inventado', codigo: 'X1' });
-  ok(r.ok && r.cambio && r.salida.propiedad === A && r.salida.hora === '08:05' && r.salida.texto === 'El huésped escribió que ya salió', 'la señal lleva la hora en que lo escribió y el nombre del apartamento de siempre');
+  ok(r.ok && r.cambio && r.salida.propiedad === A && r.salida.hora === '08:05' && r.salida.texto === 'El huésped escribió que ya salió: toca antes de entrar' && !/libre|vacío/i.test(JSON.stringify(r)), 'la señal lleva la hora en que lo escribió y el nombre del apartamento de siempre');
   ok(!/Inventado|inventado|X1/.test(JSON.stringify(c.filas())), 'lo que venga de más (nombre, mensaje, código) no se guarda');
   c.anota('ana', 'vacio');
   ok(c.lee('ana').salidas.concat(c.lee('robot').salidas).every(x => Object.keys(x).join() === 'propiedad,estado,texto,hora') && !/v1|prueba\.test/.test(JSON.stringify(c.lee('jefe'))), 'sale solo el apartamento, el estado, su texto y la hora: tampoco quién del equipo lo dijo');
@@ -169,6 +169,11 @@ const ver = (r, prop) => (r.salidas || []).filter(x => x.propiedad === prop)[0] 
   ok(c.S.candado === c.S.sueltos && c.S.candado > 0, 'el candado siempre se suelta');
   const t = caja('1'); for (let i = 0; i < 130; i++) { t.S.ahora += 1000; t.anota('ana', i % 2 ? 'vacio' : 'hay_alguien'); }
   ok(JSON.parse(t.filas()[0][1]).senales.length === 100 && t.anota('robot', 'salio', { ts: gt('09:00') }).ok && t.anota('adm', 'recepcion').ok, 'tocar muchas veces tiene tope y no deja sin lugar a los demás');
+  const g = caja('1'); for (let i = 0; i < 130; i++) g.anota('robot', i % 2 ? 'salio' : 'adentro', { ts: gt('07:00') + i * 1000 });
+  const ss = JSON.parse(g.filas()[0][1]).senales;
+  ok(ss.length === 50 && ss[49].ts === gt('07:00') + 129000 && ver(g.lee('jefe'), A).estado === 'ya_salio', 'lo del huésped tiene su propio cupo y conserva lo último');
+  for (let i = 0; i < 130; i++) { g.S.ahora += 1000; g.anota('ana', i % 2 ? 'vacio' : 'hay_alguien'); }
+  ok(JSON.parse(g.filas()[0][1]).senales.length === 150 && g.anota('adm', 'recepcion').ok && g.anota('robot', 'adentro', { ts: g.S.ahora }).ok, 'y no gasta el del equipo ni el de recepción');
   const f = c.S.hojas.SalidaReal.filas; f.splice(1, 0, ['2026-10-01|z10ejemplo101', '{}'], ['2026-10-02|z10ejemplo101', '{}']);
   c.anota('robot', 'salio', { propiedad: B, ts: gt('09:59') });
   ok(c.S.hojas.SalidaReal.borradas === 2 && c.filas().length === 2 && c.filas()[1][0] === HOY + '|z10ejemplo102', 'lo de hace más de 60 días se limpia y lo de hoy queda');

@@ -20,7 +20,7 @@ Un dato por salida del día: qué se sabe, quién lo dijo y a qué hora. Gana la
 
 | Señal | Estado | Texto |
 |---|---|---|
-| El huésped escribe que ya salió, el día de su salida | Ya salió | «El huésped escribió que ya salió» |
+| El huésped escribe que ya salió, el día de su salida | Ya salió | «El huésped escribió que ya salió: toca antes de entrar» |
 | Recepción toca «Ya salió» o se lo escribe a Alma | Ya salió | «Lo avisó recepción» |
 | La limpieza llega y confirma que está vacío | Ya salió | «Lo confirmó el equipo» |
 | Pasa su hora de salida sin otra señal | Debió salir | «Ya pasó la hora de salida: toca antes de entrar» |
@@ -41,7 +41,7 @@ Un dato por salida del día: qué se sabe, quién lo dijo y a qué hora. Gana la
 - **T1 · Salida real (servidor):** guardar y resolver la señal; Alma avisa a Epi cuando el huésped escribe; la hora de salida
   de respaldo. Apagado hasta el sí de Juan.
 - **T2 · Pantalla de hoy:** la que Juan elija (A · B · C), dentro de Epi y solo para limpieza.
-- **T3 · Aviso push:** «El 303 ya está libre», con «Voy» y «Más tarde». Necesita las llaves.
+- **T3 · Aviso push:** «El 303 ya está libre» solo si lo dijo recepción o el equipo; si solo lo escribió el huésped, «toca antes de entrar». Con «Voy» y «Más tarde». Necesita las llaves.
 - **T4 · Recepción:** página de un botón por edificio, y Alma entiende el mensaje de recepción.
 - **T5 · Foto que revisa y Mi semana.**
 - **T6 · App de tienda:** la misma Epi en su propia app, junto con mantenimiento.
