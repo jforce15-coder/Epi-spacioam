@@ -40,13 +40,13 @@ function caja(modo, o) {
   fs.readdirSync(DIR).filter(f => f.endsWith('.js')).sort().forEach(f => vm.runInContext(fs.readFileSync(path.join(DIR, f), 'utf8'), ctx, { filename: f }));
   const cfg = {
     vendors: [{ id: 'v1', email: 'ana@prueba.test', active: true, tipo: 'interno', categoria: 'Limpieza' }, { id: 'v2', email: 'luz@prueba.test', active: true, tipo: 'interno', categoria: 'Limpieza' },
-      { id: 'v3', email: 'sup@prueba.test', active: true, isSupervisor: true }, { id: 'v4', email: 'adm@prueba.test', active: true, isAdmin: true }, { id: 'v5', email: 'jefe@prueba.test', active: true, isAdmin: true, adminPrincipal: true }],
+      { id: 'v3', email: 'sup@prueba.test', active: true, isSupervisor: true }, { id: 'v4', email: 'adm@prueba.test', active: true, isAdmin: true }, { id: 'v5', email: 'jefe@prueba.test', active: true, isAdmin: true, adminPrincipal: true }].concat(o.vendors || []),
     reservas: [{ id: 'r1', propiedad: A, checkIn: '2026-12-27', checkOut: HOY }, { id: 'r2', propiedad: B, checkIn: '2026-12-28', checkOut: HOY }, { id: 'r3', propiedad: C, checkIn: '2026-12-29', checkOut: '2026-12-31' }],
     schedules: [{ id: 's1', fecha: HOY, propiedad: A, vendorId: 'v1', vendorEmail: 'ana@prueba.test', tipo: 'Limpieza', estado: 'confirmada' },
       { id: 's2', fecha: HOY, propiedad: B, vendorId: 'v2', vendorEmail: 'luz@prueba.test', tipo: 'Limpieza', estado: 'confirmada' }].concat(o.schedules || [])
   };
   ctx.getConfig = () => { S.cfg++; return JSON.parse(JSON.stringify(cfg)); };
-  ctx.sesionDe_ = p => (p.session ? { email: p.session + '@prueba.test', user_id: p.session, apps: p.session === 'ajeno' ? {} : { epi: 'x' } } : null);
+  ctx.sesionDe_ = p => (p.session ? { email: p.session + '@prueba.test', user_id: p.session, apps: p.session === 'ajeno' ? {} : { epi: (o.papeles || {})[p.session] || 'x' } } : null);
   ctx.esRobot_ = p => p.robot === 'robot-de-mentira';
   ctx.registrarAcceso_ = () => {}; ctx.accesosDiag_ = ctx.cupoDiag_ = ctx.loginSecretoDiag_ = () => null; ctx.exigirSesion_ = () => null; ctx.trasladoEntregar_ = () => null; ctx.epiTrasladoDiag_ = () => null;
   ctx.pushEpi_ = () => { S.avisos++; return { ok: true }; };
@@ -116,6 +116,18 @@ const ver = (r, prop) => (r.salidas || []).filter(x => x.propiedad === prop)[0] 
   ok(c.lee('jefe', { fecha: '2026-12-31' }).salidas.map(x => x.propiedad).join() === C && c.lee('jefe', { fecha: 'mañana' }).error === 'fecha' && c.lee('jefe', { fecha: '2026-99-99' }).error === 'fecha', 'otro día se lee por su fecha; una mala se rechaza');
 })();
 
+/* 3b · una ficha inactiva no lee ni anota, aunque su cuenta conserve un papel */
+(() => {
+  const papeles = { eva: 'x', rita: 'supervisor', olga: 'admin_secundario', vera: 'admin_principal', nora: 'supervisor', sara: 'supervisor', activa: 'supervisor' };
+  const vendors = ['eva', 'rita', 'olga', 'vera'].map((n, i) => ({ id: 'b' + i, email: n + '@prueba.test', active: false, tipo: 'interno', categoria: 'Limpieza', isSupervisor: true }))
+    .concat([{ id: 'b8', email: 'nora.otro@prueba.test', prevEmails: ['nora@prueba.test'], active: false }, { id: 'b9', email: 'sara.antes@prueba.test', active: false }, { id: 'b10', email: 'activa@prueba.test', active: false }, { id: 'b11', email: 'activa@prueba.test', active: true }]);
+  const c = caja('1', { papeles, vendors, schedules: [{ id: 's9', fecha: HOY, propiedad: A, vendorId: 'b0', vendorEmail: 'eva@prueba.test', tipo: 'Limpieza', estado: 'confirmada' }] });
+  c.S.props.EPI_FICHA_sara = 'b9|sara.antes@prueba.test';
+  ['eva', 'rita', 'olga', 'vera', 'nora', 'sara'].forEach(q => { const l = c.lee(q); ok(l.ok === false && !l.salidas && ['vacio', 'recepcion', 'hora'].every(s => c.anota(q, s, { hora: '14:00' }).ok === false), 'ficha inactiva con papel «' + papeles[q] + '»: no lee ni anota (' + q + ')'); });
+  ok(!c.filas().length, 'y no quedó nada guardado');
+  ok(c.lee('activa').ok && c.lee('sup').ok && c.lee('robot').ok, 'quien tiene una ficha activa sigue igual, también si tiene otra de baja');
+})();
+
 /* 4 · quién dice qué */
 (() => {
   const c = caja('1');
@@ -126,6 +138,8 @@ const ver = (r, prop) => (r.salidas || []).filter(x => x.propiedad === prop)[0] 
   ok(!c.filas().length, 'nada de lo rechazado se guardó');
   ok(c.anota('ana', 'hay_alguien').salida.estado === 'hay_huesped' && c.anota('ana', 'vacio').salida.texto === 'Lo confirmó el equipo', 'quien tiene la limpieza dice «todavía hay alguien» y después «está vacío»');
   ok(c.anota('robot', 'salio', { propiedad: C }).error === 'sin_salida' && c.anota('robot', 'salio', { propiedad: 'Z99 - Nada - 1' }).error === 'sin_salida', 'un apartamento que no sale hoy se rechaza');
+  ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf'].forEach(x => ok(c.anota('robot', 'salio', { propiedad: x }).error === 'sin_salida' && c.anota('sup', 'vacio', { propiedad: x }).error === 'sin_salida' && c.anota('ana', 'vacio', { propiedad: x }).error === 'permiso', 'un nombre que no es de un apartamento se rechaza: ' + x));
+  ok(c.filas().length === 1, 'y no se guarda nada con ese nombre');
   ok(c.anota('robot', 'salio', { propiedad: C, fecha: '2026-12-31' }).error === 'fecha' && c.anota('robot', 'salio', { ts: gt('23:00', '2026-12-29') }).error === 'fecha' && c.anota('robot', 'salio', { ts: gt('10:00') }).error === 'fecha', 'ni otro día, ni un mensaje de ayer, ni uno del futuro');
   ['', 'constructor', '__proto__', null, ['salio']].forEach(x => ok(c.anota('robot', x).error === 'senal', 'señal que no existe: ' + JSON.stringify(x)));
   ok(caja('1', { ocupado: true }).anota('robot', 'salio').error === 'ocupado', 'sin candado responde «ocupado» y no escribe');
@@ -146,7 +160,9 @@ const ver = (r, prop) => (r.salidas || []).filter(x => x.propiedad === prop)[0] 
 (() => {
   const c = caja('1');
   c.anota('robot', 'salio', { ts: gt('08:05') });
-  ok(c.anota('robot', 'salio', { ts: gt('08:05') }).ya && c.anota('robot', 'salio', { ts: gt('08:30') }).ya && JSON.parse(c.filas()[0][1]).senales.length === 1, 'la misma señal repetida no se suma');
+  ok(c.anota('robot', 'salio', { ts: gt('08:05') }).ya && JSON.parse(c.filas()[0][1]).senales.length === 1, 'la misma señal repetida no se suma');
+  const v = caja('1'); v.anota('robot', 'salio', { ts: gt('08:05') }); v.anota('robot', 'salio', { ts: gt('08:50') }); v.anota('robot', 'adentro', { ts: gt('08:20') });
+  ok(ver(v.lee('jefe'), A).estado === 'ya_salio' && ver(v.lee('jefe'), A).hora === '08:50', 'lo que escribió el huésped puede llegar en otro orden: manda la hora de cada mensaje');
   c.anota('robot', 'adentro', { ts: gt('08:40') }); c.anota('ana', 'hay_alguien'); c.S.ahora = gt('10:00'); c.anota('adm', 'recepcion');
   ok(c.anota('robot', 'salio', { ts: gt('08:05') }).ya, 'una señal vieja que el Hub repite tarde tampoco se suma');
   ok(c.filas().length === 1 && JSON.parse(c.filas()[0][1]).senales.map(s => s.que).join() === 'salio,adentro,hay_alguien,recepcion', 'una fila por apartamento y día, con todo lo que se dijo');

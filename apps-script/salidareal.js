@@ -88,7 +88,7 @@ function srVista_(propiedad, r) {
 }
 /* Los apartamentos que salen ese día según la copia de reservas: { <apartamento>: { propiedad, hora } }. */
 function srSalidas_(reservas, fecha, horas) {
-  var out = {};
+  var out = Object.create(null);   // sin nada heredado: solo existe lo que se le pone
   (reservas || []).forEach(function (r) {
     if (!r || String(r.checkOut || "").slice(0, 10) !== fecha || !String(r.propiedad || "").trim()) return;
     var k = nk_(r.propiedad);
@@ -98,7 +98,7 @@ function srSalidas_(reservas, fecha, horas) {
 }
 /* Los apartamentos donde esa persona tiene una limpieza ese día, ya en su ruta (ni cancelada ni una tentativa sin avisar). */
 function srRuta_(schedules, vendors, fichas, fecha) {
-  var ids = {}, out = {};
+  var ids = Object.create(null), out = Object.create(null);
   (fichas || []).forEach(function (v) { ids[String(v.id)] = 1; });
   (schedules || []).forEach(function (s) {
     if (!s || String(s.fecha || "").slice(0, 10) !== fecha || trabajoCancelado_(s) || !llegEsLimpieza_(s)) return;
@@ -127,12 +127,26 @@ function srHoraVale_(o, deReserva) {
   return h ? h.hora : deReserva;
 }
 
+/* ¿Todas sus fichas están inactivas? Las de su correo; si no hay, la que quedó anotada para su número de usuario (epiRecordarFicha_) o
+   las que lo tienen como correo anterior. */
+function srInactiva_(ses, vendors) {
+  var m = epiCorreo_(ses && ses.email); if (!m) return false;
+  var si = vendors.filter(function (v) { return epiCorreo_(v.email) === m; });
+  if (!si.length && ses.user_id) {
+    var nota = PropertiesService.getScriptProperties().getProperty(epiFichaKey_(ses));
+    if (nota) si = vendors.filter(function (v) { return String(v.id) + "|" + epiCorreo_(v.email) === nota; });
+  }
+  if (!si.length) si = vendors.filter(function (v) { return (v.prevEmails || []).some(function (e) { return epiCorreo_(e) === m; }); });
+  return si.length > 0 && si.every(function (v) { return v.active === false; });
+}
+
 /* ── Las dos acciones ── */
 function srAccion_(p, ses) {
   var no = function (e) { return { ok: false, error: e }; }, robot = esRobot_(p), modo = srModo_();
   if (!ses && !robot) return no("sesion");
   if (!modo) return no("apagado");
   var cfg = getConfig({ slim: true }), vendors = epiListaDe_(cfg), L = epiLector_(p, ses, vendors);
+  if (ses && srInactiva_(ses, vendors)) return no("permiso");   // una ficha inactiva no lee ni anota, tenga el papel que tenga
   if (!(L.nivel >= (modo === "ensayo" ? 4 : 1))) return no(modo === "ensayo" && L.nivel ? "apagado" : "permiso");   // en ensayo, para los demás no existe
   var hoy = Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd"), fecha = p.fecha == null || p.fecha === "" ? hoy : String(p.fecha);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || isNaN(srMs_(fecha, SR_HORA_))) return no("fecha");
@@ -171,7 +185,7 @@ function srAnotar_(p, ses, robot, modo, L, fecha, hoy, salen, ruta, vendors) {
     var sh = srLibro_(true), filas = srFilas_(sh), c = srClave_(fecha, k), x = filas.filter(function (f) { return f.clave === c; })[0];
     if (x && !x.o) return no("fila");   // no se puede leer: no se pisa
     var o = x ? x.o : { fecha: fecha, propiedad: salen[k].propiedad, senales: [] }, hora = srHoraVale_(o, salen[k].hora);
-    var u = o.senales[o.senales.length - 1], ya = o.senales.some(function (z) { return z.que === s.que && z.ts === s.ts; }) || !!(u && u.que === s.que && u.hora === s.hora && s.que !== "adentro");   // repetir lo mismo no agrega nada; un «sigo adentro» más tarde sí
+    var u = o.senales[o.senales.length - 1], ya = o.senales.some(function (z) { return z.que === s.que && z.ts === s.ts; }) || !!(u && u.que === s.que && u.hora === s.hora && d.de !== "huesped");   // repetir lo mismo no agrega nada; lo del huésped lleva la hora de su mensaje y puede llegar en otro orden
     var antes = srResolver_({ fecha: fecha, hora: hora, senales: o.senales, ahora: ahora });
     if (!ya) {
       if (o.senales.length >= SR_MAX_ - (d.de === "equipo" ? 100 : 0)) return no("demasiadas");   // tocar muchas veces no deja sin lugar a los demás
