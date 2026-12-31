@@ -1,0 +1,162 @@
+/* Prueba de la salida real (apps-script/salidareal.js) con dobles: sin internet ni Google. Apartamentos, personas y horas
+   son inventados. Entra por route, como en internet, con la sesión y la llave del robot de mentira. Revisa:
+   1. la tabla del spec, señal por señal, y cuál le gana a cuál en cualquier orden;
+   2. la hora de salida: 11:00, la de la reserva si es más tarde y la aprobada, y el minuto exacto en que cambia;
+   3. apagada no lee ni guarda; en ensayo guarda y solo la ven el administrador principal y el robot; encendida, cada papel lo suyo;
+   4. quién puede mandar cada señal, y lo que se rechaza;
+   5. lo que sale: apartamento, estado, texto fijo y hora; nadie recibe un aviso;
+   6. la hoja: una fila por apartamento y día, nada de lo dicho se borra, lo repetido no se suma, y a los 60 días se limpia.
+   node .github/salida-real.js [carpeta apps-script] */
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const DIR = process.argv[2] || path.join(__dirname, '..', 'apps-script');
+let fallo = 0; const ok = (c, m) => { if (c) console.log('✓ ' + m); else { console.log('::error::' + m); fallo = 1; } };
+const HOY = '2026-12-30', gt = (h, f) => Date.parse((f || HOY) + 'T' + h + ':00-06:00');
+const A = 'Z10 - Ejemplo - 101', B = 'Z10 - Ejemplo - 102', C = 'Z13 - Prueba - 5';
+
+function hoja(filas) {
+  const h = { filas, borradas: 0 };
+  h.api = { getDataRange: () => ({ getValues: () => h.filas.map(f => f.slice()) }), appendRow: f => { h.filas.push(f.slice()); }, setFrozenRows() {},
+    getRange: (r, c) => ({ setValue: v => { h.filas[r - 1][c - 1] = v; } }), deleteRows: (r, n) => { h.filas.splice(r - 1, n); h.borradas += n; } };
+  return h;
+}
+function caja(modo, o) {
+  o = o || {};
+  const S = { ahora: gt('09:00'), props: {}, hojas: {}, avisos: 0, candado: 0, sueltos: 0, cfg: 0 };
+  if (modo) S.props.EPI_SALIDA_REAL = modo;
+  S.props.EPI_SALIDA_HORAS = JSON.stringify({ [HOY + '|z10ejemplo102']: '13:00' });
+  class D extends Date { constructor(...a) { if (a.length) super(...a); else super(S.ahora); } static now() { return S.ahora; } }
+  const fmt = (d, tz, f) => { const g = new Date(d.getTime() - 6 * 3600000).toISOString(); return f === 'HH:mm' ? g.slice(11, 16) : f === 'yyyy-MM-dd' ? g.slice(0, 10) : g.slice(0, 16).replace('T', ' '); };
+  const ctx = {
+    console: { log() {}, warn() {}, error() {} }, JSON, Date: D, Math, String, Number, Object, Array, RegExp, isNaN, parseInt, parseFloat, isFinite, encodeURIComponent,
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in S.props ? S.props[k] : null), setProperty: (k, v) => { S.props[k] = String(v); }, deleteProperty: k => { delete S.props[k]; } }) },
+    CacheService: { getScriptCache: () => ({ get: () => null, getAll: () => ({}), put() {}, putAll() {}, remove() {} }) },
+    LockService: { getScriptLock: () => ({ waitLock() { if (o.ocupado) throw new Error('ocupado'); S.candado++; }, tryLock: () => true, releaseLock: () => { S.sueltos++; } }), getUserLock: () => ({ hasLock: () => false, tryLock: () => true, releaseLock() {} }) },
+    Utilities: { formatDate: fmt, sleep() {} }, Session: { getScriptTimeZone: () => 'GMT-6' },
+    SpreadsheetApp: { flush() {}, openById: () => ({ getSheetByName: n => (S.hojas[n] ? S.hojas[n].api : null), insertSheet: n => (S.hojas[n] = hoja([])).api }) },
+    ContentService: { createTextOutput: t => ({ setMimeType: () => t }), MimeType: { JSON: 'json', TEXT: 'text' } }, ScriptApp: { getProjectTriggers: () => [] },
+    GmailApp: { sendEmail() { S.avisos++; } }, MailApp: { sendEmail() { S.avisos++; } }, UrlFetchApp: { fetch() { S.avisos++; throw new Error('sin red'); } }
+  };
+  vm.createContext(ctx);
+  fs.readdirSync(DIR).filter(f => f.endsWith('.js')).sort().forEach(f => vm.runInContext(fs.readFileSync(path.join(DIR, f), 'utf8'), ctx, { filename: f }));
+  const cfg = {
+    vendors: [{ id: 'v1', email: 'ana@prueba.test', active: true, tipo: 'interno', categoria: 'Limpieza' }, { id: 'v2', email: 'luz@prueba.test', active: true, tipo: 'interno', categoria: 'Limpieza' },
+      { id: 'v3', email: 'sup@prueba.test', active: true, isSupervisor: true }, { id: 'v4', email: 'adm@prueba.test', active: true, isAdmin: true }, { id: 'v5', email: 'jefe@prueba.test', active: true, isAdmin: true, adminPrincipal: true }],
+    reservas: [{ id: 'r1', propiedad: A, checkIn: '2026-12-27', checkOut: HOY }, { id: 'r2', propiedad: B, checkIn: '2026-12-28', checkOut: HOY }, { id: 'r3', propiedad: C, checkIn: '2026-12-29', checkOut: '2026-12-31' }],
+    schedules: [{ id: 's1', fecha: HOY, propiedad: A, vendorId: 'v1', vendorEmail: 'ana@prueba.test', tipo: 'Limpieza', estado: 'confirmada' },
+      { id: 's2', fecha: HOY, propiedad: B, vendorId: 'v2', vendorEmail: 'luz@prueba.test', tipo: 'Limpieza', estado: 'confirmada' }].concat(o.schedules || [])
+  };
+  ctx.getConfig = () => { S.cfg++; return JSON.parse(JSON.stringify(cfg)); };
+  ctx.sesionDe_ = p => (p.session ? { email: p.session + '@prueba.test', user_id: p.session, apps: p.session === 'ajeno' ? {} : { epi: 'x' } } : null);
+  ctx.esRobot_ = p => p.robot === 'robot-de-mentira';
+  ctx.registrarAcceso_ = () => {}; ctx.accesosDiag_ = ctx.cupoDiag_ = ctx.loginSecretoDiag_ = () => null; ctx.exigirSesion_ = () => null; ctx.trasladoEntregar_ = () => null; ctx.epiTrasladoDiag_ = () => null;
+  ctx.pushEpi_ = () => { S.avisos++; return { ok: true }; };
+  const pide = (quien, cuerpo) => { const j = JSON.parse(ctx.route({ postData: { contents: JSON.stringify(Object.assign(quien === 'robot' ? { robot: 'robot-de-mentira' } : quien ? { session: quien } : {}, cuerpo)) } })); return j.ok ? j.data : { ok: false, error: 'ruta: ' + j.error }; };
+  return { ctx, S, pide, anota: (q, senal, x) => pide(q, Object.assign({ action: 'salidaRealAnotar', propiedad: A, senal }, x || {})), lee: (q, x) => pide(q, Object.assign({ action: 'salidaReal' }, x || {})),
+    filas: () => (S.hojas.SalidaReal ? S.hojas.SalidaReal.filas.slice(1) : []) };
+}
+const ver = (r, prop) => (r.salidas || []).filter(x => x.propiedad === prop)[0] || {};
+
+/* 1 · la tabla */
+(() => {
+  const R = caja('1').ctx.srResolver_;
+  const est = (lista, ahora) => { const r = R({ fecha: HOY, hora: '11:00', senales: lista.map(x => ({ que: x[0], ts: gt(x[1]) })), ahora: gt(ahora || '10:59') }); return r.estado + (r.de ? ':' + r.de : ''); };
+  const casos = [
+    ['nadie dijo nada y no es su hora', [], '10:59', 'por_salir'], ['pasó su hora sin otra señal', [], '11:00', 'debio_salir'],
+    ['el huésped escribió que ya salió', [['salio', '08:05']], '', 'ya_salio:huesped'], ['lo avisó recepción', [['recepcion', '08:05']], '', 'ya_salio:recepcion'], ['lo confirmó el equipo', [['vacio', '08:05']], '', 'ya_salio:equipo'],
+    ['«ya salió» sigue igual después de la hora', [['salio', '08:05']], '15:00', 'ya_salio:huesped'],
+    ['«hay alguien» le gana a la hora', [['hay_alguien', '10:30']], '12:00', 'hay_huesped:equipo'], ['«hay alguien» le gana al mensaje de antes', [['salio', '08:00'], ['hay_alguien', '08:30']], '', 'hay_huesped:equipo'],
+    ['«hay alguien» le gana al mensaje de después', [['hay_alguien', '08:30'], ['salio', '08:40']], '', 'hay_huesped:equipo'], ['después de «hay alguien», recepción sí lo cambia', [['hay_alguien', '08:30'], ['recepcion', '08:50']], '', 'ya_salio:recepcion'],
+    ['después de «hay alguien», el equipo lo confirma vacío', [['hay_alguien', '08:30'], ['vacio', '09:00']], '', 'ya_salio:equipo'],
+    ['entre dos «ya salió» gana la más fuerte', [['salio', '08:00'], ['recepcion', '08:10'], ['vacio', '09:00']], '', 'ya_salio:equipo'], ['también si la más fuerte llegó primero', [['vacio', '08:00'], ['salio', '09:00']], '', 'ya_salio:equipo'],
+    ['el huésped se corrige', [['salio', '08:00'], ['adentro', '08:05']], '', 'hay_huesped:huesped'], ['el huésped escribe que sigue adentro aunque recepción dijo que salió', [['recepcion', '08:00'], ['adentro', '08:05']], '', 'hay_huesped:huesped'],
+    ['y luego sí sale', [['salio', '08:00'], ['adentro', '08:05'], ['salio', '09:00']], '', 'ya_salio:huesped'], ['«sigo adentro» de antes de su hora, pasada la hora, es una suposición', [['salio', '08:00'], ['adentro', '08:05']], '11:00', 'debio_salir'],
+    ['«sigo adentro» de después de su hora le gana a la hora', [['salio', '10:00'], ['adentro', '11:20']], '12:00', 'hay_huesped:huesped'], ['lo que vio el equipo no lo suelta un mensaje de «sigo adentro»', [['hay_alguien', '08:00'], ['adentro', '08:05'], ['salio', '08:20']], '', 'hay_huesped:equipo'],
+    ['el orden de llegada no importa, importa la hora', [['adentro', '08:05'], ['salio', '08:00']], '', 'hay_huesped:huesped']
+  ];
+  casos.forEach(c => ok(est(c[1], c[2] || '10:59') === c[3], c[0] + ' → ' + c[3] + (est(c[1], c[2] || '10:59') === c[3] ? '' : ' (salió ' + est(c[1], c[2] || '10:59') + ')')));
+})();
+
+/* 2 · la hora de salida */
+(() => {
+  const c = caja('1'), h = c.ctx.srHoraDeReserva_;
+  ok(h({ check_out: '2026-12-30T14:00:00-06:00' }) === '14:00' && h({ check_out: '2026-12-30T20:00:00Z' }) === '14:00' && h({ check_out: '2026-12-30T14:00:00' }) === '14:00', 'la hora de la reserva se lee en hora de Guatemala, con o sin zona');
+  ok(!h({ check_out: '2026-12-30T11:00:00-06:00' }) && !h({ check_out: '2026-12-30T09:00:00-06:00' }) && !h({ departure_date: '2026-12-30' }) && !h({ check_out: '2026-12-30T23:30:00-06:00' }) && !h(null), 'la de siempre, una más temprana, sin hora o absurda no cuentan');
+  c.S.ahora = gt('12:00');
+  ok(ver(c.lee('jefe'), A).estado === 'debio_salir' && ver(c.lee('jefe'), B).estado === 'por_salir', 'a las 12:00 debió salir el de las 11:00 y no el de las 13:00');
+  ok(c.anota('adm', 'hora', { hora: '15:00' }).ok && ver(c.lee('jefe'), A).estado === 'por_salir' && ver(c.lee('jefe'), A).hora === '15:00', 'con salida tarde aprobada cuenta la hora aprobada');
+  c.S.ahora = gt('15:00'); ok(ver(c.lee('jefe'), A).estado === 'debio_salir', 'y al llegar esa hora, debió salir');
+  ok(c.anota('adm', 'hora', { propiedad: C, fecha: '2026-12-31', hora: '14:00' }).ok, 'la hora se puede aprobar desde antes');
+  ['25:00', '3pm', '', null, '21:30', { a: 1 }].forEach(x => ok(c.anota('adm', 'hora', { hora: x }).error === 'hora', 'hora que no vale: ' + JSON.stringify(x)));
+  ok(c.anota('adm', 'hora', { fecha: '2026-12-29', hora: '14:00' }).error === 'fecha', 'la hora de un día pasado no se cambia');
+})();
+
+/* 2b · la sincronización de reservas solo anota la hora tarde, y solo con el interruptor puesto */
+(() => {
+  const trae = modo => { const c = caja(modo), g = {};
+    c.S.props.HOSPITABLE_TOKEN = 'x'; c.ctx.fetchHospitableListings_ = () => ({ ok: true, data: [{ id: 'p1', name: A, bedrooms: 1 }, { id: 'p2', name: B, bedrooms: 1 }] }); c.ctx.resLecturaDudosa_ = () => '';
+    c.ctx.resPagina_ = () => ({ data: [{ id: 'r1', status: 'accepted', property_id: 'p1', arrival_date: '2026-12-27', departure_date: HOY, check_out: HOY + 'T11:00:00-06:00' }, { id: 'r2', status: 'accepted', property_id: 'p2', arrival_date: '2026-12-27', departure_date: HOY, check_out: HOY + 'T13:00:00-06:00' }] });
+    c.ctx.saveConfig = (k, v) => { g[k] = v; }; delete c.S.props.EPI_SALIDA_HORAS; const r = c.ctx.syncReservas(21); return { r, reservas: g.reservas || [], horas: c.S.props.EPI_SALIDA_HORAS }; };
+  const e = trae('ensayo'), n = trae(null);
+  ok(e.horas === JSON.stringify({ [HOY + '|z10ejemplo102']: '13:00' }), 'con el interruptor, la sincronización apunta solo la hora de quien sale más tarde');
+  ok(n.r.ok && n.horas === undefined, 'apagada, no apunta ninguna');
+  ok(e.reservas.length === 2 && JSON.stringify(e.reservas) === JSON.stringify(n.reservas) && !/13:00/.test(JSON.stringify(e.reservas)), 'la copia de reservas queda igual que siempre, encendida o apagada');
+})();
+
+/* 3 · el interruptor y quién ve qué */
+(() => {
+  [null, '0', 'si', 'true'].forEach(v => { const c = caja(v); ok(c.lee('robot').error === 'apagado' && c.anota('robot', 'salio').error === 'apagado' && !c.S.cfg && !c.S.hojas.SalidaReal, 'apagada (' + v + '): no lee la configuración ni crea la hoja'); });
+  const e = caja('ensayo');
+  ok(e.anota('robot', 'salio').modo === 'ensayo' && e.filas().length === 1, 'en ensayo guarda la señal');
+  ok(e.lee('robot').ok && e.lee('jefe').salidas.length === 2, 'en ensayo la ven el robot y el administrador principal');
+  ['ana', 'sup', 'adm'].forEach(q => ok(e.lee(q).error === 'apagado' && e.anota(q, 'vacio').error === 'apagado', 'en ensayo no existe para ' + q));
+  const c = caja('1', { schedules: [{ id: 's3', fecha: HOY, propiedad: B, vendorId: 'v1', tipo: 'Limpieza', estado: 'cancelada' }, { id: 's4', fecha: HOY, propiedad: B, vendorId: 'v1', tipo: 'Limpieza', estado: 'tentativa' }, { id: 's5', fecha: HOY, propiedad: B, vendorId: 'v1', tipo: 'Mantenimiento', estado: 'confirmada' }] });
+  ok(c.lee('ana').salidas.map(x => x.propiedad).join() === A, 'el equipo ve solo su ruta: ni la cancelada, ni la tentativa, ni un mantenimiento');
+  ok(c.lee('sup').salidas.length === 2 && c.lee('adm').salidas.length === 2, 'supervisión y administración ven las salidas de hoy');
+  ok(c.lee('').ok === false && c.lee('ajeno').ok === false && !c.lee('').salidas && !c.lee('ajeno').salidas, 'sin sesión, o con una cuenta que no es de Epi, nada');
+  ok(c.lee('jefe', { fecha: '2026-12-31' }).salidas.map(x => x.propiedad).join() === C && c.lee('jefe', { fecha: 'mañana' }).error === 'fecha' && c.lee('jefe', { fecha: '2026-99-99' }).error === 'fecha', 'otro día se lee por su fecha; una mala se rechaza');
+})();
+
+/* 4 · quién dice qué */
+(() => {
+  const c = caja('1');
+  ['ana', 'sup', 'adm', 'jefe'].forEach(q => ok(c.anota(q, 'salio').error === 'permiso' && c.anota(q, 'adentro').error === 'permiso', 'lo que escribió el huésped solo lo manda el Hub, no ' + q));
+  ok(c.anota('ana', 'recepcion').error === 'permiso' && c.anota('sup', 'recepcion').error === 'permiso' && c.anota('ana', 'hora', { hora: '14:00' }).error === 'permiso', 'ni recepción ni la hora las pone el equipo');
+  ok(c.anota('robot', 'vacio').error === 'permiso' && c.anota('robot', 'hay_alguien').error === 'permiso', 'el robot no puede decir lo que solo ve una persona ahí');
+  ok(c.anota('luz', 'vacio').error === 'permiso' && c.anota('ajeno', 'vacio').ok === false && c.anota('', 'vacio').ok === false, 'quien no tiene esa limpieza no la marca');
+  ok(!c.filas().length, 'nada de lo rechazado se guardó');
+  ok(c.anota('ana', 'hay_alguien').salida.estado === 'hay_huesped' && c.anota('ana', 'vacio').salida.texto === 'Lo confirmó el equipo', 'quien tiene la limpieza dice «todavía hay alguien» y después «está vacío»');
+  ok(c.anota('robot', 'salio', { propiedad: C }).error === 'sin_salida' && c.anota('robot', 'salio', { propiedad: 'Z99 - Nada - 1' }).error === 'sin_salida', 'un apartamento que no sale hoy se rechaza');
+  ok(c.anota('robot', 'salio', { propiedad: C, fecha: '2026-12-31' }).error === 'fecha' && c.anota('robot', 'salio', { ts: gt('23:00', '2026-12-29') }).error === 'fecha' && c.anota('robot', 'salio', { ts: gt('10:00') }).error === 'fecha', 'ni otro día, ni un mensaje de ayer, ni uno del futuro');
+  ['', 'constructor', '__proto__', null, ['salio']].forEach(x => ok(c.anota('robot', x).error === 'senal', 'señal que no existe: ' + JSON.stringify(x)));
+  ok(caja('1', { ocupado: true }).anota('robot', 'salio').error === 'ocupado', 'sin candado responde «ocupado» y no escribe');
+})();
+
+/* 5 · lo que sale */
+(() => {
+  const c = caja('1');
+  const r = c.anota('robot', 'salio', { ts: gt('08:05'), propiedad: 'z10-ejemplo-101', huesped: 'Nombre Inventado', mensaje: 'texto inventado', codigo: 'X1' });
+  ok(r.ok && r.cambio && r.salida.propiedad === A && r.salida.hora === '08:05' && r.salida.texto === 'El huésped escribió que ya salió', 'la señal lleva la hora en que lo escribió y el nombre del apartamento de siempre');
+  ok(!/Inventado|inventado|X1/.test(JSON.stringify(c.filas())), 'lo que venga de más (nombre, mensaje, código) no se guarda');
+  c.anota('ana', 'vacio');
+  ok(c.lee('ana').salidas.concat(c.lee('robot').salidas).every(x => Object.keys(x).join() === 'propiedad,estado,texto,hora') && !/v1|prueba\.test/.test(JSON.stringify(c.lee('jefe'))), 'sale solo el apartamento, el estado, su texto y la hora: tampoco quién del equipo lo dijo');
+  ok(c.S.avisos === 0, 'nadie recibe un correo ni un aviso');
+})();
+
+/* 6 · la hoja */
+(() => {
+  const c = caja('1');
+  c.anota('robot', 'salio', { ts: gt('08:05') });
+  ok(c.anota('robot', 'salio', { ts: gt('08:05') }).ya && c.anota('robot', 'salio', { ts: gt('08:30') }).ya && JSON.parse(c.filas()[0][1]).senales.length === 1, 'la misma señal repetida no se suma');
+  c.anota('robot', 'adentro', { ts: gt('08:40') }); c.anota('ana', 'hay_alguien'); c.S.ahora = gt('10:00'); c.anota('adm', 'recepcion');
+  ok(c.anota('robot', 'salio', { ts: gt('08:05') }).ya, 'una señal vieja que el Hub repite tarde tampoco se suma');
+  ok(c.filas().length === 1 && JSON.parse(c.filas()[0][1]).senales.map(s => s.que).join() === 'salio,adentro,hay_alguien,recepcion', 'una fila por apartamento y día, con todo lo que se dijo');
+  ok(c.S.candado === c.S.sueltos && c.S.candado > 0, 'el candado siempre se suelta');
+  const t = caja('1'); for (let i = 0; i < 130; i++) { t.S.ahora += 1000; t.anota('ana', i % 2 ? 'vacio' : 'hay_alguien'); }
+  ok(JSON.parse(t.filas()[0][1]).senales.length === 100 && t.anota('robot', 'salio', { ts: gt('09:00') }).ok && t.anota('adm', 'recepcion').ok, 'tocar muchas veces tiene tope y no deja sin lugar a los demás');
+  const f = c.S.hojas.SalidaReal.filas; f.splice(1, 0, ['2026-10-01|z10ejemplo101', '{}'], ['2026-10-02|z10ejemplo101', '{}']);
+  c.anota('robot', 'salio', { propiedad: B, ts: gt('09:59') });
+  ok(c.S.hojas.SalidaReal.borradas === 2 && c.filas().length === 2 && c.filas()[1][0] === HOY + '|z10ejemplo102', 'lo de hace más de 60 días se limpia y lo de hoy queda');
+  const d = caja('1'); d.anota('robot', 'salio', { ts: gt('08:05') }); d.S.hojas.SalidaReal.filas[1][1] = 'roto';
+  ok(d.anota('ana', 'vacio').error === 'fila' && d.S.hojas.SalidaReal.filas[1][1] === 'roto' && d.lee('jefe').ok, 'una fila que no se puede leer no se pisa ni tumba la lectura');
+})();
+process.exit(fallo);

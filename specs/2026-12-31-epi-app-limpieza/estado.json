@@ -1,0 +1,23 @@
+{
+  "kit": "construir",
+  "nombre": "epi-app-limpieza",
+  "repo": "Epi-spacioam",
+  "rama": "claude/epi-app-limpieza",
+  "fase": "construir",
+  "hechas": [
+    {
+      "fase": "recibir",
+      "fecha": "2026-12-31"
+    },
+    {
+      "fase": "especificar",
+      "fecha": "2026-12-31"
+    },
+    {
+      "fase": "construir",
+      "fecha": "2026-12-31",
+      "nota": "T1 · Salida real (servidor): apagada en los dos repos; Hub en la rama claude/salida-real"
+    }
+  ],
+  "espera": "Juan: elegir la pantalla de hoy (A · B · C) y el sí para encender el ensayo (SALIDA_REAL en el Hub y EPI_SALIDA_REAL en Epi)"
+}
