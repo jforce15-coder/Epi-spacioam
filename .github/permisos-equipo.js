@@ -165,5 +165,19 @@ for (const [q, id] of [['ana', 'v3'], ['eva', 'v4'], ['ext', 'v5'], ['segundo', 
     w.hojas.Usuarios = [H, ['U0', 'jefa' + T, '', 'activo', 'admin_principal', h('larga-1')], ['U2', 'Ana' + T, '', 'activo', 'tecnico_limpieza', ''], ['U3', 'eva' + T, '', 'suspendido', 'supervisor', h('x')], ['U5', 'otro' + T, 'ext' + T, 'activo', '', h('x')], ['U6', 'marcado' + T, '', 'activo', 'admin_secundario', h('x')]];
     const n = { activos: 6, listos: 2, sinCuenta: 1, sinPermiso: 1, suspendidos: 1, sinClaveNueva: 1, faltan: 4 }, c = (q, m) => w.pide(q, Object.assign({ action: 'cuentaAccesos' }, m));
     ok(igual(c('', { robot: ROBOT }).data, n) && igual(c('jefa').data, n), 'cuentas: solo números, para el robot y el administrador principal'); ok(['ana', 'eva', 'segundo', ''].every(q => !c(q).ok), 'cuentas: nadie más las pide'); }
+  /* Las corridas que se piden a mano («programar», «revisarMatutina», «redSalidas»): administración o el robot del Hub */
+  for (const [accion, fn] of [['programar', 'cronProgramar18'], ['revisarMatutina', 'cronRevisar06'], ['redSalidas', 'redSalidas_']]) {
+    const w = mundo(); let n = 0, args = null; w.cx[fn] = (...a) => { n++; args = a; return { corrida: fn }; };   // la corrida de verdad no se prueba aquí: solo quién llega a ella
+    const pide = (q, mas) => w.pide(q, Object.assign({ action: accion, fecha: '2026-01-02' }, mas)), corre = r => r.ok === true && igual(r.data, { corrida: fn });
+    for (const q of ['jefa', 'marcado', 'segundo']) { const antes = n, r = pide(q); ok(corre(r) && n === antes + 1, accion + ': ' + q + ' (administración) la corre'); }
+    { const antes = n, r = pide('', { robot: ROBOT }); ok(corre(r) && n === antes + 1, accion + ': el robot del Hub la corre'); }
+    if (accion === 'redSalidas') { ok(args[0] === '2026-01-02' && args[1].tentativas === true, 'redSalidas: lleva la fecha pedida y deja tentativas'); pide('', { robot: ROBOT, tentativas: false }); ok(args[1].tentativas === false, 'redSalidas: sin tentativas si así se pide'); }
+    const tope = n;
+    for (const q of ['ana', 'eva', 'ext', 'baja', 'nadie']) { const r = pide(q); ok(r.ok === false && /administrador/.test(r.error) && n === tope, accion + ': ' + q + ' no la corre'); }
+    { const r = pide(''); ok(r.ok === false && n === tope, accion + ': sin sesión no corre'); }
+    { const r = pide('', { robot: 'otra-llave' }); ok(r.ok === false && n === tope, accion + ': con una llave que no es la del robot no corre'); }
+    w.props.SESION_EXIGIR = '1';
+    { const r = pide(''), r2 = pide('', { robot: ROBOT }); ok(r.ok === false && corre(r2) && n === tope + 1, accion + ': con la sesión exigida, igual (sin sesión no, el robot sí)'); }
+  }
   console.log(bien + ' bien'); process.exit(fallo);
 })();
