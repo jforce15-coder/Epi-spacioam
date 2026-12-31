@@ -6,6 +6,7 @@
    4. quién puede mandar cada señal, y lo que se rechaza;
    5. lo que sale: apartamento, estado, texto fijo y hora; nadie recibe un aviso;
    6. la hoja: una fila por apartamento y día, nada de lo dicho se borra, lo repetido no se suma, y a los 60 días se limpia.
+   7. la pantalla «La ruta»: a quién le sale, encenderla con una sola persona y lo que se tocó sin señal.
    node .github/salida-real.js [carpeta apps-script] */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const DIR = process.argv[2] || path.join(__dirname, '..', 'apps-script');
@@ -21,14 +22,14 @@ function hoja(filas) {
 }
 function caja(modo, o) {
   o = o || {};
-  const S = { ahora: gt('09:00'), props: {}, hojas: {}, avisos: 0, candado: 0, sueltos: 0, cfg: 0 };
+  const S = { ahora: gt('09:00'), props: {}, hojas: {}, avisos: 0, candado: 0, sueltos: 0, cfg: 0, lecturas: 0 };
   if (modo) S.props.EPI_SALIDA_REAL = modo;
   S.props.EPI_SALIDA_HORAS = JSON.stringify({ [HOY + '|z10ejemplo102']: '13:00' });
   class D extends Date { constructor(...a) { if (a.length) super(...a); else super(S.ahora); } static now() { return S.ahora; } }
   const fmt = (d, tz, f) => { const g = new Date(d.getTime() - 6 * 3600000).toISOString(); return f === 'HH:mm' ? g.slice(11, 16) : f === 'yyyy-MM-dd' ? g.slice(0, 10) : g.slice(0, 16).replace('T', ' '); };
   const ctx = {
     console: { log() {}, warn() {}, error() {} }, JSON, Date: D, Math, String, Number, Object, Array, RegExp, isNaN, parseInt, parseFloat, isFinite, encodeURIComponent,
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in S.props ? S.props[k] : null), setProperty: (k, v) => { S.props[k] = String(v); }, deleteProperty: k => { delete S.props[k]; } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k === 'EPI_SALIDA_REAL' && S.lecturas++, k in S.props ? S.props[k] : null), setProperty: (k, v) => { S.props[k] = String(v); }, deleteProperty: k => { delete S.props[k]; } }) },
     CacheService: { getScriptCache: () => ({ get: () => null, getAll: () => ({}), put() {}, putAll() {}, remove() {} }) },
     LockService: { getScriptLock: () => ({ waitLock() { if (o.ocupado) throw new Error('ocupado'); S.candado++; }, tryLock: () => true, releaseLock: () => { S.sueltos++; } }), getUserLock: () => ({ hasLock: () => false, tryLock: () => true, releaseLock() {} }) },
     Utilities: { formatDate: fmt, sleep() {} }, Session: { getScriptTimeZone: () => 'GMT-6' },
@@ -179,5 +180,38 @@ const ver = (r, prop) => (r.salidas || []).filter(x => x.propiedad === prop)[0] 
   ok(c.S.hojas.SalidaReal.borradas === 2 && c.filas().length === 2 && c.filas()[1][0] === HOY + '|z10ejemplo102', 'lo de hace más de 60 días se limpia y lo de hoy queda');
   const d = caja('1'); d.anota('robot', 'salio', { ts: gt('08:05') }); d.S.hojas.SalidaReal.filas[1][1] = 'roto';
   ok(d.anota('ana', 'vacio').error === 'fila' && d.S.hojas.SalidaReal.filas[1][1] === 'roto' && d.lee('jefe').ok, 'una fila que no se puede leer no se pisa ni tumba la lectura');
+})();
+/* 7 · la pantalla «La ruta»: a quién le sale, una sola persona y lo que se toca sin señal */
+(() => {
+  const yo = (c, q) => c.pide(q, { action: 'getConfig' }).yo || {};
+  const sale = modo => { const c = caja(modo); return ['ana', 'luz', 'sup', 'adm', 'jefe', 'ajeno'].filter(q => yo(c, q).ruta === 1).join(); };
+  ok(sale(null) === '' && sale('0') === '' && sale('si') === '' && sale('solo:') === '', 'apagada, la pantalla no le sale a nadie');
+  ok(!('ruta' in yo(caja(null), 'ana')) && yo(caja(null), 'ana').ficha === 'v1', 'y lo que recibe la app al abrir es lo mismo de siempre');
+  ok(sale('ensayo') === 'jefe' && sale('1') === 'ana,luz,sup,adm,jefe', 'en ensayo, solo el administrador principal; encendida, el equipo');
+  ok(sale('solo:v1') === 'ana,jefe' && sale(' SOLO:V1 ') === 'ana,jefe' && sale('solo:v99') === '', 'con una sola persona, ella y el administrador principal; con un id que no existe, nadie');
+  { const w = caja('solo:v99'); ok(['jefe', 'ana', 'robot'].every(q => w.lee(q).error === 'apagado' && w.anota(q, q === 'robot' ? 'salio' : 'vacio').error === 'apagado') && !w.S.hojas.SalidaReal, 'solo:<id que no existe> es apagado para todos: ni lee ni guarda, tampoco el Hub'); }
+  { const m = caja('solo:x39', { vendors: Array.from({ length: 40 }, (_, i) => ({ id: 'x' + i, email: 'x' + i + '@prueba.test', active: true, tipo: 'interno', categoria: 'Limpieza' })) }); yo(m, 'luz'); ok(m.S.lecturas <= 4, 'con 45 fichas, abrir la app lee el interruptor unas pocas veces, no una por ficha (' + m.S.lecturas + ')'); }
+  const c = caja('solo:v1');
+  ok(c.lee('ana').modo === 'piloto' && c.anota('ana', 'vacio').ok, 'esa persona lee y anota');
+  ['luz', 'sup', 'adm'].forEach(q => ok(c.lee(q).error === 'apagado' && c.anota(q, 'vacio', { propiedad: B }).error === 'apagado', 'para ' + q + ' no existe'));
+  ok(c.lee('').ok === false && c.lee('ajeno').ok === false && c.anota('robot', 'salio').ok, 'sin sesión nada, y el Hub sigue anotando');
+  const baja = caja('solo:b1', { papeles: { eva: 'x' }, vendors: [{ id: 'b1', email: 'eva@prueba.test', active: false, tipo: 'interno', categoria: 'Limpieza' }] });
+  ok(baja.lee('eva').ok === false && !yo(baja, 'eva').ruta && baja.lee('robot').error === 'apagado', 'si esa ficha está inactiva, no la ve');
+  ok(caja('1').lee('ana').ruta.join() === 'z10ejemplo101' && !('ruta' in caja('1').lee('robot')), 'la lectura trae los apartamentos de quien pregunta, para notar un cambio de ruta');
+
+  const h = caja('1'); h.S.ahora = gt('10:00');
+  ok(h.anota('ana', 'vacio', { hace: 80 * 60000 }).salida.hora === '08:40', 'lo que tocó sin señal lleva la hora en que lo tocó');
+  [-1, 'x', 11 * 3600000, {}].forEach(x => ok(h.anota('ana', 'hay_alguien', { hace: x }).error === 'fecha', 'un «hace» que no vale: ' + String(x)));
+  ok(h.anota('ana', 'vacio', { ts: gt('07:00') }).ya, 'el equipo no pone la hora: solo cuánto hace');
+  const dos = { schedules: [{ id: 's8', fecha: HOY, propiedad: A, vendorId: 'v2', tipo: 'Limpieza profunda', estado: 'confirmada' }] };
+  const t = caja('1', dos); t.S.ahora = gt('10:00'); t.anota('ana', 'vacio'); t.anota('luz', 'hay_alguien', { hace: 60 * 60000 });
+  ok(ver(t.lee('ana'), A).estado === 'ya_salio' && ver(t.lee('ana'), A).hora === '10:00', 'un «todavía hay alguien» viejo de otra persona, que llega tarde, no tapa el «está vacío» de después');
+  t.S.ahora = gt('10:30'); ok(!t.anota('ana', 'hay_alguien').ya && ver(t.lee('ana'), A).estado === 'hay_huesped', 'y uno nuevo sí cuenta, aunque el viejo haya llegado de último');
+  ok(t.anota('ana', 'hay_alguien', { hace: 1000 }).ya, 'mandar dos veces lo mismo no lo suma');
+  { const v = caja('1'); v.S.ahora = gt('10:00'); v.anota('ana', 'hay_alguien'); v.S.ahora = gt('10:30'); const r = v.anota('ana', 'vacio', { hace: 90 * 60000 }), x = ver(v.lee('ana'), A);
+    ok(r.ok && !r.cambio && x.estado === 'hay_huesped' && x.hora === '10:00', 'misma persona, otro aparato: su «está vacío» de las 9:00, guardado sin señal, llega 10:30 y no le gana al «hay alguien» de las 10:00');
+    v.S.ahora = gt('10:40'); v.anota('ana', 'vacio'); ok(ver(v.lee('ana'), A).estado === 'ya_salio', 'y si después toca de nuevo «está vacío», eso sí cuenta'); }
+  const z = caja('1'); z.S.ahora = gt('10:00') + 20000; z.anota('ana', 'vacio', { hace: 1000 }); z.anota('ana', 'hay_alguien', { hace: 15000 });
+  ok(ver(z.lee('ana'), A).estado === 'hay_huesped', 'lo de una misma persona queda en el orden en que lo tocó, aunque la primera haya tardado más en llegar');
 })();
 process.exit(fallo);

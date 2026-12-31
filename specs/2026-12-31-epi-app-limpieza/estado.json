@@ -17,7 +17,12 @@
       "fase": "construir",
       "fecha": "2026-12-31",
       "nota": "T1 · Salida real (servidor): apagada en los dos repos; Hub en la rama claude/salida-real"
+    },
+    {
+      "fase": "construir",
+      "fecha": "2026-12-31",
+      "nota": "T2 · Pantalla de hoy (C · La ruta): apagada, en la rama claude/epi-la-ruta, encima de T1"
     }
   ],
-  "espera": "Juan: elegir la pantalla de hoy (A · B · C) y el sí para encender el ensayo (SALIDA_REAL en el Hub y EPI_SALIDA_REAL en Epi)"
+  "espera": "Juan: el sí para encenderla con una sola persona (EPI_SALIDA_REAL = solo:<id de su ficha>)"
 }
