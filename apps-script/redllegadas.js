@@ -17,11 +17,12 @@
         apartamento y la llegada pasaron N días o más, se propone un «Repaso» el día de la llegada como TENTATIVA
         (origen «red»: nadie recibe ruta hasta que un administrador la confirme) y se avisa (llegRepasos_). N es la
         propiedad del script EPI_REPASO_DIAS; sin ella, o con 0, la regla no hace nada (Juan todavía no decide el
-        número). Corre para las llegadas de hoy en cronRevisar06 y en cada cronSyncReservas (la reserva que entra
-        el mismo día) y para las de mañana en cronProgramar18. Sin ningún formulario del apartamento en la hoja no
+        número). Corre para las llegadas de hoy en cronRevisar06 (solo en la corrida del activador) y en cada
+        cronSyncReservas (la reserva que entra el mismo día) y para las de mañana en cronProgramar18. Sin ningún formulario del apartamento en la hoja no
         propone nada: solo lo anota en la bitácora.
-   Los avisos van solo a los administradores: el correo de siempre (notify) y el aviso de la app (pushEpi_), si tiene
-   sus llaves. Nada le llega al huésped ni al equipo. Una falla de esta red nunca tumba el reparto: en Código.js cada
+   Los avisos van solo a los administradores: el correo de siempre (notify), con el detalle, y el aviso de la app
+   (pushEpi_), si tiene sus llaves, que solo dice cuántas llegadas son (sin nombres ni fechas). Un apartamento cuenta
+   como avisado solo si algo salió. Nada le llega al huésped ni al equipo. Una falla de esta red nunca tumba el reparto: en Código.js cada
    llamada va en su try/catch.
    Check con dobles: .github/red-llegadas.js. */
 
@@ -130,14 +131,20 @@ function llegMarcas_(hoy) {
   Object.keys(m).forEach(function (f) { if (f < hoy) delete m[f]; });
   return m;
 }
+/* Leer y volver a escribir las marcas va con el candado del script (como en redsalidas.js): dos corridas a la vez no se
+   pisan. Sin candado no escribe y responde false. */
 function llegMarcar_(hoy, fecha, claves) {
-  if (!claves || !claves.length) return;
+  if (!claves || !claves.length) return false;
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) { console.error("red de llegadas, marcas: no hubo candado"); return false; }
   try {
     var m = llegMarcas_(hoy);
     m[fecha] = m[fecha] || {};
     claves.forEach(function (c) { m[fecha][c] = 1; });
     PropertiesService.getScriptProperties().setProperty(LLEG_MARCAS_PROP_, JSON.stringify(m));
-  } catch (e) { console.error("red de llegadas, marcas: " + e); }
+    return true;
+  } catch (e) { console.error("red de llegadas, marcas: " + e); return false; }
+  finally { lock.releaseLock(); }
 }
 
 /* Cómo se llama quien tiene el trabajo (nunca su correo). "" si la fila no tiene persona. */
@@ -147,15 +154,33 @@ function llegPersona_(s, vendors) {
   return (v && ([v.primerNombre, v.primerApellido].filter(Boolean).join(" ") || v.name)) || "una persona que no está en el equipo";
 }
 
-/* Correo a los administradores y, si los avisos de la app tienen sus llaves, aviso a su teléfono. */
+/* Correo a los administradores y, si los avisos de la app tienen sus llaves, aviso a su teléfono. Responde true solo si
+   algo salió: al menos un correo (notify dice cuántos) o el aviso de la app. Si no salió nada lo anota en la bitácora y
+   quien llama no marca el apartamento como avisado. */
 function llegAvisar_(vendors, asunto, cuerpo, tituloPush, textoPush) {
-  var admins = (vendors || []).filter(function (v) { return v && v.isAdmin && v.active && v.email; });
-  if (!admins.length) return false;
-  notify({ to: admins.map(function (v) { return v.email; }), subject: asunto, body: cuerpo });
-  try {
-    if (typeof pushEpi_ === "function") pushEpi_(admins.map(function (v) { return v.id; }), tituloPush, textoPush, EMAIL_APP_URL + "/");
-  } catch (e) { console.error("red de llegadas, aviso de la app: " + e); }
-  return true;
+  var admins = (vendors || []).filter(function (v) { return v && v.isAdmin && v.active; });
+  var correos = admins.map(function (v) { return v.email; }).filter(Boolean);
+  var ids = admins.map(function (v) { return v.id; }).filter(function (x) { return x != null && x !== ""; });
+  var salio = false;
+  if (correos.length) {
+    try { var r = notify({ to: correos, subject: asunto, body: cuerpo }); salio = !!(r && r.sent > 0); } catch (e) { console.error("red de llegadas, correo: " + e); }
+  }
+  if (ids.length) {
+    try {
+      var p = typeof pushEpi_ === "function" ? pushEpi_(ids, tituloPush, textoPush, EMAIL_APP_URL + "/") : null;
+      if (p && p.ok) salio = true;
+    } catch (e2) { console.error("red de llegadas, aviso de la app: " + e2); }
+  }
+  if (!salio) {
+    try { bitLog_("error", "Red de llegadas: el aviso «" + asunto + "» no salió ni por correo ni por la app" +
+      (admins.length ? "" : " (no hay administradores activos)") + ". No queda marcado como avisado.", "red de llegadas"); } catch (e3) {}
+  }
+  return salio;
+}
+
+/* El texto del aviso de la app: solo cuántas son y dónde está el detalle. Sin nombres ni fechas. */
+function llegTextoPush_(n, una, varias) {
+  return (n === 1 ? "1 " + una : n + " " + varias) + ". El detalle está en tu correo y en Programación.";
 }
 
 /* ── R2 · llegada de hoy con la limpieza sin hacer (1:00 pm) ── */
@@ -198,9 +223,8 @@ function llegCorte13_(cfg, vendors, hoy) {
   var enviado = llegAvisar_(vendors,
     uno ? "Llegada de hoy sin limpieza: " + nuevas[0].propiedad : "Llegadas de hoy sin limpieza (" + nuevas.length + ")",
     llegTextoCorte_(nuevas, vendors, hoy),
-    uno ? "Llegada de hoy sin limpieza" : nuevas.length + " llegadas de hoy sin limpieza",
-    (uno ? nuevas[0].propiedad : nuevas.map(function (x) { return x.propiedad; }).join(", ")) +
-      ": el huésped entra a las " + LLEG_HORA_ENTRADA_ + " y la limpieza no está hecha. Míralo en Programación.");
+    "Llegadas de hoy sin limpieza",
+    llegTextoPush_(nuevas.length, "llegada de hoy sigue con la limpieza sin hacer", "llegadas de hoy siguen con la limpieza sin hacer"));
   if (enviado) llegMarcar_(hoy, hoy, nuevas.map(function (x) { return "c" + x.clave; }));
   return { ok: true, llegadas: rv.llegadas, faltan: faltan.length, avisadas: enviado ? nuevas.length : 0 };
 }
@@ -337,8 +361,9 @@ function llegRepasos_(dia) {
     var enviado = llegAvisar_(vendors,
       uno ? "Llegada del " + fecha + ": repaso por confirmar en " + porAvisar[0].propiedad : "Llegadas del " + fecha + ": repasos por confirmar (" + porAvisar.length + ")",
       llegTextoRepasos_(porAvisar, fecha),
-      uno ? "Repaso por confirmar" : porAvisar.length + " repasos por confirmar",
-      porAvisar.map(function (x) { return x.propiedad; }).join(", ") + ": recibe huésped el " + fecha + " y lleva varios días sin limpieza. Confirma el repaso en Programación.");
+      "Repasos por confirmar",
+      llegTextoPush_(porAvisar.length, "llegada de " + (dia ? "mañana" : "hoy") + " es a un apartamento que lleva días sin limpieza",
+        "llegadas de " + (dia ? "mañana" : "hoy") + " son a apartamentos que llevan días sin limpieza"));
     if (enviado) { avisadas = porAvisar.length; llegMarcar_(hoy, fecha, porAvisar.map(function (x) { return "r" + x.clave; })); }
   }
   return { ok: true, fecha: fecha, repasos: lista.length, tentativas: nuevas.length, bajas: bajas, avisadas: avisadas };

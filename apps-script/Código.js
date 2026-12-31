@@ -2850,8 +2850,9 @@ function cronRevisar06(e) {
     console.error("cronRevisar06:", e);
     return { ok: false, error: e.toString() };
   } finally {
-    /* Red de llegadas de hoy (redllegadas.js), después de guardar el reparto. Apagada sin EPI_REPASO_DIAS. */
-    try { llegRepasos_(0); } catch (eL) { console.error("red de llegadas: " + eL); }
+    /* Red de llegadas de hoy (redllegadas.js), después de guardar el reparto y solo cuando la corrida es del activador
+       (trae su evento), igual que mantSalidasCron_. Apagada sin EPI_REPASO_DIAS. */
+    try { if (e && e.triggerUid) llegRepasos_(0); } catch (eL) { console.error("red de llegadas: " + eL); }
   }
 }
 
