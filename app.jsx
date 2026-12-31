@@ -9522,6 +9522,9 @@ var RUTA_PASOS=["Voy","Llegué","Limpio","Fotos"];
 var RUTA_TOCA="toca antes de entrar";
 function rutaClave(p){ return normalize(p).replace(/[^a-z0-9]/g,""); }   /* la misma llave que nk_ en el servidor */
 function rutaHM(ms){ var t=new Date(ms); return isNaN(t)?"":new Date(t.getTime()-6*3600000).toISOString().slice(11,16); }   /* hora de Guatemala */
+/* Por dentro las horas van en 24 («13:00», para comparar); lo que se ve sale de aquí, en 12 («1:00 p. m.»), como en el Hub. */
+function rutaHora(hm){ var x=/^(\d{1,2}):(\d{2})/.exec(hm||""); return x?((x[1]%12)||12)+":"+x[2]+"\u00a0"+(x[1]<12?"a.":"p.")+"\u00a0m.":""; }
+function rutaALas(hm){ var h=rutaHora(hm); return (/^1:/.test(h)?"a la ":"a las ")+h; }
 function rutaNombre(p){ var x=SCHED.partes(p); return x.unidad?{grande:x.unidad,chico:x.edificio,todo:x.edificio+" "+x.unidad}:{grande:x.edificio||x.full,chico:x.zona,todo:[x.zona,x.edificio].filter(Boolean).join(" ")||x.full}; }
 /* Las limpiezas de hoy de esta persona, con lo mínimo. Es lo que se guarda para abrir sin señal. */
 function rutaLista(mias, ix, hoy){
@@ -9530,7 +9533,7 @@ function rutaLista(mias, ix, hoy){
     return {id:String(s.id||rutaClave(s.propiedad)+i), propiedad:String(s.propiedad||"").slice(0,80), profunda:!!SCHED.esProfunda(s.tipo), entra:!!s.entradaHoy, hora:horaOk(s.hora,SCHED.HORA_INI), hecha:c.estado==="hecha"?(rutaHM(Number(c.rep.createdAt))||"hoy"):""};
   });
 }
-/* o = { lista, salidas, ruta, pasos, cola, hm } → una fila por limpieza, en el orden de la ruta. rango: qué tan pronto toca (null = todavía no). */
+/* o = { lista, salidas, ruta, pasos, cola, hm } → una fila por limpieza. rango: qué tan pronto toca (null = todavía no). */
 function rutaFilas(o){
   var sal={}, mia=null;
   (o.salidas||[]).forEach(function(x){ sal[rutaClave(x.propiedad)]=x; });
@@ -9542,17 +9545,21 @@ function rutaFilas(o){
     else if(!o.salidas||(mia&&!mia[c])) e={estado:"sin_dato",texto:"No sabemos si ya salió: "+RUTA_TOCA,hora:s.hora};
     else e={estado:"sin_salida",texto:"Hoy no sale nadie de aquí: "+RUTA_TOCA,hora:s.hora};
     if(p.hay&&!q&&/^sin_/.test(e.estado)) e={estado:"hay_huesped",texto:"Dijiste que todavía hay alguien",hora:rutaHM(p.ts)};
-    if(e.estado==="por_salir") e=o.hm>=e.hora?{estado:"debio_salir",texto:"Ya pasó la hora de salida: "+RUTA_TOCA,hora:e.hora}:{estado:"por_salir",texto:"Sale a las "+e.hora,hora:e.hora};
+    if(e.estado==="por_salir") e=o.hm>=e.hora?{estado:"debio_salir",texto:"Ya pasó la hora de salida: "+RUTA_TOCA,hora:e.hora}:{estado:"por_salir",texto:"Sale "+rutaALas(e.hora),hora:e.hora};
     if(e.estado==="hay_huesped"&&n>1) n=1;   /* avisaron que hay alguien: se vuelve a la puerta */
     var est=s.hecha?"listo":n>1?"limpiando":e.estado;
     var rango=s.hecha?null:n>0?0:est==="ya_salio"||est==="sin_salida"?1:est==="debio_salir"?2:est==="sin_dato"&&o.hm>=s.hora?3:null;
     return {id:s.id, propiedad:s.propiedad, nombre:rutaNombre(s.propiedad), profunda:s.profunda, entra:s.entra, est:est, salida:e.estado, n:s.hecha?4:n, ts:p.ts||0, i:i, rango:rango, espera:!!q,
-      hora:s.hecha?(s.hecha==="hoy"?"":s.hecha):e.hora, texto:s.hecha?"Con su formulario":n===3?"Falta subir las fotos":n===2?(p.ts?"Empezaste a las "+rutaHM(p.ts):"En eso estás"):e.texto};
+      hora:s.hecha?(s.hecha==="hoy"?"":s.hecha):e.hora, texto:s.hecha?"Con su formulario":n===3?"Falta subir las fotos":n===2?(p.ts?"Empezaste "+rutaALas(rutaHM(p.ts)):"En eso estás"):e.texto};
   });
 }
 /* A cuál ir: la que ya empezó; si no, la que ya quedó libre, y primero donde entra alguien hoy. null = ninguna todavía. */
 function rutaAhora(filas){
   return filas.filter(function(f){ return f.rango!==null; }).sort(function(a,b){ return a.rango-b.rango||(a.rango===0?b.ts-a.ts:0)||(b.entra?1:0)-(a.entra?1:0)||a.i-b.i; })[0]||null;
+}
+/* Cómo se ven: la de ahora primero y las demás por su hora; con la misma hora, en el orden de la ruta. */
+function rutaOrden(filas, ahora){
+  return filas.slice().sort(function(a,b){ return (b===ahora)-(a===ahora)||(a.hora<b.hora?-1:a.hora>b.hora?1:a.i-b.i); });
 }
 function rutaTitular(filas, ahora){
   if(!filas.length) return "Hoy no tienes limpiezas";
@@ -9560,7 +9567,7 @@ function rutaTitular(filas, ahora){
   if(!faltan.length) return "Terminaste por hoy. ¡Gracias!";
   if(ahora) return (ahora.n>1?"Estás en ":ahora.n===1?"Vas a ":"Ahora ve a ")+ahora.nombre.todo;
   var h=faltan.filter(function(f){ return f.est!=="hay_huesped"; }).map(function(f){ return f.hora; }).sort()[0];
-  return h?"Todavía no hay uno libre. El primero, a las "+h:"Todavía hay alguien adentro. Espera un momento";
+  return h?"Todavía no hay uno libre. El primero, "+rutaALas(h):"Todavía hay alguien adentro. Espera un momento";
 }
 function rutaAccion(f){
   if(f.est==="listo") return null;
@@ -9655,13 +9662,18 @@ function LaRuta({vendor, schedules, allSchedules, reps, props, activa, sinRed, s
   },[D.ruta&&D.ruta.join(),firma]);
 
   var ahora=rutaAhora(filas);
+  filas=rutaOrden(filas,ahora);
   var abierta=filas.find(function(f){ return f.id===abre&&f.est!=="listo"; })||ahora||filas.find(function(f){ return f.est!=="listo"; })||null;
   /* Un segundo toque, o una tarjeta que cambió bajo el dedo, no cuenta: el botón de «voy» y el de «está vacío» ocupan el mismo lugar. */
-  var firmaBoton=abierta?abierta.id+abierta.n+abierta.salida:"";
+  var firmaBoton=abierta?abierta.id+abierta.n+abierta.salida+filas.map(function(f){ return f.id; }).join():"";
   React.useLayoutEffect(function(){ toque.current=Date.now(); },[firmaBoton]);
-  /* Tras un toque, la tarjeta abierta queda entera a la vista, arriba del botón roca. Lo que llega solo no mueve la página. */
-  var caja=useRef(null), acomoda=useRef(false);
-  useEffect(function(){ if(!acomoda.current) return; acomoda.current=false; try{ caja.current&&caja.current.scrollIntoView({block:"nearest"}); }catch(_){} });
+  /* Al abrir y tras un toque, la tarjeta abierta queda a la vista y sus botones, arriba del botón roca. Lo que llega solo no mueve la página. */
+  var caja=useRef(null), botones=useRef(null), acomoda=useRef(true);
+  useEffect(function(){
+    if(!acomoda.current||!activa||!caja.current) return;
+    acomoda.current=false;
+    try{ caja.current.scrollIntoView({block:"nearest"}); botones.current&&botones.current.scrollIntoView({block:"nearest"}); }catch(_){}
+  });
   function hacer(f, que){
     if(soloVer||Date.now()-toque.current<700) return;
     toque.current=Date.now(); setNota("");
@@ -9685,10 +9697,12 @@ function LaRuta({vendor, schedules, allSchedules, reps, props, activa, sinRed, s
         {filas.length>0&&<span className="rut-cuenta">{filas.length-faltan} de {filas.length} {filas.length===1?"lista":"listas"}</span>}
       </div>
       <p className="rut-tit" role="status">{rutaTitular(filas,ahora)}</p>
+      {/* Arriba y no al final: ahí lo tapaba el botón roca. */}
+      <button type="button" className="rut-ir" onClick={function(){ onIr("sched"); }}>Ver códigos y mi semana</button>
       {soloVer&&<p className="rut-red">Estás viendo su pantalla. Aquí no se toca nada.</p>}
       {red&&(
         <div className="rut-red" role="status">
-          <span><b>Sin conexión.</b> {desde?"Así estaba a las "+rutaHM(desde)+". ":""}Puede haber cambiado: {RUTA_TOCA}.</span>
+          <span><b>Sin conexión.</b> {desde?"Así estaba "+rutaALas(rutaHM(desde))+" ":""}Puede haber cambiado: {RUTA_TOCA}.</span>
           <button type="button" onClick={function(){ alDia(); if(sinRed) onActualizar&&onActualizar(); }}>Reintentar</button>
         </div>
       )}
@@ -9704,7 +9718,7 @@ function LaRuta({vendor, schedules, allSchedules, reps, props, activa, sinRed, s
           var on=abierta===f, a=rutaAccion(f), listo=f.est==="listo";
           return (
             <li key={f.id} className={listo?"ya":""}>
-              <time>{f.hora}</time>
+              <time>{rutaHora(f.hora).replace(/\u00a0.*/,"")}<small>{rutaHora(f.hora).replace(/^[^\u00a0]*/,"")}</small></time>
               <RutaFigura est={f.est}/>
               <div className={"rut-cj"+(on?" on":"")} ref={on?caja:undefined}>
                 <button type="button" className="rut-mini" aria-expanded={listo?undefined:on} disabled={listo} onClick={function(){ acomoda.current=true; setAbre(f.id); }}>
@@ -9718,15 +9732,16 @@ function LaRuta({vendor, schedules, allSchedules, reps, props, activa, sinRed, s
                 </button>
                 {on&&f.n>0&&<ol className="rut-pasos" aria-label="Tu avance">{RUTA_PASOS.map(function(p,k){ return <li key={p} className={k<f.n?"ya":""}>{p}{k<f.n&&<span className="rut-oculto">, hecho</span>}</li>; })}</ol>}
                 {on&&f.espera&&<p className="rut-esp">Guardado aquí. Se manda solo al volver la señal.</p>}
-                {on&&a&&<button key="gran" type="button" className={"rut-gran"+(a.suave?" suave":"")} disabled={soloVer} onClick={function(){ hacer(f,a.hace); }}>{a.t}</button>}
-                {on&&f.n===1&&<button type="button" className="rut-gran suave" disabled={soloVer} onClick={function(){ hacer(f,"hay_alguien"); }}>Todavía hay alguien</button>}
-                {on&&f.n===2&&<button type="button" className="rut-corrige" disabled={soloVer} onClick={function(){ hacer(f,"hay_alguien"); }}>Me equivoqué, hay alguien</button>}
+                {on&&<div className="rut-bot" ref={botones}>
+                {a&&<button key="gran" type="button" className={"rut-gran"+(a.suave?" suave":"")} disabled={soloVer} onClick={function(){ hacer(f,a.hace); }}>{a.t}</button>}
+                {f.n===1&&<button type="button" className="rut-gran suave" disabled={soloVer} onClick={function(){ hacer(f,"hay_alguien"); }}>Todavía hay alguien</button>}
+                {f.n===2&&<button type="button" className="rut-corrige" disabled={soloVer} onClick={function(){ hacer(f,"hay_alguien"); }}>Me equivoqué, hay alguien</button>}
+                </div>}
               </div>
             </li>
           );
         })}
       </ol>
-      <button type="button" className="rut-gran suave" onClick={function(){ onIr("sched"); }}>Ver códigos y mi semana</button>
     </div>
   );
 }
@@ -22983,7 +22998,7 @@ function GS() {
     + "@keyframes nav-bola{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}"
     + "@keyframes nav-copo{from{transform:translate(0,-10px)}to{transform:translate(18px,420px)}}"
     + "@media (prefers-reduced-motion:reduce){.nav-bola{animation:none}.nav-copo{display:none}}"
-    + ".rut{user-select:none;-webkit-user-select:none;max-width:640px;margin:0 auto;padding:20px 14px calc(120px + env(safe-area-inset-bottom));font-family:Montserrat,sans-serif;color:#3E3F3F;display:flex;flex-direction:column;gap:10px;}"
+    + ".rut{user-select:none;-webkit-user-select:none;max-width:640px;margin:0 auto;padding:20px 14px calc(150px + env(safe-area-inset-bottom));font-family:Montserrat,sans-serif;color:#3E3F3F;display:flex;flex-direction:column;gap:10px;}"
     + ".rut button{font-family:inherit;-webkit-tap-highlight-color:transparent;}.rut button:focus-visible{outline:2px solid #3E3F3F;outline-offset:2px;}"
     + ".rut-hola{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 2px;}.rut-hola h1{margin:0;min-width:0;overflow-wrap:anywhere;font:400 29px/1.1 'Valky','Cormorant Garamond',serif;}"
     + ".rut-cuenta{flex:none;font-weight:700;font-size:13.5px;background:#fff;border-radius:999px;padding:8px 13px;}"
@@ -22993,11 +23008,11 @@ function GS() {
     + ".rut-fin{background:#fff;border-radius:18px;padding:16px;display:flex;align-items:center;gap:12px;font-size:16px;font-weight:600;line-height:1.35;}"
     + ".rut-l{list-style:none;margin:0;padding:0;}.rut-l>li{display:grid;grid-template-columns:46px 34px minmax(0,1fr);gap:8px;position:relative;padding-bottom:12px;}"
     + ".rut-l>li:not(:last-child)::after{content:'';position:absolute;left:69px;top:40px;bottom:-4px;width:4px;border-radius:4px;background:#E3DCD3;}.rut-l>li.ya:not(:last-child)::after{background:var(--sa-ruta-listo-v);}"
-    + ".rut-l time{font-weight:700;font-size:14px;padding-top:11px;text-align:right;font-variant-numeric:tabular-nums;}"
+    + ".rut-l time small{display:block;font-size:12px;font-weight:600;color:var(--sa-earth);}.rut-l time{font-weight:700;font-size:14px;line-height:1.25;padding-top:5px;text-align:right;font-variant-numeric:tabular-nums;}"
     + ".rut-ic{width:34px;height:34px;margin-top:3px;border-radius:50%;display:grid;place-items:center;flex:none;}.rut-ic svg{width:20px;height:20px;}.rut-fin .rut-ic{margin:0;}"
     + ".rut-ic.por_salir,.rut-ic.hay_huesped{background:var(--sa-ruta-dentro-bg);color:var(--sa-ruta-dentro-tx);}.rut-ic.ya_salio,.rut-ic.limpiando{background:var(--sa-ruta-libre-bg);color:var(--sa-ruta-libre-tx);}"
     + ".rut-ic.listo{background:var(--sa-ruta-listo-bg);color:var(--sa-ruta-listo-tx);}.rut-ic.debio_salir,.rut-ic.sin_salida,.rut-ic.sin_dato{background:#EFEAE3;color:#3E3F3F;}"
-    + ".rut-cj{scroll-margin:80px 0 calc(130px + env(safe-area-inset-bottom));background:#fff;border-radius:18px;padding:0 14px;min-width:0;}.rut-cj.on{box-shadow:0 0 0 2px #3E3F3F;padding-bottom:14px;}"
+    + ".rut-ir{align-self:flex-start;min-height:44px;margin:-6px 0 4px;padding:0 16px;border:0;border-radius:999px;background:#EFEAE3;color:#3E3F3F;font-size:14px;font-weight:700;cursor:pointer;}.rut-cj,.rut-bot{scroll-margin:80px 0 calc(130px + env(safe-area-inset-bottom));}.rut-cj{background:#fff;border-radius:18px;padding:0 14px;min-width:0;}.rut-cj.on{box-shadow:0 0 0 2px #3E3F3F;padding-bottom:14px;}"
     + ".rut-mini{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:3px;width:100%;min-height:56px;padding:10px 0;cursor:pointer;}.rut-mini:disabled{cursor:default;}"
     + ".rut-nom{font-size:14px;color:var(--sa-earth);overflow-wrap:anywhere;}.rut-nom b{font:400 25px/1.1 'Valky','Cormorant Garamond',serif;color:#3E3F3F;margin-right:4px;}"
     + ".rut-etq{display:flex;flex-wrap:wrap;gap:5px;}.rut-etq:empty{display:none;}.rut-etq i{font-style:normal;font-size:12.5px;font-weight:700;border-radius:999px;padding:3px 10px;background:#EFEAE3;}.rut-etq i.ahora{background:#3E3F3F;color:#fff;}"

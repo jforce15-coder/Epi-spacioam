@@ -1,7 +1,7 @@
 /* Prueba de La ruta (app.jsx), la pantalla de hoy de quien limpia. Corre las reglas de verdad, sacadas de app.jsx, con apartamentos
    y horas inventados y sin red. Revisa:
    1. qué dice cada fila según lo que contestó el servidor, lo que tocó la persona y la hora; «Debió salir» nunca sale como «Ya salió»;
-   2. a cuál ir ahora, y que el orden de la ruta no cambia;
+   2. a cuál ir ahora, y en qué orden se ven;
    3. la acción de cada momento y el titular: lista vacía, ninguno libre todavía y turno terminado;
    4. lo que se guarda en el teléfono: solo hoy, sin códigos, montos ni notas, y se borra al salir.
    node .github/la-ruta.js [carpeta del repo] */
@@ -40,7 +40,7 @@ ok(filas([sal(B, 'por_salir')], { ruta: ['z10ejemplo101', 'z10ejemplo102', 'z13p
 const toco = (senal, h, prop) => ({ cola: [{ propiedad: prop || A, senal, ts: gt(h) }] });
 ok(filas([sal(A, 'debio_salir')], toco('vacio', '08:40'))[0].est === 'ya_salio' && filas([sal(A, 'ya_salio')], toco('hay_alguien', '08:40'))[0].est === 'hay_huesped' && filas([sal(A, 'ya_salio')], toco('hay_alguien', '08:40'))[0].espera, 'lo que tocó sin señal se ve ya, y dice que está esperando');
 ok(filas([sal(A, 'ya_salio')], toco('hay_alguien', '08:40'))[2].est === 'sin_salida', 'y solo en ese apartamento, aunque otro edificio tenga el mismo número');
-ok(filas([sal(A, 'ya_salio')], { pasos: { s1: { n: 2, ts: gt('08:20') } } })[0].est === 'limpiando' && filas([sal(A, 'ya_salio')], { pasos: { s1: { n: 2, ts: gt('08:20') } } })[0].texto === 'Empezaste a las 08:20', 'ya adentro, dice que está limpiando y desde cuándo');
+ok(filas([sal(A, 'ya_salio')], { pasos: { s1: { n: 2, ts: gt('08:20') } } })[0].est === 'limpiando' && filas([sal(A, 'ya_salio')], { pasos: { s1: { n: 2, ts: gt('08:20') } } })[0].texto === 'Empezaste a las 8:20\u00a0a.\u00a0m.', 'ya adentro, dice que está limpiando y desde cuándo');
 const vuelve = filas([sal(A, 'hay_huesped')], { pasos: { s1: { n: 2, ts: gt('08:20') } } })[0];
 ok(vuelve.est === 'hay_huesped' && vuelve.n === 1, 'si avisan que hay alguien, deja de decir «limpiando» y vuelve a la puerta');
 ok(filas([], { pasos: { s1: { n: 0, ts: gt('08:20'), hay: true } } })[0].est === 'hay_huesped', 'donde hoy no sale nadie, «todavía hay alguien» también se respeta');
@@ -58,15 +58,20 @@ ok(va([sal(A, 'ya_salio'), sal(B, 'ya_salio'), sal(C, 'por_salir')], { lista: li
 ok(va([sal(A, 'ya_salio'), sal(B, 'ya_salio'), sal(C, 'ya_salio')], { pasos: { s3: { n: 2, ts: 5 } } }) === 's3', 'la que ya empezó sigue siendo la de ahora');
 ok(va([sal(A, 'ya_salio'), sal(B, 'ya_salio'), sal(C, 'ya_salio')], { pasos: { s1: { n: 3, ts: 5 }, s2: { n: 1, ts: 9 } } }) === 's2', 'con dos empezadas, la última que tocó');
 ok(va(null) === null && va(null, { hm: '11:00' }) === 's1', 'sin respuesta del servidor, espera a las 11:00 y sigue el orden');
-ok(filas([sal(A, 'por_salir'), sal(B, 'por_salir'), sal(C, 'ya_salio')]).map(f => f.id).join() === 's1,s2,s3', 'el orden de la ruta no cambia solo');
+ok(filas([sal(A, 'por_salir'), sal(B, 'por_salir'), sal(C, 'ya_salio')]).map(f => f.id).join() === 's1,s2,s3', 'las reglas no cambian el orden de la ruta');
+const orden = (s, o) => { const f = filas(s, o); return ctx.rutaOrden(f, ctx.rutaAhora(f)).map(x => x.id).join(); };
+ok(orden([sal(A, 'por_salir', '11:00'), sal(B, 'por_salir', '13:00'), sal(C, 'ya_salio', '08:20')]) === 's3,s1,s2', 'en pantalla, la de ahora va primero y las demás por su hora');
+ok(orden([sal(A, 'por_salir', '13:00'), sal(B, 'por_salir', '11:00'), sal(C, 'por_salir', '11:00')]) === 's2,s3,s1', 'si ninguna está libre, por hora; con la misma hora, en el orden de la ruta');
 
 /* 3 · la acción y el titular */
 const acc = (n, estado) => ctx.rutaAccion(filas([sal(A, estado || 'ya_salio')], { pasos: { s1: { n, ts: 1 } } })[0]);
 ok([0, 1, 2, 3].map(n => acc(n).hace).join() === 'voy,vacio,limpio,fotos' && ctx.rutaAccion(ctx.rutaFilas({ lista: hecha, salidas: [], pasos: {}, cola: [], hm: '10:50' })[0]) === null, 'una acción por momento, y ninguna cuando está lista');
 ok(acc(0).suave === false && acc(0, 'por_salir').suave === true && acc(0, 'hay_huesped').suave === true, 'el botón fuerte es solo para donde ya se puede ir');
+ok(['00:05', '08:20', '12:00', '13:00', '23:59', '', 'x'].map(ctx.rutaHora).join('|').replace(/\u00a0/g, ' ') === '12:05 a. m.|8:20 a. m.|12:00 p. m.|1:00 p. m.|11:59 p. m.||', 'las horas se ven en 12, con a. m. y p. m.');
+ok(filas([sal(A, 'por_salir', '13:00')])[0].texto === 'Sale a la 1:00\u00a0p.\u00a0m.' && filas([sal(A, 'por_salir', '13:00')])[0].hora === '13:00', '«a la 1:00» y no «a las 1:00»; por dentro sigue en 24 para comparar');
 const tit = (s, o) => { const f = filas(s, o); return ctx.rutaTitular(f, ctx.rutaAhora(f)); };
 ok(tit([sal(A, 'ya_salio')]) === 'Ahora ve a Ejemplo 101' && tit([sal(A, 'ya_salio')], { pasos: { s1: { n: 1, ts: 1 } } }) === 'Vas a Ejemplo 101' && tit([sal(A, 'ya_salio')], { pasos: { s1: { n: 2, ts: 1 } } }) === 'Estás en Ejemplo 101', 'el titular dice a cuál ir, con su edificio');
-ok(tit([sal(A, 'por_salir', '12:00'), sal(B, 'por_salir', '11:00'), sal(C, 'hay_huesped', '08:00')]) === 'Todavía no hay uno libre. El primero, a las 11:00', 'si ninguno está libre, dice a qué hora sale el primero');
+ok(tit([sal(A, 'por_salir', '12:00'), sal(B, 'por_salir', '11:00'), sal(C, 'hay_huesped', '08:00')]) === 'Todavía no hay uno libre. El primero, a las 11:00\u00a0a.\u00a0m.', 'si ninguno está libre, dice a qué hora sale el primero');
 ok(tit([sal(A, 'hay_huesped'), sal(B, 'hay_huesped'), sal(C, 'hay_huesped')]) === 'Todavía hay alguien adentro. Espera un momento', 'si en todos hay alguien, lo dice');
 ok(tit([], { lista: [] }) === 'Hoy no tienes limpiezas' && ctx.rutaTitular(ctx.rutaFilas({ lista: [hecha[0]], salidas: [], pasos: {}, cola: [], hm: '12:00' }), null) === 'Terminaste por hoy. ¡Gracias!', 'lista vacía y turno terminado');
 ok(['Apto', 'Edificio - 5', 'Z1 - Un edificio con un nombre muy largo - Torre 2 - 1508'].map(p => ctx.rutaNombre(p).todo).every(Boolean) && ctx.rutaNombre(C).chico === 'Prueba', 'cualquier forma de escribir el apartamento tiene nombre');
