@@ -75,3 +75,5 @@ Un dato por salida del día: qué se sabe, quién lo dijo y a qué hora. Gana la
 - Sin señal se ve lo último que se supo, con su hora, y lo que se toca sale solo al volver, con la hora en que se tocó.
 - En el teléfono queda solo el día de hoy (apartamento, estado y hora) y se borra al salir.
 - `EPI_SALIDA_REAL` acepta `solo:<id de su ficha>`: la ven esa persona y el administrador principal, para empezar con una sola.
+  Un id que no existe o inactivo la deja apagada.
+- Antes de encenderla para todo el equipo tiene que estar unido #76.

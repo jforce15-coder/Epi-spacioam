@@ -76,6 +76,12 @@ ok(tit([sal(A, 'hay_huesped'), sal(B, 'hay_huesped'), sal(C, 'hay_huesped')]) ==
 ok(tit([], { lista: [] }) === 'Hoy no tienes limpiezas' && ctx.rutaTitular(ctx.rutaFilas({ lista: [hecha[0]], salidas: [], pasos: {}, cola: [], hm: '12:00' }), null) === 'Terminaste por hoy. ¡Gracias!', 'lista vacía y turno terminado');
 ok(['Apto', 'Edificio - 5', 'Z1 - Un edificio con un nombre muy largo - Torre 2 - 1508'].map(p => ctx.rutaNombre(p).todo).every(Boolean) && ctx.rutaNombre(C).chico === 'Prueba', 'cualquier forma de escribir el apartamento tiene nombre');
 
+/* Un toque que el servidor rechaza siempre se dice. */
+const notas = vm.runInNewContext('(' + app.match(/^var RUTA_NOTA=(\{.*\});/m)[1] + ')'), srv = fs.readFileSync(path.join(DIR, 'apps-script', 'salidareal.js'), 'utf8');
+const anota = srv.match(/^function srAnotar_\([^]*?^\}/m)[0], rechazos = [...new Set([...anota.matchAll(/\bno\("(\w+)"\)/g)].map(m => m[1]))];
+ok(['fecha', 'sin_salida', 'permiso', 'demasiadas', 'fila'].every(e => rechazos.includes(e) && /guardó|ruta/.test(notas[e] || '')), 'un toque rechazado tiene su aviso: fecha, sin salida, permiso, demasiadas y fila');
+ok(!!notas.otra && /if\(!r\.ok\) setNota\(RUTA_NOTA\[r\.error\]\|\|RUTA_NOTA\.otra\)/.test(app), 'y cualquier otro rechazo también se dice');
+
 /* 4 · lo que se guarda en el teléfono */
 ok(lista([prog('s1', A), prog('s2', B, { fecha: '2026-12-31' }), prog('s3', C, { tipo: 'Mantenimiento' }), prog('s4', D, { tipo: 'Limpieza profunda' })]).map(x => x.id).join() === 's1,s4', 'solo las limpiezas de hoy: ni mañana ni mantenimiento');
 ok(!/4321|nota inventada|99|prueba\.test/.test(JSON.stringify(tres)), 'sin códigos, notas, montos ni correos');

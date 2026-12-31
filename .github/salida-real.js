@@ -188,13 +188,14 @@ const ver = (r, prop) => (r.salidas || []).filter(x => x.propiedad === prop)[0] 
   ok(sale(null) === '' && sale('0') === '' && sale('si') === '' && sale('solo:') === '', 'apagada, la pantalla no le sale a nadie');
   ok(!('ruta' in yo(caja(null), 'ana')) && yo(caja(null), 'ana').ficha === 'v1', 'y lo que recibe la app al abrir es lo mismo de siempre');
   ok(sale('ensayo') === 'jefe' && sale('1') === 'ana,luz,sup,adm,jefe', 'en ensayo, solo el administrador principal; encendida, el equipo');
-  ok(sale('solo:v1') === 'ana,jefe' && sale(' SOLO:V1 ') === 'ana,jefe' && sale('solo:v99') === 'jefe', 'con una sola persona, ella y el administrador principal');
+  ok(sale('solo:v1') === 'ana,jefe' && sale(' SOLO:V1 ') === 'ana,jefe' && sale('solo:v99') === '', 'con una sola persona, ella y el administrador principal; con un id que no existe, nadie');
+  { const w = caja('solo:v99'); ok(['jefe', 'ana', 'robot'].every(q => w.lee(q).error === 'apagado' && w.anota(q, q === 'robot' ? 'salio' : 'vacio').error === 'apagado') && !w.S.hojas.SalidaReal, 'solo:<id que no existe> es apagado para todos: ni lee ni guarda, tampoco el Hub'); }
   const c = caja('solo:v1');
   ok(c.lee('ana').modo === 'piloto' && c.anota('ana', 'vacio').ok, 'esa persona lee y anota');
   ['luz', 'sup', 'adm'].forEach(q => ok(c.lee(q).error === 'apagado' && c.anota(q, 'vacio', { propiedad: B }).error === 'apagado', 'para ' + q + ' no existe'));
   ok(c.lee('').ok === false && c.lee('ajeno').ok === false && c.anota('robot', 'salio').ok, 'sin sesión nada, y el Hub sigue anotando');
   const baja = caja('solo:b1', { papeles: { eva: 'x' }, vendors: [{ id: 'b1', email: 'eva@prueba.test', active: false, tipo: 'interno', categoria: 'Limpieza' }] });
-  ok(baja.lee('eva').ok === false && !yo(baja, 'eva').ruta, 'si esa ficha está inactiva, no la ve');
+  ok(baja.lee('eva').ok === false && !yo(baja, 'eva').ruta && baja.lee('robot').error === 'apagado', 'si esa ficha está inactiva, no la ve');
   ok(caja('1').lee('ana').ruta.join() === 'z10ejemplo101' && !('ruta' in caja('1').lee('robot')), 'la lectura trae los apartamentos de quien pregunta, para notar un cambio de ruta');
 
   const h = caja('1'); h.S.ahora = gt('10:00');
@@ -206,6 +207,9 @@ const ver = (r, prop) => (r.salidas || []).filter(x => x.propiedad === prop)[0] 
   ok(ver(t.lee('ana'), A).estado === 'ya_salio' && ver(t.lee('ana'), A).hora === '10:00', 'un «todavía hay alguien» viejo de otra persona, que llega tarde, no tapa el «está vacío» de después');
   t.S.ahora = gt('10:30'); ok(!t.anota('ana', 'hay_alguien').ya && ver(t.lee('ana'), A).estado === 'hay_huesped', 'y uno nuevo sí cuenta, aunque el viejo haya llegado de último');
   ok(t.anota('ana', 'hay_alguien', { hace: 1000 }).ya, 'mandar dos veces lo mismo no lo suma');
+  { const v = caja('1'); v.S.ahora = gt('10:00'); v.anota('ana', 'hay_alguien'); v.S.ahora = gt('10:30'); const r = v.anota('ana', 'vacio', { hace: 90 * 60000 }), x = ver(v.lee('ana'), A);
+    ok(r.ok && !r.cambio && x.estado === 'hay_huesped' && x.hora === '10:00', 'misma persona, otro aparato: su «está vacío» de las 9:00, guardado sin señal, llega 10:30 y no le gana al «hay alguien» de las 10:00');
+    v.S.ahora = gt('10:40'); v.anota('ana', 'vacio'); ok(ver(v.lee('ana'), A).estado === 'ya_salio', 'y si después toca de nuevo «está vacío», eso sí cuenta'); }
   const z = caja('1'); z.S.ahora = gt('10:00') + 20000; z.anota('ana', 'vacio', { hace: 1000 }); z.anota('ana', 'hay_alguien', { hace: 15000 });
   ok(ver(z.lee('ana'), A).estado === 'hay_huesped', 'lo de una misma persona queda en el orden en que lo tocó, aunque la primera haya tardado más en llegar');
 })();

@@ -9591,7 +9591,7 @@ var RUTA_DIB={
 };
 var RUTA_FIGURA={por_salir:"reloj",hay_huesped:"dentro",ya_salio:"salio",debio_salir:"puerta",sin_salida:"puerta",sin_dato:"puerta",limpiando:"limpia",listo:"listo"};
 function RutaFigura({est}){ return <span className={"rut-ic "+est} aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">{RUTA_DIB[RUTA_FIGURA[est]]}</svg></span>; }
-var RUTA_NOTA={permiso:"Esta limpieza ya no está en tu ruta.",demasiadas:"No se guardó: avísale a tu administrador.",fila:"No se guardó: avísale a tu administrador."};
+var RUTA_NOTA={fecha:"Ese toque no se guardó: era de otro día. Mira cómo está ahora y toca de nuevo.",sin_salida:"No se guardó: ese apartamento ya no tiene salida hoy. Toca antes de entrar.",otra:"No se guardó. Mira cómo está ahora y toca de nuevo.",permiso:"Esta limpieza ya no está en tu ruta.",demasiadas:"No se guardó: avísale a tu administrador.",fila:"No se guardó: avísale a tu administrador."};
 
 /* soloVer: «Ver como» del administrador. Mira la pantalla y no toca nada. */
 function LaRuta({vendor, schedules, allSchedules, reps, props, activa, sinRed, soloVer, onIr, onActualizar, onApagada}){
@@ -9634,7 +9634,7 @@ function LaRuta({vendor, schedules, allSchedules, reps, props, activa, sinRed, s
         salidas:r.ok&&r.salida?(c.salidas||[]).filter(function(x){ return rutaClave(x.propiedad)!==rutaClave(r.salida.propiedad); }).concat([r.salida]):c.salidas});
       setFalla(false);
       if(r.error==="apagado"){ onApagada(); return; }
-      if(!r.ok&&RUTA_NOTA[r.error]) setNota(RUTA_NOTA[r.error]);
+      if(!r.ok) setNota(RUTA_NOTA[r.error]||RUTA_NOTA.otra);   /* un toque rechazado nunca desaparece callado */
       if(guarda.current.cola.length) mandar(); else leer();
     }).catch(function(){ enviando.current=false; if(vivo.current) setFalla(true); });
   }
@@ -9674,6 +9674,9 @@ function LaRuta({vendor, schedules, allSchedules, reps, props, activa, sinRed, s
     acomoda.current=false;
     try{ caja.current.scrollIntoView({block:"nearest"}); botones.current&&botones.current.scrollIntoView({block:"nearest"}); }catch(_){}
   });
+  /* Un aviso de que algo no se guardó se trae a la vista: en un teléfono chico podía quedar arriba, escondido. */
+  var aviso=useRef(null);
+  useEffect(function(){ if(nota&&aviso.current) try{ aviso.current.scrollIntoView({block:"nearest"}); }catch(_){} },[nota]);
   function hacer(f, que){
     if(soloVer||Date.now()-toque.current<700) return;
     toque.current=Date.now(); setNota("");
@@ -9706,7 +9709,7 @@ function LaRuta({vendor, schedules, allSchedules, reps, props, activa, sinRed, s
           <button type="button" onClick={function(){ alDia(); if(sinRed) onActualizar&&onActualizar(); }}>Reintentar</button>
         </div>
       )}
-      {nota&&<p className="rut-red" role="alert">{nota}</p>}
+      {nota&&<p className="rut-red" role="alert" ref={aviso}>{nota}</p>}
       {fin&&(
         <div className="rut-fin">
           <RutaFigura est={filas.length?"listo":"sin_dato"}/>
@@ -23003,7 +23006,7 @@ function GS() {
     + ".rut-hola{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 2px;}.rut-hola h1{margin:0;min-width:0;overflow-wrap:anywhere;font:400 29px/1.1 'Valky','Cormorant Garamond',serif;}"
     + ".rut-cuenta{flex:none;font-weight:700;font-size:13.5px;background:#fff;border-radius:999px;padding:8px 13px;}"
     + ".rut-tit{margin:-4px 2px 6px;font-size:16px;font-weight:600;line-height:1.35;text-wrap:balance;}"
-    + ".rut-red{margin:0;background:var(--sa-attention-tint);color:#3E3F3F;border-radius:16px;padding:11px 14px;font-size:14px;line-height:1.4;display:flex;align-items:center;justify-content:space-between;gap:10px;}"
+    + ".rut-red{scroll-margin:80px 0 calc(130px + env(safe-area-inset-bottom));margin:0;background:var(--sa-attention-tint);color:#3E3F3F;border-radius:16px;padding:11px 14px;font-size:14px;line-height:1.4;display:flex;align-items:center;justify-content:space-between;gap:10px;}"
     + ".rut-red button{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:999px;background:#fff;color:#3E3F3F;font-size:14px;font-weight:700;cursor:pointer;}"
     + ".rut-fin{background:#fff;border-radius:18px;padding:16px;display:flex;align-items:center;gap:12px;font-size:16px;font-weight:600;line-height:1.35;}"
     + ".rut-l{list-style:none;margin:0;padding:0;}.rut-l>li{display:grid;grid-template-columns:46px 34px minmax(0,1fr);gap:8px;position:relative;padding-bottom:12px;}"

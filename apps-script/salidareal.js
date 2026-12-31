@@ -11,7 +11,8 @@
 
    INTERRUPTOR, apagado de fábrica: la propiedad EPI_SALIDA_REAL.
      sin ella o 0 · no guarda ni enseña nada     ensayo · guarda, y solo lo ven el administrador principal y el robot del Hub
-     solo:<id de ficha> · como «ensayo», y además esa persona, con su pantalla de hoy «La ruta»: para empezar con una sola
+     solo:<id de ficha> · como «ensayo», y además esa persona, con su pantalla de hoy «La ruta»: para empezar con una sola.
+                          Si esa ficha no existe o está inactiva, queda apagado
      1 · lo ven también el equipo (los apartamentos de su ruta), supervisión y administración
    La pantalla «La ruta» (app.jsx) sale con este mismo interruptor: getConfig le dice a cada quien si le toca (srPantalla_).
    En ningún caso se le avisa a nadie: los avisos son otra rebanada (specs/2026-12-31-epi-app-limpieza).
@@ -33,25 +34,30 @@ var SR_SENALES_ = {
   hora:        { de: "admin",     pide: 3 }
 };
 var SR_MAX_HUESPED_ = 50;                          // lo del huésped lleva su propio cupo, aparte del equipo y de recepción
+var SR_RED_MS_ = 30000;   // lo que puede tardar un pedido en llegar
 var SR_FUERZA_ = { equipo: 3, recepcion: 2, huesped: 1 };
 var SR_TEXTO_ = { huesped: "El huésped escribió que ya salió: toca antes de entrar", recepcion: "Lo avisó recepción", equipo: "Lo confirmó el equipo",
   debio_salir: "Ya pasó la hora de salida: toca antes de entrar", hay_huesped: "Todavía hay alguien", por_salir: "Sale hoy" };
 
-function srModo_() {
+function srProp_() {   // lo escrito en el interruptor; otra cosa es apagado
   var v = String(PropertiesService.getScriptProperties().getProperty(SR_PROP_) || "").trim().toLowerCase();
-  return v === "1" ? "encendido" : v === "ensayo" ? "ensayo" : /^solo:\S+$/.test(v) ? "piloto" : "";
+  return /^(1|ensayo|solo:\S+)$/.test(v) ? v : "";
+}
+function srEsSolo_(v) { return v.active !== false && String(v.id).toLowerCase() === srProp_().slice(5); }
+function srModo_(vendors) {
+  var v = srProp_();
+  if (!/^solo:/.test(v)) return v === "1" ? "encendido" : v;
+  return (vendors || epiListaDe_(getConfig({ slim: true }))).some(srEsSolo_) ? "piloto" : "";   // un id mal escrito no enciende nada
 }
 /* ¿Esta persona la ve? La misma regla para leer, para anotar y para que salga la pantalla. */
 function srPuede_(modo, L) {
   if (!modo || !(L.nivel >= 1)) return false;
   if (L.nivel === 4 || modo === "encendido") return true;
-  if (modo !== "piloto") return false;
-  var solo = String(PropertiesService.getScriptProperties().getProperty(SR_PROP_) || "").trim().toLowerCase().slice(5);
-  return L.propias.some(function (v) { return v.active !== false && String(v.id).toLowerCase() === solo; });
+  return modo === "piloto" && L.propias.some(srEsSolo_);
 }
 /* getConfig lo pregunta al abrir la app: si es sí, quien limpia ve «La ruta» en su inicio. Apagada, nadie. */
 function srPantalla_(p, ses, vendors) {
-  try { var modo = srModo_(); return !!(modo && ses) && !srInactiva_(ses, vendors) && srPuede_(modo, epiLector_(p, ses, vendors)); }
+  try { var modo = srModo_(vendors); return !!(modo && ses) && !srInactiva_(ses, vendors) && srPuede_(modo, epiLector_(p, ses, vendors)); }
   catch (e) { console.error("srPantalla_: " + e); return false; }   // nunca tumba la carga de la app
 }
 
@@ -74,10 +80,12 @@ function srHoraApunta_(propiedad, fecha, r) {
 }
 function srHorasGuardar_() {
   var m = {}, l = SR_HORAS_; SR_HORAS_ = {};
-  if (!srModo_()) return;
-  var hoy = mantHoy_(), fin = mantSumarDias_(hoy, 3);
-  Object.keys(l).forEach(function (c) { var f = c.slice(0, 10); if (f >= hoy && f <= fin) m[c] = l[c]; });
-  try { PropertiesService.getScriptProperties().setProperty(SR_HORAS_PROP_, JSON.stringify(m)); } catch (e) { console.error("srHorasGuardar_: " + e); }   // nunca tumba la sincronización
+  try {
+    if (!srModo_()) return;
+    var hoy = mantHoy_(), fin = mantSumarDias_(hoy, 3);
+    Object.keys(l).forEach(function (c) { var f = c.slice(0, 10); if (f >= hoy && f <= fin) m[c] = l[c]; });
+    PropertiesService.getScriptProperties().setProperty(SR_HORAS_PROP_, JSON.stringify(m));
+  } catch (e) { console.error("srHorasGuardar_: " + e); }   // nunca tumba la sincronización
 }
 function srHoras_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(SR_HORAS_PROP_) || "{}") || {}; } catch (e) { return {}; } }
 /* o = { fecha, hora: la de salida, senales: [{ que, ts }], ahora: ms } → { estado, de, ts, hora } */
@@ -158,10 +166,12 @@ function srInactiva_(ses, vendors) {
 
 /* ── Las dos acciones ── */
 function srAccion_(p, ses) {
-  var no = function (e) { return { ok: false, error: e }; }, robot = esRobot_(p), modo = srModo_();
+  var no = function (e) { return { ok: false, error: e }; }, robot = esRobot_(p);
   if (!ses && !robot) return no("sesion");
+  if (!srProp_()) return no("apagado");
+  var cfg = getConfig({ slim: true }), vendors = epiListaDe_(cfg), modo = srModo_(vendors);
   if (!modo) return no("apagado");
-  var cfg = getConfig({ slim: true }), vendors = epiListaDe_(cfg), L = epiLector_(p, ses, vendors);
+  var L = epiLector_(p, ses, vendors);
   if (ses && srInactiva_(ses, vendors)) return no("permiso");   // una ficha inactiva no lee ni anota, tenga el papel que tenga
   if (!srPuede_(modo, L)) return no(modo !== "encendido" && L.nivel ? "apagado" : "permiso");   // en ensayo o con una sola persona, para los demás no existe
   var hoy = Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd"), fecha = p.fecha == null || p.fecha === "" ? hoy : String(p.fecha);
@@ -210,8 +220,9 @@ function srAnotar_(p, ses, robot, modo, L, fecha, hoy, salen, ruta, vendors) {
     if (x && !x.o) return no("fila");   // no se puede leer: no se pisa
     var o = x ? x.o : { fecha: fecha, propiedad: salen[k].propiedad, senales: [] }, hora = srHoraVale_(o, salen[k].hora);
     /* La anterior es la de la hora de antes, no la última que llegó: algo tocado sin señal puede llegar después de algo más nuevo. */
-    /* Lo de una misma persona sí llega en el orden en que lo tocó: aunque una tarde más en llegar, no se cruza con la siguiente. */
-    if (s.por) o.senales.forEach(function (z) { if (z.por === s.por && z.ts >= s.ts) s.ts = z.ts + 1; });
+    /* Dos toques seguidos de una persona llegan en el orden en que los tocó: si uno tardó más en llegar, los segundos de red no los
+       cruzan. Con más diferencia es algo viejo que otro aparato tenía guardado: se queda con su hora y no le gana a lo nuevo. */
+    if (s.por) s.ts = o.senales.reduce(function (t, z) { return z.por === s.por && z.ts >= s.ts && z.ts - s.ts <= SR_RED_MS_ ? Math.max(t, z.ts + 1) : t; }, s.ts);
     var u = o.senales.reduce(function (m, z) { return z.ts <= s.ts && (!m || z.ts >= m.ts) ? z : m; }, null), ya = o.senales.some(function (z) { return z.que === s.que && z.ts === s.ts; }) || !!(u && u.que === s.que && u.hora === s.hora && d.de !== "huesped");   // repetir lo mismo no agrega nada; lo del huésped lleva la hora de su mensaje y puede llegar en otro orden
     var antes = srResolver_({ fecha: fecha, hora: hora, senales: o.senales, ahora: ahora });
     if (!ya) {
