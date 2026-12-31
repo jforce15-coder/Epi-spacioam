@@ -43,17 +43,18 @@ function srProp_() {   // lo escrito en el interruptor; otra cosa es apagado
   var v = String(PropertiesService.getScriptProperties().getProperty(SR_PROP_) || "").trim().toLowerCase();
   return /^(1|ensayo|solo:\S+)$/.test(v) ? v : "";
 }
-function srEsSolo_(v) { return v.active !== false && String(v.id).toLowerCase() === srProp_().slice(5); }
+/* El interruptor se lee una vez y vale para toda la lista: leerlo por ficha gasta el cupo de Propiedades y tarda. */
+function srEsSolo_() { var id = srProp_().slice(5); return function (v) { return v.active !== false && String(v.id).toLowerCase() === id; }; }
 function srModo_(vendors) {
   var v = srProp_();
   if (!/^solo:/.test(v)) return v === "1" ? "encendido" : v;
-  return (vendors || epiListaDe_(getConfig({ slim: true }))).some(srEsSolo_) ? "piloto" : "";   // un id mal escrito no enciende nada
+  return (vendors || epiListaDe_(getConfig({ slim: true }))).some(srEsSolo_()) ? "piloto" : "";   // un id mal escrito no enciende nada
 }
 /* ¿Esta persona la ve? La misma regla para leer, para anotar y para que salga la pantalla. */
 function srPuede_(modo, L) {
   if (!modo || !(L.nivel >= 1)) return false;
   if (L.nivel === 4 || modo === "encendido") return true;
-  return modo === "piloto" && L.propias.some(srEsSolo_);
+  return modo === "piloto" && L.propias.some(srEsSolo_());
 }
 /* getConfig lo pregunta al abrir la app: si es sí, quien limpia ve «La ruta» en su inicio. Apagada, nadie. */
 function srPantalla_(p, ses, vendors) {

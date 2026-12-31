@@ -9515,7 +9515,7 @@ function VendorInicio({vendor, schedules, allSchedules, reps, pnd, allVendors, p
      ni nombres de huéspedes, ni montos, ni códigos (esos siguen en Programa).
    · «Voy» y «Terminé» son el avance de cada quien y viven en su teléfono, solo ese día. «Está vacío» y «Todavía hay alguien» van
      al servidor; sin señal esperan aquí y salen solas. «Listo» solo lo pone el formulario con sus fotos, como en Programa.
-   · El orden de la ruta nunca cambia solo: «Ahora» señala, no mueve.
+   · La de «Ahora» va primero; las demás siguen en su orden de siempre.
    Las reglas (rutaFilas, rutaAhora, rutaTitular, rutaAccion) son puras y se prueban en .github/la-ruta.js. */
 var RUTA_ESTADO={por_salir:"Por salir",hay_huesped:"Hay huésped",ya_salio:"Ya salió",debio_salir:"Debió salir",sin_salida:"Sin salida hoy",sin_dato:"Sin confirmar",limpiando:"Limpiando",listo:"Listo"};
 var RUTA_PASOS=["Voy","Llegué","Limpio","Fotos"];
