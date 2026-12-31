@@ -41,7 +41,7 @@ function mundo(o = {}) {
   const resp = t => ({ getContentText: () => t, getResponseCode: () => 200 });
   const cx = vm.createContext({
     console: { log() {}, warn() {}, error() {} }, Logger: { log() {} },
-    Utilities: { DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, getUuid: () => crypto.randomUUID(), sleep() {}, formatDate: d => new Date(d).toISOString().slice(0, 10), base64EncodeWebSafe: b => buf(b).toString('base64url'),
+    Utilities: { DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, getUuid: () => crypto.randomUUID(), sleep() {}, formatDate: (d, z) => new Date(new Date(d).getTime() - (/GMT-6/.test(z || '') ? 216e5 : 0)).toISOString().slice(0, 10), base64EncodeWebSafe: b => buf(b).toString('base64url'),
       computeDigest: (a, d) => con(crypto.createHash('sha256').update(buf(d)).digest()), computeHmacSha256Signature: (d, k) => con(crypto.createHmac('sha256', buf(k)).update(buf(d)).digest()), newBlob: b => ({ getBytes: () => con(buf(b)), getDataAsString: () => buf(b).toString() }) },
     PropertiesService: { getScriptProperties: () => almacen(w.props) }, LockService: { getScriptLock: () => lock, getUserLock: () => ({ hasLock: () => false, tryLock: () => true, releaseLock() {} }) },
     CacheService: { getScriptCache: () => ({ get: k => (k in w.cache ? w.cache[k] : null), getAll: ks => Object.fromEntries(ks.filter(k => k in w.cache).map(k => [k, w.cache[k]])), put: (k, v) => { w.cache[k] = String(v); }, putAll: m => Object.assign(w.cache, m), remove: k => { delete w.cache[k]; } }) },
