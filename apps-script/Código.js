@@ -26,24 +26,26 @@ function route(e) {
     var __diag = accesosDiag_(p) || cupoDiag_(p) || loginSecretoDiag_(p) || (typeof epiTrasladoDiag_ === 'function' && epiTrasladoDiag_(p)); if (__diag) return __diag;   // fase 1b: resumen de accesos (robot)
     var __ses = sesionDe_(p); registrarAcceso_(p.action, __ses ? true : esRobot_(p) ? 'r' : false);
     var __bloq = (typeof p.action === 'string' && p.action.indexOf('.') > 0) ? null : exigirSesion_(p.action, !!__ses, p, ['ping', 'nuevaClaveTecnico', 'loginEpi', 'loginAdminEpi', 'cambiarClaveEpi', 'cambiarPinEpi', '']); if (__bloq) return __bloq;   // fase 1c: públicas = webhooks de Hospitable, ping, entrar y cambio de clave (el servidor comprueba la contraseña)
-    if (epiPideSesion_(p, __ses)) return out({ ok: false, error: "session" });   // la lista del equipo siempre pide sesión (permisos.js)
+    if (epiPideSesion_(p, __ses)) return out({ ok: false, error: "session" });   // leer y guardar piden sesión siempre (permisos.js)
+    if (epiSinPermiso_(p, __ses)) return out({ ok: false, error: "sin_permiso" });   // con sesión, pero sin acceso a Epi (permisos.js)
     var r = {};
     /* Webhooks de Hospitable: su payload trae action = "review.created",
        "reservation.changed", etc. (con punto). Se atiende ANTES del router
        normal del app para que no choque con nuestras propias acciones. */
     if (p && typeof p.action === "string" && p.action.indexOf(".") > 0)
       return webhookHospitable_(p);
-    if      (p.action === "getAll")         r = getAll({ light: truthy_(p.light), days: Number(p.days || 0), offset: Number(p.offset || 0), limit: Number(p.limit || 0) }), r = segPara_(r, p, __ses);   // el seguimiento, según quién lee (seguimiento.js)
+    if      (p.action === "getAll")         r = getAll({ light: truthy_(p.light), days: Number(p.days || 0), offset: Number(p.offset || 0), limit: Number(p.limit || 0) }), r = segPara_(r, p, __ses), r = __ses && __ses.soloHoy ? epiProfundas_(r) : r;   // el seguimiento, según quién lee (seguimiento.js); epiSinPermiso_
     else if (p.action === "getReport")      r = segPara_(getReport_(p.id), p, __ses);
-    else if (p.action === "saveReport")     { r = epiGuardarReporte_(p, __ses); if (r && r.action === "created") epiContarEnvio_("reporte", p, __ses); }   // un reporte cuenta una vez (reportes.js)
-    else if (p.action === "deleteReport")   r = deleteReport(p.id);
+    else if (p.action === "saveReport")     r = epiGuardarReporte_(p, __ses);   // montos, pago, calidad y seguimiento según quién manda; un reporte cuenta una vez (reportes.js)
+    else if (p.action === "deleteReport")   r = epiBorrarReporte_(p, __ses);
     else if (p.action === "getConfig")      { var __cfg = getConfig({ slim: truthy_(p.slim) }); epiRecordarFicha_(__ses, __cfg); r = epiCfgPara_(__cfg, p, __ses); if (__ses) r.yo = epiYo_(__ses, epiListaDe_(__cfg)); }   // según quién lee (lecturas.js); «yo»: con qué papel lo ve el servidor
     else if (p.action === "miPapel")        r = epiMiPapel_(p);   // lo mismo, preguntado al login en ese momento (permisos.js)
     else if (p.action === "listaDashboard") r = listaDashboard_();
     else if (p.action === "getHeavy")       r = getHeavy_();
+    else if (p.action === "guardarEquipo")  r = epiGuardarEquipo_(p, __ses);   // la lista del equipo en un solo pedido (permisos.js)
     else if (p.action === "saveConfig")     r = saveConfigDe_(p, __ses);   // la lista del equipo, según el papel de la sesión (permisos.js)
     else if (p.action === "guardarPagos")   r = epiPagosDe_(p, __ses);   // historial de pagos sin pisar (pagosguardar.js)
-    else if (p.action === "uploadFile")     { r = uploadFile(p.b64, p.name, p.mime, p.subfolder); epiContarEnvio_("archivo", p, __ses); }
+    else if (p.action === "uploadFile")     r = epiArchivo_(p, __ses);   // fotos, videos y PDF (reportes.js)
     else if (p.action === "cuentaEnvios")   r = epiCuentaEnvios_(p, __ses);   // solo números por día (reportes.js)
     else if (p.action === "cuentaAccesos")  r = epiCuentaAccesosDe_(p, __ses);   // cuántas personas faltan de entrar con su cuenta (accesos.js)
     else if (p.action === "syncHospitable") r = syncHospitable(p.days || 14);
@@ -65,7 +67,7 @@ function route(e) {
     else if (p.action === "notify")         r = epiAviso_(p, __ses);   // solo al equipo, con sesión y tope (lecturas.js)
     else if (p.action === "saludoNavidad")  r = saludoNavidad_(p);   // solo el robot; vence el 26-dic-2026 (saludo.js)
     else if (p.action === "getBitacora")    r = epiBitacora_(p, __ses);   // solo administradores (lecturas.js)
-    else if (p.action === "logEvento")      { r = bitLog_(p.tipo, p.detalle, p.usuario, p.extra); epiContarEnvio_("nota", p, __ses); }
+    else if (p.action === "logEvento")      r = epiNota_(p, __ses);   // con la sesión de quien la manda (reportes.js)
     else if (p.action === "ai")             r = aiSummary(p);
     else if (p.action === "nuevaClaveTecnico") r = nuevaClaveTecnico_(p.email, p.actual, p.nueva);
     else if (p.action === "loginEpi")       r = loginEpi_(p.email, p.clave);
@@ -639,10 +641,10 @@ function getAll(opts) {
     cutoff = d.getTime();
   }
 
-  var reports = [], segs = segFilas_(sheet, startRow, n);   // el seguimiento (seguimiento.js)
+  var reports = [], pedidos = epiPedidos_(sheet, startRow, n), segs = segFilas_(sheet, startRow, n);   // lo pedido que falta confirmar (reportes.js) y el seguimiento (seguimiento.js)
   for (var k = 0; k < data.length; k++) {
-    var row = rowToReport_(data[k], tz); Object.assign(row, segs[k]);
-    if (!row.id) continue;
+    var row = rowToReport_(data[k], tz); Object.assign(row, segs[k]); if (pedidos[k]) row.montoPedido = pedidos[k];
+    if (!row.id || epiBorrado_(row.categoria)) continue;
     if (cutoff) {
       var t = Number(row.createdAt || 0);
       if (!t && row.fecha) t = new Date(String(row.fecha) + "T12:00:00").getTime() || 0;
@@ -670,7 +672,9 @@ function getReport_(id) {
   for (var i = 0; i < ids.length; i++) {
     if (String(ids[i][0]) === String(id)) {
       var row = sheet.getRange(i + 2, 1, 1, COLS.length).getValues()[0];
-      return { report: Object.assign(rowToReport_(row, Session.getScriptTimeZone()), segFilas_(sheet, i + 2, 1)[0]) };
+      var rep = epiBorrado_(row[COLS.indexOf("categoria")]) ? null : Object.assign(rowToReport_(row, Session.getScriptTimeZone()), segFilas_(sheet, i + 2, 1)[0]), ped = rep && epiPedidos_(sheet, i + 2, 1)[0];
+      if (ped) rep.montoPedido = ped;
+      return { report: rep };
     }
   }
   return { report: null };
@@ -717,9 +721,10 @@ function saveReportFila_(rep, seg, conTurno) {
   /* La fila se busca por su número en el momento de escribir, nunca con una lista leída antes. */
   var fila = epiFilaReporte_(sheet, rep.id);
   if (fila) {
-    var guardado = seg && conTurno ? sheet.getRange(fila, 1, 1, COLS.length).getValues()[0] : null;
+    var guardado = sheet.getRange(fila, 1, 1, COLS.length).getValues()[0];
+    if (String(guardado[COLS.indexOf("categoria")]) === "Borrado") return { saved: false, borrado: true };   // un envío atrasado no lo revive (dinero.js)
     sheet.getRange(fila, 1, 1, row.length).setValues([hojaFila_(row)]);
-    var ya = pone(fila, { saved: true, action: "updated" }, guardado ? rowToReport_(guardado, Session.getScriptTimeZone()) : undefined);
+    var ya = pone(fila, { saved: true, action: "updated" }, seg && conTurno ? rowToReport_(guardado, Session.getScriptTimeZone()) : undefined);
     cacheBump_();
     return ya;
   }
@@ -730,17 +735,18 @@ function saveReportFila_(rep, seg, conTurno) {
   return va;
 }
 
+/* Borrar un reporte: la fila se marca «Borrado», no se quita (dinero.js). Quién puede lo decide epiBorrarReporte_, que entra
+   por aquí. Va con el mismo candado que saveReport__base: mientras uno escribe, ninguna fila cambia.
+   marca: función (hoja, fila) → respuesta; sin ella, la marca la pone el servidor. */
 function deleteReport(){ try { return deleteReport__base.apply(this, arguments); } finally { cacheBump_(); } }
-function deleteReport__base(id) {
-  /* Con el mismo candado que saveReport__base: quitar una fila mueve las de abajo. */
+function deleteReport__base(id, marca) {
   var lock = LockService.getScriptLock(), mio = false;
   try { mio = lock.tryLock(20000); } catch (e) {}
   if (!mio) throw new Error("La hoja está ocupada y el reporte no se borró. Prueba otra vez en un momento.");
   try {
     var sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName("Reportes"), fila = sheet ? epiFilaReporte_(sheet, id) : 0;
     if (!fila) return { deleted: false };
-    sheet.deleteRow(fila); cacheBump_();
-    return { deleted: true };
+    return marca ? marca(sheet, fila) : epiMarcarBorrado_(sheet, fila, "servidor");
   } finally {
     try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
   }
@@ -749,7 +755,6 @@ function deleteReport__base(id) {
 function getConfig(opts) {
   opts = opts || {};
   try { if (!PropertiesService.getScriptProperties().getProperty('ADELANTOS_RESTAURADOS_20261101')) adelantosRestaurar_(false); } catch (e) { console.error('restaurar adelantos: ' + e); }   // una sola vez (adelantos_restaurar.js)
-  try { if (!PropertiesService.getScriptProperties().getProperty('EPI_REVERTIR_LOTE_20261108')) revertirLote20261108_(false); } catch (e) { console.error('revertir lote 8-nov: ' + e); }   // una sola vez (revertir_lote_20261108.js)
   try { if (!PropertiesService.getScriptProperties().getProperty('EPI_PAGOS_RESTAURADOS_20261126')) pggRestaurar26_(false); } catch (e) { console.error('restaurar pagos 26-nov: ' + e); }   // una sola vez (pagosguardar.js)
   var slim = !!opts.slim;
   /* «cfg2»: el caché de antes guardaba la lista con contraseñas; con otra llave nunca se vuelve a servir. */
@@ -914,7 +919,7 @@ function saveConfigPlano_(key, value, opts) {
 
 /* ═══ CANDADO DE ADELANTOS Y PAGOS ═══════════════════════════════════════════
    El 25-oct la lista de adelantos se reemplazó por la lista de arranque del app
-   y se perdió el adelanto activo de Caren Chacón. Desde entonces:
+   y se perdió un adelanto activo. Desde entonces:
      · «adelantos» y «pagos», «pagos_2»… solo aceptan listas.
      · En «adelantos» no puede desaparecer un adelanto abierto (ni bajar cuántos
        hay abiertos) salvo que el app lo diga en «borrar: [ids]» (borrado a propósito
@@ -1205,7 +1210,7 @@ function recoverPhotos() {
   for (var i=1; i<data.length; i++) {
     var row   = data[i];
     var repId = String(row[0]);
-    if (!repId) continue;
+    if (!repId || epiBorrado_(row[colMap["categoria"]])) continue;
 
     var files = fileIndex[repId] || fileIndex[String(parseInt(repId))];
     if (!files || !Object.keys(files).length) continue;
@@ -2862,7 +2867,6 @@ function cronRevisar06(e) {
 function cronSyncReservas(e) {
   if (typeof epiSaltarActivador_ === 'function' && epiSaltarActivador_(e)) return;   // traslado: otro proyecto atiende lo de fondo (trasladocorte.js)
   try {
-    try { if (!PropertiesService.getScriptProperties().getProperty('EPI_REVERTIR_LOTE_20261108')) revertirLote20261108_(false); } catch (e) { console.error('revertir lote 8-nov: ' + e); }   // una sola vez (revertir_lote_20261108.js)
     var r = syncReservas(21);
     try { if (r.ok) llegRepasos_(0); } catch (eL) { console.error("red de llegadas: " + eL); }   // la reserva que entra para hoy (redllegadas.js)
     return { ok: !!r.ok, total: r.total || 0, descartadas: r.descartadas || 0 };
@@ -5327,7 +5331,7 @@ function loginEpi_(usuario, clave) {
   })[0];
   if (!v) { epiFallo_(kf); return { ok: false, error: "bad_pass" }; }
   CacheService.getScriptCache().remove(kf);
-  return { ok: true, role: v.isAdmin ? "admin" : "vendor", vendor: epiSolo_(v, EPI_FICHA_TODOS_) };
+  return { ok: true, role: v.isAdmin ? "admin" : "vendor", vendor: epiSolo_(v, EPI_FICHA_TODOS_), otra: epiCuentaOtraClave_(v.email, clave) };   // otra: su cuenta de Spacio AM no abre con esta (accesos.js)
 }
 function epiPinOk_(pin) {
   var h = PropertiesService.getScriptProperties().getProperty("EPI_ADMIN_PIN");

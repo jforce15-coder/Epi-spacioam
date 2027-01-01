@@ -1,7 +1,7 @@
 /* ═══ ¿TODOS PUEDEN ENTRAR CON SU CUENTA? ════════════════════════════════════════════════════
    Cuenta, solo con números, cuántas personas activas del equipo todavía no pueden entrar a Epi con su cuenta de Spacio AM
    (Control de usuarios): sin cuenta, sin permiso de Epi, suspendidas o que nunca crearon su contraseña. Sin nombres ni correos.
-   Se pide con la acción «cuentaAccesos» (el robot del Hub o el administrador principal).
+   Se ve en Configuración › Seguridad › «Comprobar mi papel» (administrador principal) o con la acción «cuentaAccesos» (robot).
    Antes de publicar un cambio que pida la cuenta para leer, «faltan» tiene que estar en cero.
    Revisión: .github/permisos-equipo.js
    ═══════════════════════════════════════════════════════════════════════════════════════════ */
@@ -29,4 +29,12 @@ function epiCuentaAccesos_() {
 function epiCuentaAccesosDe_(p, ses) {
   if (!esRobot_(p) && !(ses && epiEsPrincipal_(ses, epiVendors_()))) throw new Error("La cuenta la ve el administrador principal.");
   return epiCuentaAccesos_();
+}
+/* Al entrar con la contraseña anterior de Epi: ¿su cuenta todavía no abre con esa? true solo si es seguro (sin contraseña, o
+   con otra). Así la pantalla pide crear la nueva sin gastar un intento del login. */
+function epiCuentaOtraClave_(correo, clave) {
+  try {
+    var u = epiControl_()(correo); if (!u) return false;
+    return !u.hash || (/^v2\$/.test(u.hash) && !epiHashOk_(u.hash, clave));
+  } catch (e) { return false; }
 }

@@ -188,7 +188,7 @@
         imageAlt: "Habitación tendida con luz de mañana",
         preheader: "Tu limpieza pasó la revisión de calidad. Gracias por tu trabajo.",
         paras: [
-          "Hola " + (d.tecnico || "Caren") + ", tu limpieza pasó la revisión de calidad sin observaciones.",
+          "Hola " + (d.tecnico || "Ana") + ", tu limpieza pasó la revisión de calidad sin observaciones.",
           "Gracias por el cuidado en cada detalle. Así se siente un espacio al que da gusto volver."
         ],
         rows: [
@@ -210,7 +210,7 @@
         imageAlt: "Superficie cálida por afinar",
         preheader: "Hay un detalle por corregir hoy en la propiedad.",
         paras: [
-          "Hola " + (d.tecnico || "Caren") + ", encontramos un detalle que conviene resolver hoy, antes de la llegada del próximo huésped.",
+          "Hola " + (d.tecnico || "Ana") + ", encontramos un detalle que conviene resolver hoy, antes de la llegada del próximo huésped.",
           d.detalle || "Revisar el acabado del baño principal: quedaron marcas de agua en el espejo y la grifería."
         ],
         rows: [
@@ -233,7 +233,7 @@
         imageAlt: "Rincón sereno con libreta",
         preheader: "Una observación para tus próximas limpiezas, sin urgencia.",
         paras: [
-          "Hola " + (d.tecnico || "Caren") + ", esta limpieza quedó bien. Queremos dejarte una nota para las próximas, sin ninguna urgencia.",
+          "Hola " + (d.tecnico || "Ana") + ", esta limpieza quedó bien. Queremos dejarte una nota para las próximas, sin ninguna urgencia.",
           d.detalle || "Al tender la cama, procura centrar los cojines y dejar el doblez del cobertor hacia la cabecera. Es un detalle pequeño que se nota mucho en foto."
         ],
         rows: [
@@ -254,12 +254,12 @@
         imageAlt: "Habitación terminada y ordenada",
         preheader: (d.tecnico || "Un técnico") + " terminó una limpieza que espera supervisión.",
         paras: [
-          "Hola, " + (d.tecnico || "Caren") + " terminó una " + (d.tipoLimpieza || "limpieza") + " y quedó lista para tu revisión.",
+          "Hola, " + (d.tecnico || "Ana") + " terminó una " + (d.tipoLimpieza || "limpieza") + " y quedó lista para tu revisión.",
           "Cuando tengas un momento, entra a la app para revisarla y dejar tu visto bueno o tus observaciones."
         ],
         rows: [
           ["Propiedad", d.propiedad || "Loft del Cielo"],
-          ["Técnico", d.tecnico || "Caren Chacón"],
+          ["Técnico", d.tecnico || "Ana Ejemplo"],
           ["Tipo", d.tipoLimpieza || "Limpieza estándar"],
           ["Fecha", d.fecha || "18 de julio, 2026"]
         ],
@@ -277,12 +277,12 @@
         imageAlt: "Espacio en calma recién ordenado",
         preheader: (d.tecnico || "El técnico") + " confirmó que atendió la corrección inmediata.",
         paras: [
-          "Hola, " + (d.tecnico || "Caren") + " confirmó que atendió la corrección inmediata que se había señalado.",
+          "Hola, " + (d.tecnico || "Ana") + " confirmó que atendió la corrección inmediata que se había señalado.",
           "Dejamos constancia para tu registro. Puedes verificar el detalle en la app."
         ],
         rows: [
           ["Propiedad", d.propiedad || "Loft del Cielo"],
-          ["Técnico", d.tecnico || "Caren Chacón"],
+          ["Técnico", d.tecnico || "Ana Ejemplo"],
           ["Fecha", d.fecha || "18 de julio, 2026"],
           ["Estado", "Atendida"]
         ],
@@ -324,11 +324,11 @@
         imageAlt: "Escritorio con documento y taza",
         preheader: (d.tecnico || "Un técnico") + " envió una solicitud de adelanto.",
         paras: [
-          "Hola, " + (d.tecnico || "Caren Chacón") + " envió una solicitud de adelanto y espera tu revisión.",
+          "Hola, " + (d.tecnico || "Ana Ejemplo") + " envió una solicitud de adelanto y espera tu revisión.",
           "Puedes aprobarla o ajustarla desde la pestaña Adelantos de la app."
         ],
         rows: [
-          ["Técnico", d.tecnico || "Caren Chacón"],
+          ["Técnico", d.tecnico || "Ana Ejemplo"],
           ["Monto solicitado", d.monto || "Q1,200"],
           ["Cuotas", d.cuotas || "8 semanas"],
           ["Cuota semanal", d.cuota || "Q150"]
@@ -347,7 +347,7 @@
         imageAlt: "Mesa con pluma y papel, luz dorada",
         preheader: "Sube tu documento y firma para activar tu adelanto.",
         paras: [
-          "Hola " + (d.tecnico || "Caren") + ", la administración preparó un adelanto para ti.",
+          "Hola " + (d.tecnico || "Ana") + ", la administración preparó un adelanto para ti.",
           "Para continuar, entra a la app, sube la foto de tu DPI y firma el contrato. Después se realizará el depósito."
         ],
         rows: [
@@ -370,7 +370,7 @@
         imageAlt: "Amanecer sereno sobre textil cálido",
         preheader: "Confirmamos el depósito de tu adelanto.",
         paras: [
-          "Hola " + (d.tecnico || "Caren") + ", confirmamos que tu adelanto fue depositado.",
+          "Hola " + (d.tecnico || "Ana") + ", confirmamos que tu adelanto fue depositado.",
           "A partir de tu próxima liquidación se aplicará el descuento semanal acordado, hasta completar el saldo."
         ],
         rows: [
@@ -393,7 +393,7 @@
         imageAlt: "Mesa ordenada con café, luz de mañana",
         preheader: "Adjuntamos el comprobante de tu pago semanal.",
         paras: [
-          "Hola " + (d.tecnico || "Caren") + ", este es el detalle de tu pago correspondiente a la semana " + (d.semana || "del 12 al 18 de julio") + "."
+          "Hola " + (d.tecnico || "Ana") + ", este es el detalle de tu pago correspondiente a la semana " + (d.semana || "del 12 al 18 de julio") + "."
         ],
         rows: [
           ["Limpiezas", d.trabajos || "7 trabajos"],

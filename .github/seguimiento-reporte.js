@@ -148,7 +148,7 @@ const OF = { id: 'of_prueba', fecha: OTRO, danos: [{ id: 'd1' }] }, V = { email:
   const fs = require('fs'), path = require('path'), vm = require('vm'), app = fs.readFileSync(path.join(path.resolve(process.argv[2] || '.'), 'app.jsx'), 'utf8');
   const trozo = (a, b) => { const i = app.indexOf(a), j = app.indexOf(b, i); if (i < 0 || j < 0) throw new Error('no encuentro «' + a + '» en app.jsx'); return app.slice(i, j); };
   const pantalla = (w, q) => { const p = { salio: [], avisos: [], cae: false, mem: {} };
-    p.cx = vm.createContext({ console: { error() {} }, IS_CLAUDE_SANDBOX: false, SubidaAdelantada: { aplicar: r => r }, camposDeFoto: () => [], processMedia: async r => Object.assign({}, r, { _upFail: 0 }), alert: x => p.avisos.push(x), setTimeout: f => f(),
+    p.cx = vm.createContext({ console: { error() {} }, IS_CLAUDE_SANDBOX: false, epiSinSesion: () => false, SubidaAdelantada: { aplicar: r => r }, camposDeFoto: () => [], processMedia: async r => Object.assign({}, r, { _upFail: 0 }), alert: x => p.avisos.push(x), setTimeout: f => f(),
       localStorage: { getItem: k => p.mem[k] || null, setItem: (k, v) => { p.mem[k] = v; } },
       apiCall: async (a, x) => { if (p.cae) throw new Error('sin señal'); if (a === 'saveReport') p.salio.push(J(x.data)); const r = w.pide(q, Object.assign({ action: a }, J(x))); if (!r.ok) throw new Error(r.error); return J(r.data); } });
     vm.runInContext(trozo('var SEG_LLAVES', 'async function deleteReportById') + trozo('async function fetchReportFull', '/* ─── SUBIDA ADELANTADA') + trozo('var RETRY_KEY', '/* ─── Error Boundary'), p.cx);

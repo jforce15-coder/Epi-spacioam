@@ -109,7 +109,7 @@ function acLeerReportes_() {
     var f = v[3]; if (f instanceof Date) f = Utilities.formatDate(f, tz, "yyyy-MM-dd");
     return { id: String(v[0]), propiedad: String(v[2] || ""), fecha: String(f || "").slice(0, 10), categoria: String(v[4] || ""),
              descripcion: String(v[6] || ""), comentarios: String(v[7] || ""), danios: String(v[14] || "") };
-  });
+  }).filter(function (r) { return !epiBorrado_(r.categoria); });
 }
 
 /* Se llama al guardar las solicitudes: analiza las nuevas y resuelve solas las claras. Nunca rompe el guardado. */
