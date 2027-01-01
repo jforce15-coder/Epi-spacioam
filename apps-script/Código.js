@@ -67,6 +67,7 @@ function route(e) {
     else if (p.action === "getBitacora")    r = epiBitacora_(p, __ses);   // solo administradores (lecturas.js)
     else if (p.action === "logEvento")      { r = bitLog_(p.tipo, p.detalle, p.usuario, p.extra); epiContarEnvio_("nota", p, __ses); }
     else if (p.action === "ai")             r = aiSummary(p);
+    else if (p.action === "salidaReal" || p.action === "salidaRealAnotar") r = srAccion_(p, __ses);   // salida real: cada una con su permiso (salidareal.js)
     else if (p.action === "nuevaClaveTecnico") r = nuevaClaveTecnico_(p.email, p.actual, p.nueva);
     else if (p.action === "loginEpi")       r = loginEpi_(p.email, p.clave);
     else if (p.action === "loginAdminEpi")  r = loginAdminEpi_(p.clave);
@@ -2475,6 +2476,7 @@ function syncReservas(days) {
         checkOut: co,
         habitaciones: parseInt(habs, 10) || 0
       });
+      if (typeof srHoraApunta_ === "function") srHoraApunta_(nombre, co, r);   // salida real: su hora, solo si es más tarde que la de siempre (salidareal.js)
     }
   }
 
@@ -2510,6 +2512,7 @@ function syncReservas(days) {
   while (JSON.stringify(limpias).length > 45000 && limpias.length > 1) { limpias.pop(); recortadas++; }
 
   saveConfig("reservas", limpias);
+  if (typeof srHorasGuardar_ === "function") srHorasGuardar_();
   saveConfig("reservasSync", Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd HH:mm"));
   var sinHab = limpias.filter(function (x) { return !x.habitaciones; }).length;
   if (recortadas) {

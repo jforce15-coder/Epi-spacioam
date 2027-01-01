@@ -14,6 +14,7 @@ on:
       - ".clasp.json"
       - ".github/red-salidas.js"
       - ".github/red-llegadas.js"
+      - ".github/salida-real.js"
       - ".github/codigo-vigente.js"
       - ".github/aviso-resena.js"
       - ".github/ruta-canceladas.js"
@@ -101,6 +102,9 @@ jobs:
       # 31-dic-2026 (dos apartamentos, 30-dic): ningún huésped llega a un apartamento sin limpiar sin que administración se entere antes.
       - name: Red de llegadas (con dobles)
         run: node .github/red-llegadas.js apps-script
+
+      - name: Salida real, gana la señal más fuerte, cada papel ve y dice lo suyo y apagada no guarda nada (con dobles)
+        run: node .github/salida-real.js apps-script
 
       - name: El correo de la ruta lleva el mismo código que la app (con dobles)
         run: node .github/codigo-vigente.js .
