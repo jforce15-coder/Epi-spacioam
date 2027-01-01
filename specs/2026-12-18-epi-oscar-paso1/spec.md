@@ -105,6 +105,7 @@ Niebla (recomendación entre corchetes):
 7. Varios daños del mismo apartamento → **[un solo trabajo con todos los daños]**.
 8. Cómo llega el push → **[OneSignal, app nueva para epi.spacioam.com]**: Apps Script no puede firmar Web Push propio (VAPID pide ES256) y el Hub ya usa OneSignal (Código.js 2926-3000). Falta que Juan cree la app y ponga ONESIGNAL_EPI_APP_ID y ONESIGNAL_EPI_KEY en las Propiedades del script de Epi.
 9. Cómo se ve la oferta (visual) → **banco A · B · C** (`banco.html`): A · Reloj grande (tipo Uber), B · Tarjeta con barra, C · Aviso compacto.
+   Juan eligió **B · Tarjeta con barra**, arriba de la ruta (1-ene-2027). Antes estaba construida la C.
 
 ## Rehecho sobre el main del 28-dic-2026 (reemplaza al PR 59)
 - **Quién puede qué lo decide el servidor** con la sesión por papel (permisos.js, lecturas.js): una sola entrada, `mantAccion_`.

@@ -37,6 +37,11 @@
       "fase": "construir",
       "fecha": "2026-12-28",
       "nota": "rehecho sobre el main de hoy, con la sesión por papel y el seguimiento en su propio archivo; sigue apagado"
+    },
+    {
+      "fase": "construir",
+      "fecha": "2027-01-01",
+      "nota": "Juan eligió B · Tarjeta con barra, arriba de la ruta; reemplaza a la C; sigue apagado"
     }
   ],
   "espera": "Juan: crear la app de OneSignal de Epi y poner ONESIGNAL_EPI_APP_ID y ONESIGNAL_EPI_KEY; luego EPI_MANT_AUTO=1"
