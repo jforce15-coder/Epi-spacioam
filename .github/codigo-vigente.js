@@ -16,7 +16,7 @@ vm.runInContext(fs.readFileSync(path.join(RAIZ, 'sched-engine.js'), 'utf8'), app
 vm.runInContext(trozo('function normalize(s)', 'function similarity(') + trozo('function semanaKey(', 'function withCodigoQuincena('), app);
 
 const A = 'Z0 - Árbol - 101', K = app.normalize(A), VIEJO = 'viejo-0', masDias = (f, n) => new Date(Date.parse(f + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-const w = mundo(), TEC = { id: 'v3', email: 'ana@prueba.test', name: 'Ana', active: true };
+const w = mundo(), TEC = { id: 'v3', email: 'ana@prueba.test', name: 'Ana', active: true, tipo: 'interno' };
 /* Lo que sale en el correo de verdad: los datos de la parada, el texto de la lista y la plantilla ya armada. */
 function correo(codigos, fecha, viejo, tipo, prop) {
   const sale = []; w.cx.notify = p => { sale.push(p); return { sent: 1 }; }; w.cx.schedGuardar_ = () => {}; w.bit = []; w.cx.bitLog_ = (t, d) => { w.bit.push(t + ': ' + d); };

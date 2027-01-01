@@ -96,6 +96,10 @@ function epiClaveDeCuentas_(key) {
 }
 /* saveConfig que llega de internet. La sesión ya se comprobó en route (sin ella, epiPideSesion_ respondió antes). */
 function saveConfigDe_(p, ses) {
+  p = codAlGuardar_(p, ses);   // los códigos de acceso los cambia un administrador; los demás conservan el guardado (codigos.js)
+  return codSalida_(saveConfigSegunPapel_(p, ses), p, ses);   // la única salida de un guardado: sin códigos para quien no los recibe todos (codigos.js)
+}
+function saveConfigSegunPapel_(p, ses) {
   var opts = { borrar: p.borrar };
   var cuentas = epiClaveDeCuentas_(p.key), parte = EPI_RX_PARTE_.test(p.key);
   if (/^(notifprefs|pagos_anulados)$/.test(p.key) && !esRobot_(p) && !epiEsPrincipal_(ses, epiVendors_())) throw new Error((p.key === "notifprefs" ? "Las notificaciones las" : "Los comprobantes anulados los") + " cambia el administrador principal. No se guardó nada.");
@@ -109,7 +113,8 @@ function saveConfigDe_(p, ses) {
 }
 function epiPideSesion_(p, ses) {
   if (ses || esRobot_(p)) return false;
-  return p.action === "guardarPagos" || p.action === "getBitacora" || (p.action === "saveConfig" && /^(vendors|adelantos$|nomAjustes$|notifprefs$|pagos_anulados$)/i.test(String(p.key).trim()));   // sin sesión no se entregan, así que tampoco se guardan
+  if (/^(pedirCodigo|codigosPedidos|responderCodigo|codigosMedicion)$/.test(String(p.action))) return true;   // los códigos de acceso, siempre con sesión (codigos.js)
+  return p.action === "guardarPagos" || p.action === "getBitacora" || (p.action === "saveConfig" && /^(vendors|adelantos$|nomAjustes$|notifprefs$|pagos_anulados$|codigos$)/i.test(String(p.key).trim()));   // sin sesión no se entregan, así que tampoco se guardan
 }
 
 function epiGuardarMio_(p, ses) {

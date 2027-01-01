@@ -1253,6 +1253,8 @@ var VENDORS_SAFE = false;
 var VENDORS_NO = "";
 /* Con qué papel ve el servidor a quien entró: { papel, principal, por, ficha }. Llega con la configuración; null = aún no. */
 var EPI_YO = null;
+/* Qué puede esta persona con los códigos de acceso, según el servidor (codigos.js): { recibe, cambia, pide, externo }. Sin sesión, null. */
+var EPI_COD = null;
 
 /* Lista de técnicos disponible para el cálculo de adelantos (se mantiene sincronizada
    con el estado `vendors`). Permite que advanceState reconozca TODOS los correos de
@@ -1681,6 +1683,7 @@ async function loadAllData(opts) {
   if (rd.__error) throw rd.__error;                                     // igual que antes: sin reportes, la carga falla y se reintenta
   if (!Array.isArray(rd.reports)) rd = await pideReps();                // llegó otra cosa en lugar de los reportes
   EPI_YO = (cfg.yo && typeof cfg.yo==="object") ? cfg.yo : null;
+  EPI_COD = (cfg.codigosYo && typeof cfg.codigosYo==="object") ? cfg.codigosYo : null;
   var _vMerge = vendorsMerge(cfg);
   var _vFinal = _vMerge.list;
   var _pFinal = salvageArray(cfg.props);
@@ -2711,7 +2714,11 @@ function App() {
       return false;
     }
   }
-  async function svCodigos(v) { setCodigos(v); saveConfigItem("codigos",v); }
+  async function svCodigos(v) {
+    /* «__sin»: esta pantalla recibió la respuesta sin códigos (abrió antes de entrar). Guardar eso borraría los de verdad. */
+    if(v&&v.__sin){ alert("Esta pantalla abrió sin los códigos. Los estamos trayendo: vuelve a intentarlo en un momento."); refresh(); return; }
+    setCodigos(v); saveConfigItem("codigos",v);
+  }
   async function svHospUrlDay(v)  { setHospUrlDay(v);  saveConfigItem("hospurlday",v); }
   /* Preset Hospitable URLs already configured */
   async function svHospUrlWeek(v) { setHospUrlWeek(v); saveConfigItem("hospurlweek",v); }
@@ -6949,7 +6956,7 @@ function CfgView({regSol,onSvRegSol,canNotif:_cn,reps,vendors,props,adminPin,com
       {canNotif&&<div style={{display:tab==="notif"?"block":"none"}}><NotifCfg prefs={notifPrefs} vendors={vendors} onSave={onSvNotifPrefs} readOnly={false}/></div>}
       <div style={{display:tab==="feedback"?"block":"none"}}><FeedbackCfg feedback={feedback||[]} onSave={onSvFeedback}/></div>
       <div style={{display:tab==="props"   ?"block":"none"}}><PropsCfg    props={props}     onSave={onSvP}/></div>
-      <div style={{display:tab==="codigos" ?"block":"none"}}><CodigosCfg props={props||[]} codigos={codigos||{}} onSave={onSvCodigos}/></div>
+      <div style={{display:tab==="codigos" ?"block":"none"}}><CodigosPedidos activo={tab==="codigos"}/><CodigosCfg props={props||[]} codigos={codigos||{}} onSave={onSvCodigos}/></div>
       <div style={{display:tab==="forms"   ?"block":"none"}}><FormulariosCfg formCfg={formCfg||{}} onSave={onSvFormCfg}/></div>
       <div style={{display:tab==="company" ?"block":"none"}}><CompanyCfg  company={company} onSave={onSvCo}/></div>
       <div style={{display:tab==="security"?"block":"none"}}><MiPapelCfg/><div style={{height:14}}/><SecurityCfg adminPin={adminPin} onSave={onSvPin}/></div>
@@ -9970,7 +9977,7 @@ function VendorApp({vendor,allVendors,allReps,reps,props,company,schedules,codig
       <div style={{display:view==="inicio" ?"block":"none"}}><VendorInicio vendor={vendor} schedules={schedules} allSchedules={allSchedules} reps={reps} pnd={pnd} allVendors={allVendors} props={props} pendingCorrections={pendingCorrections} isInternal={vendor.tipo==="interno"} onIr={function(v){ setView(v); try{ window.scrollTo({top:0,behavior:"auto"}); }catch(_){} }}/></div>
       <div style={{display:view==="jobs"   ?"block":"none"}}><VendorJobsView reps={reps} tot={tot} cob={cob} pnd={pnd} adelantos={adelantos} pendingCorrections={pendingCorrections} onNew={function(){setView("new");}} onGoAccount={function(){setView("account");}} vendor={vendor} allVendors={allVendors} reviews={reviews} allReps={allReps} rvCasos={rvCasos} rvIA={rvIA} onGoCalidad={vendor.tipo==="interno"?function(){setView("hist");}:null}/></div>
       <div style={{display:view==="new"    ?"block":"none"}}><RepForm vendors={allVendors||[]} props={props} company={company} defaultVendor={vendor.email} myReps={reps} allReps={allReps||[]} onSubmit={async function(r){await onSubmit(r);setView("jobs");}} onSaveFeedback={function(fb){onSvFeedback&&onSvFeedback(fb);}}/></div>
-      <div style={{display:view==="sched"  ?"block":"none"}}><VendorSchedule vendor={vendor} schedules={schedules} codigos={codigos||{}} ausencias={ausencias||[]} onSvAusencias={onSvAusencias} reps={reps} allVendors={allVendors||[]} swaps={swaps||[]} onSvSwaps={onSvSwaps} allSchedules={allSchedules||[]} onSvSchedules={onSvSchedules}/></div>
+      <div style={{display:view==="sched"  ?"block":"none"}}><VendorSchedule vendor={vendor} propsLista={props} schedules={schedules} codigos={codigos||{}} ausencias={ausencias||[]} onSvAusencias={onSvAusencias} reps={reps} allVendors={allVendors||[]} swaps={swaps||[]} onSvSwaps={onSvSwaps} allSchedules={allSchedules||[]} onSvSchedules={onSvSchedules}/></div>
       <div style={{display:view==="hist"   ?"block":"none"}}><VendorHistory reps={cleaningReps} onRespond={vendorRespond} vendor={vendor} onSaveFeedback={function(fb){onSvFeedback&&onSvFeedback(fb);}} reviews={reviews} allReps={allReps} allVendors={allVendors} rvCasos={rvCasos} onSvRvCasos={onSvRvCasos} rvIA={rvIA}/></div>
       {vendor.isSupervisor&&<div style={{display:view==="sup"?"block":"none"}}><SupervisionPanel me={vendor} reps={allReps||[]} vendors={allVendors||[]} props={props} onUpdate={onUpdate}/></div>}
       {vendor.puedeVisitas&&<div style={{display:view==="visitas"?"block":"none"}}><VisitaPlanner me={vendor} reps={allReps||[]} vendors={allVendors||[]} props={props} reservas={reservas||[]} schedules={allSchedules||[]} onSvSchedules={onSvSchedules} onUpdate={onUpdate}/></div>}
@@ -13314,6 +13321,202 @@ function CodigosPopupDash({schedules, codigos, onGo, onClose}){
   );
 }
 
+/* ═══ NECESITO UN CÓDIGO — para un reemplazo o una emergencia ═══
+   El código lo entrega el servidor (pedirCodigo, codigos.js): pide un motivo, lo anota en la Bitácora y avisa a los
+   administradores. Quien es del equipo lo recibe al momento. Un proveedor externo espera el sí de un administrador:
+   mientras espera, esta tarjeta pregunta cada 20 segundos. Los pedidos de hoy de la persona quedan a la vista en la
+   tarjeta («Tus pedidos de hoy»): ahí aparece el código cuando un administrador dice que sí, aunque haya cerrado la app. */
+function codigosSinRecibir(codigos){ return !!(codigos&&codigos.__sin)&&!(EPI_COD&&EPI_COD.recibe!=="ninguno"); }
+function codigoErrorTexto(e, que){
+  var m=/^Error: ([\s\S]+)/.exec(String((e&&e.message)||""));
+  return m ? m[1] : "No se pudo "+que+": no hay conexión. Intenta de nuevo.";
+}
+function NecesitoCodigo({props}){
+  const [abierto,setAbierto]=useState(false);
+  const [prop,setProp]=useState("");
+  const [motivo,setMotivo]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [res,setRes]=useState(null);
+  const [err,setErr]=useState("");
+  var nombres=(props||[]).map(function(p){ return String((p&&p.name)||""); }).filter(Boolean).sort(function(a,b){ return a.localeCompare(b,"es",{numeric:true}); });
+  var letras=motivo.replace(/[^A-Za-zÀ-ÿ0-9]/g,"").length;
+  var listo=!!prop&&letras>=8;
+  var externo=!!(EPI_COD&&EPI_COD.externo);
+  var puede=IS_CLAUDE_SANDBOX||!!(EPI_COD&&EPI_COD.pide);
+
+  const [mios,setMios]=useState([]);
+  function traeMios(){
+    return apiCall("codigosPedidos",{},{tries:1,timeout:20000}).then(function(r){ var l=(r&&!r.admin&&r.pedidos)||[]; setMios(l); return l; });
+  }
+  async function pedir(){
+    if(!listo||busy) return;
+    setBusy(true); setErr("");
+    try{
+      var r=(await apiCall("pedirCodigo",{propiedad:prop,motivo:motivo.trim()},{tries:2,timeout:30000}))||null;
+      setRes(r);
+      if(r&&(r.estado==="espera"||r.estado==="no")) traeMios().catch(function(){});
+    }
+    catch(e){ setErr(codigoErrorTexto(e,"pedir el código")); }
+    setBusy(false);
+  }
+  /* Al abrir: si hoy ya pidió alguno, se traen (el servidor lo dice en codigosYo.pedidos). */
+  useEffect(function(){ if(EPI_COD&&EPI_COD.pedidos>0&&!EPI_COD.cambia) traeMios().catch(function(){}); },[]);
+  var esperaId=res&&res.estado==="espera"?res.id:"";
+  var hayEspera=!!esperaId||mios.some(function(x){ return x.estado==="espera"; });
+  useEffect(function(){
+    if(!hayEspera) return;
+    var vivo=true;
+    var t=setInterval(function(){
+      if(typeof document!=="undefined"&&document.hidden) return;
+      traeMios().then(function(l){
+        var x=l.filter(function(p){ return p.id===esperaId; })[0];
+        if(vivo&&x&&x.estado!=="espera") setRes(Object.assign({},x,{estado:x.estado==="si"?"entregado":x.estado}));
+      }).catch(function(){});
+    },20000);
+    return function(){ vivo=false; clearInterval(t); };
+  },[hayEspera,esperaId]);
+  function cerrar(){ setAbierto(false); setRes(null); setErr(""); setMotivo(""); setProp(""); }
+
+  var CARD={background:"#fff",borderRadius:14,border:"1px solid "+C.gray,padding:"15px 16px"};
+  var LBL={fontSize:9.5,fontWeight:700,color:C.earth,letterSpacing:".14em",textTransform:"uppercase",display:"block",marginBottom:6};
+  var INP={width:"100%",boxSizing:"border-box",border:"1.5px solid "+C.gray,borderRadius:9,padding:"11px 12px",fontSize:13,fontFamily:"Montserrat,sans-serif",minHeight:46,outline:"none",background:"#fff",color:C.black};
+  var BTN={width:"100%",padding:"12px",minHeight:46,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"};
+  var NOTA={fontSize:11.5,color:C.earth,lineHeight:1.6,textWrap:"pretty"};
+
+  if(!abierto) return (
+    <div style={CARD}>
+      <button onClick={function(){setAbierto(true);}} style={BTN}>Necesito un código</button>
+      <div style={{fontSize:11,color:C.taupe,marginTop:8,lineHeight:1.6,textAlign:"center",textWrap:"pretty"}}>Para un reemplazo o una emergencia, cuando el código no está en tu programación.</div>
+      {mios.length>0&&<div style={{marginTop:13,borderTop:"1px solid "+C.gray,paddingTop:12}} role="status" aria-live="polite">
+        <div style={LBL}>Tus pedidos de hoy</div>
+        {mios.map(function(x){ return (
+          <div key={x.id} style={{padding:"6px 0"}}>
+            <div style={{fontSize:12.5,fontWeight:600,color:C.black,overflowWrap:"anywhere"}}>{x.propiedad}</div>
+            {x.estado==="si"&&x.codigo&&<div style={{fontSize:20,fontWeight:700,color:C.black,letterSpacing:".08em",background:C.surfaceWarm,padding:"10px 12px",borderRadius:10,fontVariantNumeric:"tabular-nums",overflowWrap:"anywhere",lineHeight:1.25,textAlign:"center",margin:"6px 0"}}>{x.codigo}</div>}
+            <div style={NOTA}>{x.estado==="si" ? "Un administrador dijo que sí."+(x.vence?" Vale hasta el "+fmtDate(x.vence)+".":"")
+              : x.estado==="espera" ? "Espera el sí de un administrador. El código aparece aquí."
+              : x.estado==="no" ? "Un administrador dijo que no. Si de verdad lo necesitas, llámale."
+              : x.estado==="no_usa" ? "Dijeron que sí, pero esta propiedad no usa código de acceso."
+              : "Dijeron que sí, pero todavía no hay un código cargado para hoy. Avísale a un administrador."}</div>
+          </div>
+        ); })}
+      </div>}
+    </div>
+  );
+  if(res) return (
+    <div style={CARD} role="status" aria-live="polite">
+      <div style={LBL}>Código de acceso · {res.propiedad||prop}</div>
+      {res.estado==="entregado"&&<>
+        <div style={{fontSize:24,fontWeight:700,color:C.black,letterSpacing:".08em",background:C.surfaceWarm,padding:"14px 16px",borderRadius:10,fontVariantNumeric:"tabular-nums",overflowWrap:"anywhere",lineHeight:1.25,textAlign:"center"}}>{res.codigo}</div>
+        <div style={Object.assign({},NOTA,{marginTop:10})}>{res.vence?"Vale hasta el "+fmtDate(res.vence)+". ":""}Quedó anotado con tu motivo y ya les avisamos a los administradores.</div>
+      </>}
+      {res.estado==="espera"&&<>
+        <div style={{fontSize:13,fontWeight:600,color:C.black,lineHeight:1.5}}>Tu pedido espera el sí de un administrador.</div>
+        <div style={Object.assign({},NOTA,{marginTop:6})}>Ya les avisamos. El código aparece aquí, en «Tus pedidos de hoy», en cuanto digan que sí. También te llega un correo.</div>
+      </>}
+      {res.estado==="sin_codigo"&&<div style={NOTA}><span style={{fontWeight:700,color:C.attentionText}}>Todavía no hay un código cargado para hoy.</span> Ya les avisamos a los administradores para que lo carguen. Vuelve a pedirlo en unos minutos.</div>}
+      {res.estado==="no_usa"&&<div style={NOTA}>Esta propiedad no usa código de acceso.</div>}
+      {res.estado==="no"&&<div style={NOTA}><span style={{fontWeight:700,color:C.attentionText}}>Un administrador dijo que no a este pedido.</span> Si de verdad lo necesitas, llámale para contarle.</div>}
+      <button onClick={cerrar} style={Object.assign({},BTN,{marginTop:13})}>{res.estado==="espera"?"Cerrar":"Listo"}</button>
+    </div>
+  );
+  return (
+    <div style={CARD}>
+      <div style={{display:"flex",flexDirection:"column",gap:11}}>
+        <div style={{fontSize:14,fontWeight:600,color:C.black}}>Necesito un código</div>
+        {!puede
+          ? <div style={NOTA}>{EPI_YO?"Tu usuario no tiene una ficha activa en el equipo. Pídele a un administrador que la revise.":"Entra con tu cuenta de Spacio AM para pedir un código."}</div>
+          : <div style={NOTA}>{externo
+              ? "Dinos qué propiedad y para qué. Un administrador tiene que decir que sí; te avisamos aquí y por correo."
+              : "Dinos qué propiedad y para qué. Lo recibes aquí mismo; queda anotado y les avisamos a los administradores."}</div>}
+        <label>
+          <span style={LBL}>Propiedad</span>
+          <select value={prop} onChange={function(e){setProp(e.target.value);}} style={INP} disabled={!puede}>
+            <option value="">Elige la propiedad…</option>
+            {nombres.map(function(n){ return <option key={n} value={n}>{n}</option>; })}
+          </select>
+        </label>
+        <label>
+          <span style={LBL}>Motivo</span>
+          <textarea value={motivo} onChange={function(e){setMotivo(e.target.value.slice(0,300));}} rows={3} disabled={!puede} placeholder="Por ejemplo: cubro a una compañera que no pudo llegar."
+            style={Object.assign({},INP,{resize:"vertical",lineHeight:1.5})}/>
+          {motivo.length>0&&letras<8&&<span style={{fontSize:11,color:C.taupe,display:"block",marginTop:5}}>Cuéntanos un poco más: para qué lo necesitas.</span>}
+        </label>
+        {err&&<div role="alert" style={{fontSize:11.5,color:C.red,fontWeight:600,lineHeight:1.6}}>{err}</div>}
+        <div style={{display:"flex",gap:9}}>
+          <button onClick={cerrar} style={Object.assign({},BTN,{flex:1})}>Cancelar</button>
+          <button onClick={pedir} disabled={!listo||busy||!puede} style={Object.assign({},BTN,{flex:1.4,border:"none",background:C.black,color:"#fff",opacity:(!listo||busy||!puede)?.45:1,cursor:(!listo||busy||!puede)?"default":"pointer"})}>{busy?"Pidiendo…":"Pedir código"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Configuración › Códigos: los pedidos de código de hoy. El que espera (un proveedor externo, o alguien que pidió muchos
+   seguidos) necesita el sí o el no de un administrador (responderCodigo). Aquí nunca se muestra un código. */
+function CodigosPedidos({activo}){
+  const [lista,setLista]=useState(null);
+  const [busy,setBusy]=useState("");
+  const [err,setErr]=useState("");
+  async function cargar(){
+    setErr("");
+    try{ var r=await apiCall("codigosPedidos",{},{tries:2,timeout:30000}); setLista((r&&r.pedidos)||[]); }
+    catch(e){ setErr(codigoErrorTexto(e,"leer los pedidos")); }
+  }
+  useEffect(function(){
+    if(!activo) return;
+    cargar();
+    var t=setInterval(function(){ if(!(typeof document!=="undefined"&&document.hidden)) cargar(); },30000);
+    return function(){ clearInterval(t); };
+  },[activo]);
+  async function responder(x, si){
+    if(busy) return;
+    setBusy(x.id); setErr("");
+    try{ await apiCall("responderCodigo",{id:x.id,si:si},{tries:1,timeout:30000}); }
+    catch(e){ setErr(codigoErrorTexto(e,"guardar tu respuesta")); }
+    await cargar(); setBusy("");
+  }
+  var esperan=(lista||[]).filter(function(x){ return x.estado==="espera"; });
+  var resueltos=(lista||[]).filter(function(x){ return x.estado!=="espera"; });
+  var CARD={background:"#fff",borderRadius:14,border:"1px solid "+(esperan.length?C.peach:C.gray),padding:"15px 16px",boxShadow:"var(--sa-shadow-sm)",marginBottom:12};
+  var BTN={padding:"0 16px",minHeight:44,borderRadius:"var(--sa-pill)",border:"1.5px solid "+C.gray,background:"#fff",color:C.black,fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"};
+  function hora(ts){ try{ return new Date(ts).toLocaleTimeString("es-GT",{hour:"2-digit",minute:"2-digit",timeZone:"America/Guatemala"}); }catch(e){ return ""; } }
+  return (
+    <div style={CARD}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:10,flexWrap:"wrap"}}>
+        <div style={{fontSize:9.5,fontWeight:700,color:C.earth,letterSpacing:".14em",textTransform:"uppercase"}}>Pedidos de código</div>
+        {esperan.length>0&&<span style={{fontSize:11.5,fontWeight:700,color:C.attentionText}}>{esperan.length===1?"1 espera tu respuesta":esperan.length+" esperan tu respuesta"}</span>}
+      </div>
+      <div style={{fontSize:11.5,color:C.earth,marginTop:7,lineHeight:1.6,textWrap:"pretty"}}>
+        Con «Necesito un código» el equipo pide uno para un reemplazo o una emergencia y lo recibe al momento; queda en la Bitácora y te llega un correo. Un proveedor externo espera aquí tu sí.
+      </div>
+      {err&&<div role="alert" style={{fontSize:11.5,color:C.red,fontWeight:600,lineHeight:1.6,marginTop:9}}>{err}</div>}
+      {lista&&!lista.length&&<div style={{fontSize:12,color:C.taupe,marginTop:11}}>Hoy nadie espera una respuesta.</div>}
+      {esperan.map(function(x){
+        return (
+          <div key={x.id} style={{marginTop:12,paddingTop:12,borderTop:"1px solid "+C.line}}>
+            <div style={{fontSize:13,fontWeight:600,color:C.black,lineHeight:1.4}}>{x.nombre} pide el código de {x.propiedad}</div>
+            <div style={{fontSize:11,color:C.taupe,marginTop:3}}>{x.externo?"Proveedor externo":"Del equipo"}{hora(x.ts)?" · "+hora(x.ts):""}</div>
+            <div style={{fontSize:12,color:C.earth,marginTop:7,lineHeight:1.6,textWrap:"pretty"}}>Motivo: {x.motivo}</div>
+            <div style={{display:"flex",gap:9,marginTop:11,flexWrap:"wrap"}}>
+              <button onClick={function(){responder(x,true);}} disabled={!!busy} style={Object.assign({},BTN,{border:"none",background:C.black,color:"#fff",opacity:busy?.5:1})}>{busy===x.id?"Guardando…":"Sí, dárselo"}</button>
+              <button onClick={function(){responder(x,false);}} disabled={!!busy} style={Object.assign({},BTN,{opacity:busy?.5:1})}>No</button>
+            </div>
+          </div>
+        );
+      })}
+      {resueltos.map(function(x){
+        return (
+          <div key={x.id} style={{marginTop:10,paddingTop:10,borderTop:"1px solid "+C.line,display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",fontSize:11.5}}>
+            <span style={{color:C.black,minWidth:0}}>{x.nombre} · {x.propiedad}</span>
+            <span style={{fontWeight:600,color:x.estado==="si"?C.green:C.red}}>{x.estado==="si"?"Sí":"No"}{x.por?" · "+x.por:""}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function CodigosCfg({props, codigos, onSave}){
   const [lunes, setLunes] = useState(semanaKey(SCHED.hoyGT()));
   const [q, setQ] = useState("");
@@ -13460,7 +13663,7 @@ function BitacoraPanel(){
   useEffect(function(){ if(abierto&&ev===null) cargar(); },[abierto]);
 
   var CARD={background:"#fff",borderRadius:14,border:"1px solid "+C.gray,padding:"15px 16px",boxShadow:"var(--sa-shadow-sm)"};
-  var COLOR={correo:C.green, programacion:C.black, manual:C.orange, error:C.red};
+  var COLOR={correo:C.green, programacion:C.black, manual:C.orange, error:C.red, codigo:C.orange};
 
   return (
     <div style={CARD}>
@@ -13469,7 +13672,7 @@ function BitacoraPanel(){
           <div>
             <div style={{fontSize:14,fontWeight:600,color:C.black}}>Bitácora</div>
             <div style={{fontSize:11.5,color:C.earth,marginTop:3,lineHeight:1.6,textWrap:"pretty"}}>
-              Cada corrida del motor, cada ruta guardada y cada correo enviado, con hora y destinatario.
+              Cada corrida del motor, cada ruta guardada, cada correo enviado y cada código que alguien pidió, con hora y persona.
             </div>
           </div>
           <span style={{color:C.taupe,fontSize:13,flexShrink:0}}>{abierto?"▾":"▸"}</span>
@@ -13489,7 +13692,7 @@ function BitacoraPanel(){
                 return (
                   <div key={i} style={{padding:"10px 0",borderTop:i?"1px solid "+C.line:"none"}}>
                     <div style={{display:"flex",gap:9,alignItems:"baseline",flexWrap:"wrap"}}>
-                      <span style={{fontSize:10,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",color:COLOR[x.tipo]||C.taupe}}>{x.tipo||"evento"}</span>
+                      <span style={{fontSize:10,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",color:COLOR[x.tipo]||C.taupe}}>{x.tipo==="codigo"?"código":x.tipo||"evento"}</span>
                       <span style={{fontSize:10.5,color:C.taupe,fontVariantNumeric:"tabular-nums"}}>{x.cuando}</span>
                       {x.usuario&&<span style={{fontSize:10.5,color:C.earth}}>· {x.usuario}</span>}
                     </div>
@@ -17698,7 +17901,7 @@ function SwapsBitacora({swaps, hoy}){
   );
 }
 
-function VendorSchedule({vendor, schedules, codigos, ausencias, onSvAusencias, reps, allVendors, swaps, onSvSwaps, allSchedules, onSvSchedules}) {
+function VendorSchedule({vendor, propsLista, schedules, codigos, ausencias, onSvAusencias, reps, allVendors, swaps, onSvSwaps, allSchedules, onSvSchedules}) {
   const [view, setView] = useState("hoy");
   const [diasAbiertos, setDiasAbiertos] = useState({});
   const [pedir, setPedir] = useState(false);
@@ -17793,7 +17996,7 @@ function VendorSchedule({vendor, schedules, codigos, ausencias, onSvAusencias, r
           {!codigoVigente(codigos, s.propiedad, s.fecha, s.codigoAcceso)&&codeCfgOf(codigos,s.propiedad).mode!=="none"&&(
             <div style={{flexBasis:"100%",minWidth:0,marginTop:2,borderTop:"1px solid "+C.line,paddingTop:11}}>
               <div style={{fontSize:8.5,color:C.taupe,letterSpacing:".14em",textTransform:"uppercase",marginBottom:4}}>Código de acceso</div>
-              <div style={{fontSize:11.5,fontWeight:600,color:C.attentionText,background:"var(--sa-attention-tint,#FDECE7)",padding:"8px 12px",borderRadius:8}}>Pendiente — lo cargamos antes de tu llegada</div>
+              <div style={{fontSize:11.5,fontWeight:600,color:C.attentionText,background:"var(--sa-attention-tint,#FDECE7)",padding:"8px 12px",borderRadius:8}}>{codigosSinRecibir(codigos)?"Entra con tu cuenta de Spacio AM para ver el código.":(EPI_COD&&EPI_COD.externo)?"Pídelo con «Necesito un código», al final de esta pantalla.":"Pendiente — lo cargamos antes de tu llegada"}</div>
             </div>
           )}
         </div>
@@ -17951,6 +18154,9 @@ function VendorSchedule({vendor, schedules, codigos, ausencias, onSvAusencias, r
           </div>
         );
       })}
+
+      {/* Un reemplazo o una emergencia: el código se pide con su motivo */}
+      <NecesitoCodigo props={propsLista||[]}/>
 
       {/* Intercambiar tareas con otro técnico */}
       <IntercambioTareas vendor={vendor} schedules={schedules} allVendors={allVendors||[]} swaps={swaps||[]} onSvSwaps={onSvSwaps}/>
