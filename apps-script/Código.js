@@ -2678,6 +2678,8 @@ function cronProgramar18(e) {
        lo que falte queda como tentativa (si el motor la puede cubrir) y avisado. */
     var red = null;
     try { red = redSalidas_(manana, { lectura: lectura }); redAvisarCorreo_(vendors, red); } catch (eR) { console.error("red de salidas: " + eR); }
+    /* Red de llegadas de mañana (redllegadas.js): repaso tentativo si el apartamento lleva días vacío. Apagada sin EPI_REPASO_DIAS. */
+    try { llegRepasos_(1); } catch (eL) { console.error("red de llegadas: " + eL); }
     /* Mantenimiento en día de salida (mantoferta.js), al final para no quitarle tiempo a las limpiezas: cada daño abierto
        se arma como oferta en la primera salida. Apagado sin EPI_MANT_AUTO = "1" y las llaves de los avisos. */
     try { mantSalidasCron_(e); } catch (eM) { console.error("mantenimiento en salida: " + eM); }
@@ -2740,6 +2742,7 @@ function cancelarHuerfanas_(existentes, reservas, vendors, hoy) {
     if (s0.origen === "manual" || s0.origen === "visita") return false;
     if (trabajoCancelado_(s0)) return false;
     if (SCHED.esProfunda(s0.tipo)) return false;
+    if (typeof llegEsRepaso_ === "function" && llegEsRepaso_(s0)) return false;   // un repaso nace de una llegada, no de una salida (redllegadas.js)
     var clave = (s0.cubreCheckout ? String(s0.cubreCheckout).slice(0, 10) : f) + "|" + nk_(s0.propiedad);
     return !salidas[clave];
   });
@@ -2850,6 +2853,10 @@ function cronRevisar06(e) {
   } catch (e) {
     console.error("cronRevisar06:", e);
     return { ok: false, error: e.toString() };
+  } finally {
+    /* Red de llegadas de hoy (redllegadas.js), después de guardar el reparto y solo cuando la corrida es del activador
+       (trae su evento), igual que mantSalidasCron_. Apagada sin EPI_REPASO_DIAS. */
+    try { if (e && e.triggerUid) llegRepasos_(0); } catch (eL) { console.error("red de llegadas: " + eL); }
   }
 }
 
@@ -2861,6 +2868,7 @@ function cronSyncReservas(e) {
   try {
     try { if (!PropertiesService.getScriptProperties().getProperty('EPI_REVERTIR_LOTE_20261108')) revertirLote20261108_(false); } catch (e) { console.error('revertir lote 8-nov: ' + e); }   // una sola vez (revertir_lote_20261108.js)
     var r = syncReservas(21);
+    try { if (r.ok) llegRepasos_(0); } catch (eL) { console.error("red de llegadas: " + eL); }   // la reserva que entra para hoy (redllegadas.js)
     return { ok: !!r.ok, total: r.total || 0, descartadas: r.descartadas || 0 };
   } catch (e) {
     console.error("cronSyncReservas:", e);
@@ -3084,6 +3092,8 @@ function cronAlertaLimpiezas13(e) {
     var delDia = schedules.filter(function (s) {
       return s && String(s.fecha).slice(0, 10) === hoy && !trabajoCancelado_(s);
     });
+    /* Red de llegadas (redllegadas.js): cada llegada de hoy con la limpieza sin hacer se avisa por apartamento. */
+    try { llegCorte13_(cfg, vendors, hoy); } catch (eL) { console.error("red de llegadas: " + eL); }
     if (!delDia.length) return { ok: true, sinRuta: true };
 
     var forms = formulariosDelDia_(hoy);

@@ -1,7 +1,8 @@
 /* ═══ MANTENIMIENTO EN DÍA DE SALIDA · OFERTA CON RELOJ (Epi como Oscar, paso 1 · T2, T3, T5 y parte de T4 y T6) ══════
    Juan (18-dic-2026): todo mantenimiento se programa en un día de salida
    (checkout), de 11:00 a 15:00, y le llega al técnico como una oferta con reloj: Quiero tomarlo · No puedo (y elige otra
-   salida). Juan eligió cómo se ve la oferta en el banco: C · Aviso compacto (la app, OfertaCompacta en app.jsx).
+   salida). Juan eligió cómo se ve la oferta en el banco: B · Tarjeta con barra, arriba de la ruta (1-ene-2027; EpiOfertas
+   en app.jsx).
 
    Lo que quedaba en niebla lo eligió Claudio con la recomendación (pedido por Alma, CLAUDIO.md §4):
    · reloj de 30 min (10 min si es urgente) · primero al técnico con menos trabajos esa semana; empate → el interno
@@ -245,6 +246,7 @@ function mantResponder_(of, vendorId, decision, fecha, ahora, idsTecnicos) {
 function mantVistaTecnico_(of, vendorId) {
   return { id: of.id, estado: of.estado, propiedad: of.propiedad, zona: of.zona, edificio: of.edificio, unidad: of.unidad,
     fecha: of.fecha, hora: of.hora, horaFin: of.horaFin, salidas: of.salidas || [], urgente: !!of.urgente, venceEn: of.venceEn || 0,
+    reloj: of.urgente ? MANT_RELOJ_URGENTE_MIN_ : MANT_RELOJ_MIN_,   // minutos: la barra de la tarjeta (epiBarra, app.jsx)
     danos: (of.danos || []).map(function (d) { return { desc: mantTexto_(d && d.desc) || "Daño reportado", fotos: mantFotos_(d && d.fotos) }; }),
     tuya: !!of.tomadaPor && of.tomadaPor === String(vendorId) };
 }
