@@ -12113,13 +12113,15 @@ function ResponsiveHeader({tab, setTab, notis, navItems, onLogout, onConfig, con
           alcance del pulgar derecho con el teléfono en una mano; las demás
           secciones se reparten a su izquierda. La barra es chrome translúcido. */}
       {isMobile&&!HAS_SANAV&&(function(){
+        /* Cada pestaña mide según su texto (flex 1 1 auto, nunca menos de 44 px de toque; la píldora del ícono cede hasta 48): con cinco pestañas
+           y el botón principal, «PROGRAMA» se cortaba en 320 y 375 px cuando todas medían igual. */
         function tabBtn(it){ var k=it[0],l=it[1],ic=it[2],on=tab===k; return (
-          <button key={k} onClick={function(){setTab(k);}} aria-current={on?"page":undefined} aria-label={l} style={{flex:1,minWidth:0,minHeight:48,position:"relative",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:4,border:"none",background:"transparent",cursor:"pointer",padding:"4px 0",WebkitTapHighlightColor:"transparent"}}>
-            <span style={{position:"relative",display:"flex",alignItems:"center",justifyContent:"center",width:48,height:28,borderRadius:"var(--sa-pill)",background:on?"var(--color-ink-08,rgba(62,63,63,.08))":"transparent",transition:"background-color .18s cubic-bezier(.22,.61,.36,1)"}}>
+          <button key={k} onClick={function(){setTab(k);}} aria-current={on?"page":undefined} aria-label={l} style={{flex:"1 1 auto",minWidth:44,minHeight:48,position:"relative",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:4,border:"none",background:"transparent",cursor:"pointer",padding:"4px 0",WebkitTapHighlightColor:"transparent"}}>
+            <span style={{position:"relative",display:"flex",alignItems:"center",justifyContent:"center",width:"100%",maxWidth:48,height:28,borderRadius:"var(--sa-pill)",background:on?"var(--color-ink-08,rgba(62,63,63,.08))":"transparent",transition:"background-color .18s cubic-bezier(.22,.61,.36,1)"}}>
               <Icon name={ic} size={20} stroke={on?C.black:NAV_MUTED}/>
               {navBadge(it[3], -3, 5)}
             </span>
-            <span style={{fontSize:9,fontWeight:on?700:500,letterSpacing:on?".01em":".04em",color:on?C.black:NAV_MUTED,textTransform:"uppercase",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{NAV_CORTO[l]||l.split(" ")[0]}</span>
+            <span style={{fontSize:9,fontWeight:on?700:500,letterSpacing:on?".01em":".02em",color:on?C.black:NAV_MUTED,textTransform:"uppercase",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{NAV_CORTO[l]||l.split(" ")[0]}</span>
           </button>
         ); }
         function bar(children){ return <nav aria-label="Secciones" style={{position:"fixed",bottom:0,left:0,right:0,zIndex:50,background:"rgba(250,250,250,.94)",backdropFilter:"blur(20px) saturate(120%)",WebkitBackdropFilter:"blur(20px) saturate(120%)",borderTop:"1px solid "+C.line,display:"flex",alignItems:"center",gap:2,height:64,boxSizing:"content-box",padding:"0 6px",paddingBottom:"env(safe-area-inset-bottom)"}}>{children}</nav>; }
@@ -21185,7 +21187,7 @@ function PagosHistory({pagos, vendors, company, isAdmin, meEmails, meNames, reps
   function preset(val){ var r=presetRange(val); setFDesde(r.from); setFHasta(r.to); }
 
   var LBL={fontSize:9.5,fontWeight:700,color:C.earth,letterSpacing:".13em",textTransform:"uppercase",display:"block",marginBottom:5};
-  var IS={border:"1.5px solid "+C.gray,borderRadius:9,padding:"7px 10px",fontSize:12.5,fontFamily:"Montserrat,sans-serif",outline:"none",background:"#fff",color:C.black,cursor:"pointer"};
+  var IS={border:"1.5px solid "+C.gray,borderRadius:9,padding:"7px 10px",fontSize:12.5,fontFamily:"Montserrat,sans-serif",outline:"none",background:"#fff",color:C.black,cursor:"pointer",minHeight:44,boxSizing:"border-box"};
 
   return (
     <div style={{padding:"22px 16px 80px",maxWidth:860,margin:"0 auto",fontFamily:"Montserrat,sans-serif"}}>
