@@ -49,9 +49,9 @@ function route(e) {
     else if (p.action === "syncHospitable") r = syncHospitable(p.days || 14);
     else if (p.action === "syncReservas")    r = syncReservas(p.days || 21);
     else if (p.action === "programar")       r = epiProgramarDe_(p, __ses);   // administración o el robot del Hub
-    else if (p.action === "revisarMatutina") r = cronRevisar06();
+    else if (p.action === "revisarMatutina") r = epiRevisarDe_(p, __ses);   // administración o el robot del Hub
     else if (typeof p.action === "string" && MANT_ACCIONES_.hasOwnProperty(p.action)) r = mantAccion_(p, __ses);   // avisos y ofertas de mantenimiento: cada una con su papel (mantoferta.js)
-    else if (p.action === "redSalidas")      r = redSalidas_(p.fecha, { tentativas: p.tentativas !== false });   // red de salidas (el Hub la pide a las 7:00 y 19:00; redsalidas.js)
+    else if (p.action === "redSalidas")      r = epiRedSalidasDe_(p, __ses);   // red de salidas: administración o el robot del Hub, que la pide a las 7:00 y 19:00 (redsalidas.js)
     else if (p.action === "syncProperties") r = syncPropertiesFull_();
     else if (p.action === "syncListings")   r = syncListingsFull_();
     else if (p.action === "syncReviews")    r = syncReviewsFull_(p.days || 365);
@@ -2563,6 +2563,16 @@ function ratingsGuardados_() {
 function epiProgramarDe_(p, ses) {
   if (!(epiLector_(p, ses, epiVendors_()).nivel >= 3)) throw new Error("La programación la corre un administrador. No se cambió nada.");
   return cronProgramar18();
+}
+/* Las acciones «revisarMatutina» (la revisión de la mañana, a mano) y «redSalidas» (la red de salidas de un día) piden lo
+   mismo que «programar»: administración o el robot del Hub. */
+function epiRevisarDe_(p, ses) {
+  if (!(epiLector_(p, ses, epiVendors_()).nivel >= 3)) throw new Error("La revisión de la mañana la corre un administrador. No se cambió nada.");
+  return cronRevisar06();
+}
+function epiRedSalidasDe_(p, ses) {
+  if (!(epiLector_(p, ses, epiVendors_()).nivel >= 3)) throw new Error("La red de salidas la pide un administrador. No se cambió nada.");
+  return redSalidas_(p.fecha, { tentativas: p.tentativas !== false });
 }
 
 /* ─── Corrida de las 6:00 pm — programa los próximos 3 días.
