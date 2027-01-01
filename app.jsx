@@ -9513,8 +9513,8 @@ function VendorInicio({vendor, schedules, allSchedules, reps, pnd, allVendors, p
 
 /* ═══ AVISOS PUSH Y OFERTAS DE MANTENIMIENTO (Epi como Oscar, paso 1; 23-dic-2026) ════════════════════════════
    El técnico de mantenimiento instala Epi, activa los avisos y recibe
-   cada trabajo como una oferta con reloj. Cómo se ve la oferta lo eligió Juan en el banco: C · Aviso compacto (una
-   tarjeta baja, tipo notificación, con el reloj chico a la derecha; al tocarla se abre el detalle con las fotos).
+   cada trabajo como una oferta con reloj. Cómo se ve la oferta lo eligió Juan en el banco el 1-ene-2027: B · Tarjeta con
+   barra, arriba de la ruta (la fecha grande, la barra que se vacía con el reloj, las fotos y los botones a la vista; antes, C · Aviso compacto).
    El servidor es apps-script/mantoferta.js y apps-script/pushepi.js: decide por la sesión quién ve y quién toma (aquí no se
    manda de quién es la pantalla). Sin las llaves de OneSignal de Epi esta parte no dibuja nada, y sin EPI_MANT_AUTO no hay ofertas. */
 /* ¿Vale la pena preguntarle al servidor? La regla que manda es mantEsTecnico_ (mantoferta.js): una ficha interna de
@@ -9606,6 +9606,12 @@ function epiReloj(ms){
   return m+":"+(s<10?"0":"")+s;
 }
 function epiDiaCorto(f){ return schedDiaNombre(f).slice(0,3)+" "+fmtDate(f); }
+function epiDiaLargo(f){
+  var M=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"], p=String(f).slice(0,10).split("-");
+  return schedDiaNombre(f)+" "+Number(p[2])+" de "+(M[Number(p[1])-1]||"");
+}
+/* Lo que le queda a la barra (1 llena, 0 vacía). `reloj`: los minutos que dio el servidor (mantVistaTecnico_); sin él no hay barra. */
+function epiBarra(resta, reloj){ return reloj>0?Math.max(0,Math.min(1,resta/(reloj*60000))):null; }
 
 /* Pide instalar Epi y activar los avisos: una franja baja, una sola vez por estado; «Ahora no» la calla 3 días. */
 function EpiAvisosFranja({vendor}){
@@ -9657,14 +9663,15 @@ function EpiAvisosFranja({vendor}){
   );
 }
 
-/* La oferta (C · Aviso compacto): una fila baja con el lugar, el día y el reloj; al tocarla, el detalle y los botones. */
+/* La oferta (B · Tarjeta con barra): todo a la vista y se contesta con un toque; «Ver detalle y fotos» abre el resto. Lo ya
+   tomado queda en una fila baja. */
 function EpiOfertas({vendor}){
   const [lista,setLista]=useState([]);
   const [desfase,setDesfase]=useState(0);
   const [abierta,setAbierta]=useState(function(){ try{ return new URLSearchParams(location.search).get("oferta")||""; }catch(_){ return ""; } });
   const [otroDia,setOtroDia]=useState("");
   const [ocupado,setOcupado]=useState("");
-  const [aviso,setAviso]=useState("");
+  const [aviso,setAviso]=useState(null);   // { t, mal }
   const [foto,setFoto]=useState("");
   const [ahora,setAhora]=useState(Date.now());
   const [hay,setHay]=useState(false);
@@ -9697,78 +9704,110 @@ function EpiOfertas({vendor}){
   },[vivas.length]);
   if(!hay||(!lista.length&&!aviso)) return null;
   function responder(o, decision, fecha){
-    setOcupado(o.id); setAviso("");
+    setOcupado(o.id); setAviso(null);
     apiCall("ofertaResponder",{id:o.id, decision:decision, fecha:fecha||""},{tries:1}).then(function(r){
       setOcupado("");
       if(!r||!r.ok){
         var e=r&&r.error;
-        setAviso(e==="ya_lo_tomo_otro"?"Ya lo tomó otro.":e==="vencida"?"Se acabó el tiempo de esta oferta.":e==="ya_no_esta"||e==="no_es_tuya"?"Esta oferta ya no está.":"No se pudo. Prueba otra vez.");
+        setAviso({mal:true,t:e==="ya_lo_tomo_otro"?"Ya lo tomó otro.":e==="vencida"?"Se acabó el tiempo de esta oferta.":e==="ya_no_esta"||e==="no_es_tuya"?"Esta oferta ya no está.":"No se pudo. Prueba otra vez."});
         cargar(); return;
       }
-      setAviso(r.oferta&&r.oferta.estado==="tomada"?"Listo: quedó en tu programa.":"Listo: se la pasamos a otro.");
+      var q=r.oferta;
+      setAviso({t:q&&q.estado==="tomada"?"Tomado. Está en tu Programa del "+epiDiaLargo(q.fecha).toLowerCase()+", de "+q.hora+" a "+q.horaFin+".":"Listo: se la pasamos a otro."});
       setOtroDia(""); setAbierta(""); cargar();
-    }).catch(function(){ setOcupado(""); setAviso("Sin conexión. Prueba otra vez."); });
+    }).catch(function(){ setOcupado(""); setAviso({mal:true,t:"Sin conexión. Prueba otra vez."}); });
   }
-  var BTN={minHeight:44,padding:"0 16px",borderRadius:"var(--sa-pill)",fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"Montserrat,sans-serif"};
-  return (
-    <div style={{margin:"10px 14px 0",display:"flex",flexDirection:"column",gap:8}}>
-      {aviso&&<div role="status" style={{fontSize:12,color:C.green,fontWeight:600}}>{aviso}</div>}
-      {lista.map(function(o){
-        var resta=o.venceEn?o.venceEn-(ahora+desfase):0, viva=o.estado==="oferta"&&resta>0, ab=abierta===o.id;
-        if(o.estado==="oferta"&&!viva) return null;
-        var lugar=[o.edificio,o.unidad].filter(Boolean).join(" ")||o.propiedad;
-        var pocas=viva&&resta<5*60000;
-        return (
-          <div key={o.id} style={{background:"#fff",border:"1px solid "+(o.urgente&&viva?C.attention:C.line),borderRadius:14,overflow:"hidden",boxShadow:viva?"0 4px 14px rgba(62,63,63,.08)":"none"}}>
-            <button onClick={function(){ setAbierta(ab?"":o.id); setOtroDia(""); }} aria-expanded={ab}
-              style={{width:"100%",display:"flex",alignItems:"center",gap:10,padding:"10px 12px",minHeight:56,background:"none",border:"none",textAlign:"left",cursor:"pointer",fontFamily:"Montserrat,sans-serif"}}>
-              <span aria-hidden="true" style={{width:8,height:8,borderRadius:4,flexShrink:0,background:viva?(o.urgente?C.attention:C.black):C.green}}/>
-              <span style={{flex:1,minWidth:0}}>
-                <span style={{display:"block",fontSize:9.5,fontWeight:700,letterSpacing:".12em",textTransform:"uppercase",color:viva?(o.urgente?C.attentionText:C.earth):C.green}}>{viva?(o.urgente?"Trabajo urgente":"Tienes un trabajo"):"Tomado"}</span>
-                <span style={{display:"block",fontSize:13.5,fontWeight:600,color:C.black,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{lugar}</span>
-                <span style={{display:"block",fontSize:11.5,color:C.earth}}>{epiDiaCorto(o.fecha)} · {o.hora} a {o.horaFin}</span>
-              </span>
-              {viva&&<span aria-label={"Quedan "+epiReloj(resta)} style={{flexShrink:0,fontSize:14,fontWeight:700,fontVariantNumeric:"tabular-nums",color:pocas?C.attentionText:C.black,background:pocas?C.attentionTint:C.surfaceWarm,borderRadius:"var(--sa-pill)",padding:"6px 10px"}}>{epiReloj(resta)}</span>}
-            </button>
-            {ab&&(
-              <div style={{padding:"0 12px 12px",display:"flex",flexDirection:"column",gap:10}}>
-                <div style={{fontSize:11.5,color:C.earth,lineHeight:1.6}}>
-                  {[o.zona,o.edificio,o.unidad].filter(Boolean).join(" · ")||o.propiedad} · el apartamento queda vacío ese día de {o.hora} a {o.horaFin}.
-                  {o.tuya?<span> Ya está en tu Programa, con el código de entrada.</span>:null}
-                </div>
-                {(o.danos||[]).map(function(d,i){
-                  return (
-                    <div key={i} style={{borderTop:"1px solid "+C.line,paddingTop:8}}>
-                      <div style={{fontSize:12.5,color:C.black,lineHeight:1.5,textWrap:"pretty"}}>{d.desc}</div>
-                      {(d.fotos||[]).length>0&&(
-                        <div style={{display:"flex",gap:6,marginTop:6}}>
-                          {d.fotos.map(function(u){ return <button key={u} onClick={function(){setFoto(u);}} aria-label="Ver foto grande" style={{padding:0,border:"none",background:"none",cursor:"zoom-in"}}><img src={driveThumb(u,200)} alt="Foto del daño" loading="lazy" style={{width:64,height:64,objectFit:"cover",borderRadius:8,display:"block"}}/></button>; })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-                {viva&&!otroDia&&(
-                  <div style={{display:"flex",gap:8}}>
-                    <button disabled={ocupado===o.id} onClick={function(){responder(o,"toma");}} style={Object.assign({},BTN,{flex:1,border:"none",background:C.black,color:"#fff"})}>{ocupado===o.id?"…":"Quiero tomarlo"}</button>
-                    <button disabled={ocupado===o.id} onClick={function(){ setOtroDia("elegir"); }} style={Object.assign({},BTN,{border:"1.5px solid "+C.gray,background:"#fff",color:C.black})}>No puedo</button>
-                  </div>
-                )}
-                {viva&&otroDia&&(
-                  <div style={{display:"flex",flexDirection:"column",gap:8}}>
-                    <div style={{fontSize:11.5,color:C.earth}}>¿Puedes otro día de salida?</div>
-                    <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>
-                      {(o.salidas||[]).filter(function(f){ return f!==o.fecha; }).map(function(f,i){
-                        return <button key={f} disabled={ocupado===o.id} onClick={function(){responder(o,"nopuedo",f);}} style={Object.assign({},BTN,{border:"1.5px solid "+(i===0?C.black:C.gray),background:"#fff",color:C.black})}>{epiDiaCorto(f)}{i===0?" · La más pronto":""}</button>;
-                      })}
-                    </div>
-                    <button disabled={ocupado===o.id} onClick={function(){responder(o,"nopuedo");}} style={Object.assign({},BTN,{border:"none",background:"none",color:C.earth,textDecoration:"underline",alignSelf:"flex-start",padding:0})}>Ningún día: pásalo a otro</button>
-                  </div>
-                )}
-              </div>
-            )}
+  var quieto=!!(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches);
+  var F="Montserrat,sans-serif", LBL={fontSize:10,fontWeight:700,letterSpacing:".14em",textTransform:"uppercase"};
+  var BTN={display:"block",width:"100%",minHeight:48,padding:"0 16px",borderRadius:14,fontSize:14,fontWeight:600,cursor:"pointer",fontFamily:F};
+  var ENLACE=Object.assign({},BTN,{minHeight:44,border:"none",background:"none",color:C.black,textDecoration:"underline",fontSize:12.5});
+  function verFoto(u, estilo){
+    return <button key={u} onClick={function(){setFoto(u);}} aria-label="Ver foto grande" style={Object.assign({padding:0,border:"1px solid "+C.line,borderRadius:10,overflow:"hidden",background:C.surfaceWarm,cursor:"zoom-in"},estilo)}><img src={driveThumb(u,400)} alt="Foto del daño" loading="lazy" style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/></button>;
+  }
+  function detalle(o){
+    return (
+      <div style={{display:"flex",flexDirection:"column",gap:10}}>
+        <div style={{fontSize:12,color:C.earth,lineHeight:1.6}}>
+          {[o.zona,o.edificio,o.unidad].filter(Boolean).join(" · ")||o.propiedad} · el apartamento queda vacío ese día de {o.hora} a {o.horaFin}. {o.tuya?"Ya está en tu Programa, con el código de entrada.":"El código de entrada sale al tomarlo."}
+        </div>
+        {(o.danos||[]).map(function(d,i){
+          return (
+            <div key={i} style={{borderTop:"1px solid "+C.line,paddingTop:8}}>
+              <div style={{fontSize:12.5,color:C.black,lineHeight:1.5,textWrap:"pretty"}}>{d.desc}</div>
+              {(d.fotos||[]).length>0&&<div style={{display:"flex",gap:6,marginTop:6}}>{d.fotos.map(function(u){ return verFoto(u,{width:72,height:72}); })}</div>}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+  function tarjeta(o, resta){
+    var ab=abierta===o.id, otro=otroDia===o.id, quieta=ocupado===o.id, pocas=resta<5*60000, barra=epiBarra(resta,o.reloj);
+    var lugar=[o.edificio,o.unidad].filter(Boolean).join(" ")||o.propiedad, n=(o.danos||[]).length;
+    var fotos=(o.danos||[]).reduce(function(l,d){ return l.concat(d.fotos||[]); },[]).filter(function(u,i,l){ return l.indexOf(u)===i; }).slice(0,3);
+    var otras=(o.salidas||[]).filter(function(f){ return f!==o.fecha; });
+    var chips=[o.zona,n===1?"1 daño":n+" daños","Sale un huésped"].filter(Boolean);
+    return (
+      <section key={o.id} aria-label={"Oferta de trabajo: "+lugar} style={{background:"#fff",border:"1.5px solid "+C.black,borderRadius:16,padding:"12px 14px 14px",color:C.black}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
+          <span style={Object.assign({},LBL,{color:o.urgente?C.attentionText:C.earth})}>{o.urgente?"Urgente · para todo el equipo":"Tienes un trabajo"}</span>
+          <span role="timer" aria-label={"Quedan "+epiReloj(resta)} style={{flexShrink:0,fontSize:13,fontWeight:700,fontVariantNumeric:"tabular-nums",color:"#fff",background:pocas?C.attentionText:C.black,borderRadius:"var(--sa-pill)",padding:"5px 11px"}}>{epiReloj(resta)}</span>
+        </div>
+        {barra!==null&&<div aria-hidden="true" style={{height:6,borderRadius:999,background:C.surfaceWarm,overflow:"hidden",margin:"9px 0 6px"}}><div style={{height:"100%",borderRadius:999,background:C.attention,transformOrigin:"left center",transform:"scaleX("+barra.toFixed(3)+")",transition:quieto?"none":"transform 1s linear"}}/></div>}
+        <div style={{fontFamily:"'Valky','Cormorant Garamond',serif",fontSize:22,lineHeight:1.2,marginTop:4}}>{epiDiaLargo(o.fecha)}</div>
+        <div style={{fontSize:13,color:C.earth,marginTop:2,overflowWrap:"anywhere"}}>{o.hora} a {o.horaFin} · {lugar}</div>
+        <div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"9px 0"}}>{chips.map(function(t){ return <span key={t} style={{fontSize:11.5,fontWeight:600,padding:"4px 10px",borderRadius:"var(--sa-pill)",background:C.surfaceWarm}}>{t}</span>; })}</div>
+        {fotos.length>0&&!ab&&<div style={{display:"flex",gap:6,margin:"6px 0 12px"}}>{fotos.map(function(u){ return verFoto(u,{flex:"1 1 0",minWidth:0,maxWidth:"50%",aspectRatio:"4 / 3"}); })}</div>}
+        {!otro&&(
+          <div style={{display:"flex",flexDirection:"column",gap:8}}>
+            <button disabled={quieta} onClick={function(){responder(o,"toma");}} style={Object.assign({},BTN,{border:"none",background:C.green,color:"#fff",minHeight:50,fontSize:15})}>{quieta?"Un momento…":"Quiero tomarlo"}</button>
+            <button disabled={quieta} onClick={function(){ setOtroDia(o.id); }} style={Object.assign({},BTN,{border:"1.5px solid "+C.gray,background:"#fff",color:C.black})}>No puedo</button>
+            <button onClick={function(){ setAbierta(ab?"":o.id); }} aria-expanded={ab} style={ENLACE}>{ab?"Cerrar el detalle":"Ver detalle y fotos"}</button>
           </div>
-        );
+        )}
+        {otro&&(
+          <div style={{display:"flex",flexDirection:"column",gap:7}}>
+            <div style={Object.assign({},LBL,{color:C.earth,marginTop:2})}>{otras.length?"¿Qué otro día de salida puedes?":"No hay otro día de salida"}</div>
+            {otras.map(function(f,i){
+              return (
+                <button key={f} disabled={quieta} onClick={function(){responder(o,"nopuedo",f);}} style={Object.assign({},BTN,{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,textAlign:"left",padding:"8px 12px",border:"1.5px solid "+(i===0?C.green:C.gray),background:i===0?"#E8F2ED":"#fff",color:C.black})}>
+                  <span>{epiDiaLargo(f)}<span style={{display:"block",fontSize:11.5,fontWeight:500,color:C.earth}}>{o.hora} a {o.horaFin}</span></span>
+                  {i===0&&<span style={{fontSize:10,fontWeight:700,letterSpacing:".08em",textTransform:"uppercase",color:C.green,whiteSpace:"nowrap"}}>La más pronto</span>}
+                </button>
+              );
+            })}
+            <button disabled={quieta} onClick={function(){responder(o,"nopuedo");}} style={Object.assign({},BTN,{border:"1.5px solid "+C.gray,background:"#fff",color:C.black})}>{otras.length?"Ningún día: pásalo a otro":"Pásalo a otro"}</button>
+            <button disabled={quieta} onClick={function(){ setOtroDia(""); }} style={ENLACE}>Mejor lo tomo el {Number(String(o.fecha).slice(8,10))}</button>
+          </div>
+        )}
+        {ab&&!otro&&<div style={{marginTop:6}}>{detalle(o)}</div>}
+      </section>
+    );
+  }
+  /* Lo ya tomado: una fila baja; al tocarla, su detalle. */
+  function tomado(o){
+    var ab=abierta===o.id, lugar=[o.edificio,o.unidad].filter(Boolean).join(" ")||o.propiedad;
+    return (
+      <div key={o.id} style={{background:"#fff",border:"1px solid "+C.line,borderRadius:14,overflow:"hidden"}}>
+        <button onClick={function(){ setAbierta(ab?"":o.id); }} aria-expanded={ab} style={{width:"100%",display:"flex",alignItems:"center",gap:10,padding:"10px 12px",minHeight:56,background:"none",border:"none",textAlign:"left",cursor:"pointer",fontFamily:F}}>
+          <span aria-hidden="true" style={{width:8,height:8,borderRadius:4,flexShrink:0,background:C.green}}/>
+          <span style={{flex:1,minWidth:0}}>
+            <span style={Object.assign({display:"block",color:C.green},LBL)}>Tomado</span>
+            <span style={{display:"block",fontSize:13.5,fontWeight:600,color:C.black,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{lugar}</span>
+            <span style={{display:"block",fontSize:11.5,color:C.earth}}>{epiDiaCorto(o.fecha)} · {o.hora} a {o.horaFin}</span>
+          </span>
+        </button>
+        {ab&&<div style={{padding:"0 12px 12px"}}>{detalle(o)}</div>}
+      </div>
+    );
+  }
+  return (
+    <div style={{maxWidth:640,margin:"0 auto",padding:"10px 16px 0",display:"flex",flexDirection:"column",gap:10,fontFamily:F}}>
+      <div role="status">{aviso&&<div style={{fontSize:13,fontWeight:600,lineHeight:1.5,textAlign:"center",borderRadius:12,padding:12,color:aviso.mal?C.red:C.green,background:aviso.mal?"#F7E7E4":"#E8F2ED"}}>{aviso.t}</div>}</div>
+      {lista.map(function(o){
+        if(o.estado!=="oferta") return tomado(o);
+        var resta=o.venceEn?o.venceEn-(ahora+desfase):0;
+        return resta>0?tarjeta(o,resta):null;
       })}
       {foto&&(
         <div role="dialog" aria-label="Foto del daño" onClick={function(){setFoto("");}} style={{position:"fixed",inset:0,zIndex:9000,background:"rgba(20,20,20,.88)",display:"flex",alignItems:"center",justifyContent:"center",padding:16,cursor:"zoom-out"}}>

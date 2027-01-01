@@ -259,5 +259,46 @@ for (const [p, si] of [[{}, false], [LLAVES, false], [{ EPI_MANT_AUTO: '1' }, fa
   const n = pagina(); n.cx.EPI_YO = null; await n.cx.epiPushSalir(); t('sin avisos en este teléfono no carga nada', !n.hizo.length && !n.cx.window.OneSignalDeferred);
   const lo = app.slice(app.indexOf('  function logout() {'), app.indexOf('  function logout() {') + 200), abre = app.slice(app.indexOf('/* Restore session from localStorage */'), app.indexOf('/* Restore session from localStorage */') + 300);
   t('la pantalla lo llama al salir y al abrir sin sesión', lo.includes('epiPushSalir();') && abre.includes('!window.SASesion.leer()) epiPushSalir();'));
+
+  /* B · Tarjeta con barra (Juan, 1-ene-2027): la pantalla ya compilada (app.build.js) corre con un React de mentira y lo que manda el servidor. */
+  const build = fs.readFileSync(path.join(dir, '..', 'app.build.js'), 'utf8'), corte = (a, z) => { const i = build.indexOf('function ' + a + '('), j = build.indexOf('function ' + z + '(', i); if (i < 0 || j < 0) throw new Error('falta ' + a + ' en app.build.js'); return build.slice(i, j); };
+  if (fs.readFileSync(path.join(dir, '..', 'app.build.v'), 'utf8').trim() !== crypto.createHash('sha1').update(app).digest('hex').slice(0, 12)) console.log('  (app.build.js no está al día con app.jsx: si algo de la tarjeta falla, corre node tools/compilar.js)');
+  const codigo = corte('epiReloj', 'EpiAvisosFranja') + corte('EpiOfertas', 'EquipoAvisosFila') + corte('schedDiaNombre', 'schedMinsTxt');
+  const pantalla = async (ofertas, { encendido = true, ahora = T0, responde = {} } = {}) => {
+    const p = { pedidos: [], st: [], ef: [] }; let n = 0;
+    const cx = vm.createContext({ C: {}, location: { search: '' }, URLSearchParams, setInterval: () => 0, clearInterval() {}, document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} }, window: {}, Date: class extends Date { static now() { return ahora; } },
+      fmtDate: f => f, driveThumb: u => u, epiAvisosCfg: async () => ({ encendido }), apiCall: async (accion, d) => { p.pedidos.push([accion, J(d)]); return accion === 'ofertasMias' ? { ok: true, ofertas, ahora } : responde; },
+      useState: v => { const k = n++; if (!(k in p.st)) p.st[k] = typeof v === 'function' ? v() : v; return [p.st[k], x => { p.st[k] = x; }]; },
+      useEffect: (fn, deps) => { const k = n++; if (!p.ef[k] || deps.some((d, i) => d !== p.ef[k][i])) { p.ef[k] = deps; fn(); } },
+      React: { createElement: (tipo, props, ...h) => ({ tipo, props: props || {}, h: h.flat(9).filter(x => x !== null && x !== undefined && x !== false && x !== '') }) } });
+    vm.runInContext(codigo, cx);
+    const todos = (x, f) => !x || typeof x !== 'object' ? [] : (f(x) ? [x] : []).concat(x.h.flatMap(y => todos(y, f)));
+    const texto = x => x && typeof x === 'object' ? x.h.map(texto).join('') : String(x === null || x === undefined ? '' : x);
+    p.pinta = async () => { for (let i = 0; i < 4; i++) { n = 0; p.arbol = cx.EpiOfertas({ vendor: { id: 'v1' } }); await new Promise(r => setImmediate(r)); } p.texto = texto(p.arbol); p.botones = todos(p.arbol, x => x.tipo === 'button'); p.dice = p.botones.map(texto).filter(Boolean); return p; };
+    p.toca = async q => { const b = p.botones.find(x => texto(x).startsWith(q)); if (!b) throw new Error('no hay botón ' + q); b.props.onClick(); return p.pinta(); };
+    p.barra = () => (todos(p.arbol, x => x.props.style && /^scaleX/.test(x.props.style.transform || '')).map(x => x.props.style.transform)).join();
+    return p.pinta();
+  };
+  const viva = J(gen); c.mantOfrecer_(viva, gral, {}, T0); const ve = (o, v) => J(c.mantVistaTecnico_(o, v || 'v1'));
+  let pa = await pantalla([ve(viva)], { ahora: T0 + 15 * 60000, responde: { ok: true, oferta: { estado: 'tomada', fecha: '2026-12-25', hora: '11:00', horaFin: '15:00' } } });
+  t('la tarjeta enseña todo sin abrirla: día, hora, lugar, daños y reloj', ['Tienes un trabajo', 'Viernes 25 de diciembre', '11:00 a 15:00 · Torre A 501', 'Zona 10', '2 daños', 'Sale un huésped', '15:00'].every(x => pa.texto.includes(x)), pa.texto);
+  t('y sus botones: tomarlo, no puedo y el detalle', pa.dice.join('|') === 'Quiero tomarlo|No puedo|Ver detalle y fotos', pa.dice);
+  t('las fotos del daño salen en la tarjeta (hasta 3)', pa.botones.filter(b => b.props['aria-label'] === 'Ver foto grande').length === 2);
+  t('a la mitad del reloj, la barra va por la mitad', pa.barra() === 'scaleX(0.500)', pa.barra());
+  await pa.toca('Ver detalle'); t('el detalle dice el tipo de cada daño', ve(viva).danos.every(d => pa.texto.includes(d.desc)) && pa.dice.includes('Cerrar el detalle'), pa.texto);
+  await pa.toca('No puedo'); t('«No puedo» ofrece las otras salidas, la más pronto marcada, pasarlo a otro y volver', pa.dice.join('|') === 'Lunes 28 de diciembre11:00 a 15:00La más pronto|Ningún día: pásalo a otro|Mejor lo tomo el 25' && !pa.pedidos.some(x => x[0] === 'ofertaResponder'), pa.dice);
+  await pa.toca('Mejor lo tomo'); t('«Mejor lo tomo» regresa a la oferta sin contestar nada', pa.dice[0] === 'Quiero tomarlo' && !pa.pedidos.some(x => x[0] === 'ofertaResponder'));
+  await pa.toca('Quiero tomarlo'); t('«Quiero tomarlo» lo contesta una vez y dice dónde quedó', JSON.stringify(pa.pedidos.filter(x => x[0] === 'ofertaResponder').map(x => x[1])) === JSON.stringify([{ id: viva.id, decision: 'toma', fecha: '' }]) && pa.texto.includes('Tomado. Está en tu Programa del viernes 25 de diciembre, de 11:00 a 15:00.'), pa.pedidos);
+  pa = await pantalla([ve(viva)], { responde: { ok: false, error: 'ya_lo_tomo_otro' } }); await pa.toca('No puedo'); await pa.toca('Lunes 28');
+  t('otro día manda esa salida, y si otro ganó lo dice', JSON.stringify(pa.pedidos.find(x => x[0] === 'ofertaResponder')[1]) === JSON.stringify({ id: viva.id, decision: 'nopuedo', fecha: '2026-12-28' }) && pa.texto.includes('Ya lo tomó otro.'), pa.pedidos);
+  const vu = J(gen); vu.urgente = true; c.mantOfrecer_(vu, gral, {}, T0); pa = await pantalla([ve(vu)], { ahora: T0 + 5 * 60000 });
+  t('urgente: lo dice y su barra va con el reloj de 10 min', pa.texto.includes('Urgente · para todo el equipo') && pa.barra() === 'scaleX(0.500)', pa.barra());
+  const suya = J(viva); c.mantResponder_(suya, 'v1', 'toma', '', T0 + 1, ['v1', 'v2']); pa = await pantalla([ve(suya)]);
+  t('lo ya tomado queda en una fila, sin barra ni botones de contestar', pa.dice.length === 1 && pa.dice[0].startsWith('Tomado') && pa.barra() === '', pa.dice);
+  pa = await pantalla([ve(viva)], { ahora: T0 + 31 * 60000 }); t('con el reloj en cero la tarjeta se va', !pa.dice.length, pa.dice);
+  const sin = ve(viva); delete sin.reloj; sin.danos = [{ desc: 'Plomería', fotos: [] }]; sin.salidas = [sin.fecha]; pa = await pantalla([sin]); const unDano = pa.texto.includes('1 daño') && pa.barra() === '' && pa.dice[0] === 'Quiero tomarlo'; await pa.toca('No puedo');
+  t('sin fotos, sin otra salida y con un servidor de antes también se contesta', unDano && pa.texto.includes('No hay otro día de salida') && pa.dice.join('|') === 'Pásalo a otro|Mejor lo tomo el 25', pa.dice);
+  pa = await pantalla([ve(viva)], { encendido: false }); t('apagado: no dibuja nada ni pide ofertas', pa.arbol === null && !pa.pedidos.length, pa.pedidos);
+  const va2 = corte('VendorApp', 'VendorJobsView'); t('la tarjeta va arriba de la ruta', va2.indexOf('createElement(EpiOfertas') > 0 && va2.indexOf('createElement(EpiOfertas') < va2.indexOf('createElement(VendorInicio') && va2.indexOf('createElement(EpiOfertas') < va2.indexOf('createElement(VendorSchedule'));
   process.exit(fallo);
 })().catch(e => { console.error('::error::' + (e && e.stack || e)); process.exit(1); });
